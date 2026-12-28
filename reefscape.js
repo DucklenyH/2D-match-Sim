@@ -1,4 +1,5 @@
 import {validReefPolicy,reefChoice,reefActions} from './reef-policy.js'
+import {reefWasmRoute} from './navigation-wasm.js'
 // Rules: supplied 2025GameManual.pdf, pp.19–28, 45–50, 65–73.
 // SI internally; public editors convert to imperial. Geometry is nominal, not CAD.
 export const reefField={width:17.55,height:8.05,reefX:4.49,reefY:4.025,reefApothem:.83,zoneApothem:1.1875,start:7.56}
@@ -55,6 +56,8 @@ const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),distance=(a,b)=>Math.hypot(a.x-b.
 // Navigation is planned around these fixed solids; AUTO routes are compiled before play.
 export function reefSolids(){return [{x:4.49,y:4.025,r:.959},{x:17.55-4.49,y:4.025,r:.959},{x:8.775,y:4.025,r:.29}]}
 export function reefRoute(start,end,size){
+ const route=reefWasmRoute(start,end,size)
+ if(route)return route
  const solids=reefSolids(),clear=size/2+.06
  const valid=p=>p.x>=size/2+.05&&p.x<=17.55-size/2-.05&&p.y>=size/2+.05&&p.y<=8.05-size/2-.05&&Math.min(p.x,17.55-p.x)+Math.min(p.y,8.05-p.y)>=1.6+size*.71
  const visible=(a,b)=>{if(!valid(b))return false;const dx=b.x-a.x,dy=b.y-a.y,l=dx*dx+dy*dy;return solids.every(o=>{const u=l?clamp(((o.x-a.x)*dx+(o.y-a.y)*dy)/l,0,1):0;return Math.hypot(a.x+u*dx-o.x,a.y+u*dy-o.y)>=Math.min(o.r+clear-.025,Math.hypot(a.x-o.x,a.y-o.y)-.001)})}

@@ -1,6 +1,6 @@
 import {reefStrategy} from './reefscape.js'
 export function designKeys(version){
- return ['name','size',...(version===2026?['height']:[]),'speed','acceleration','skill',
+ return ['name','size',...(version===2026?['height','storageLimit','shotRange']:[]),'speed','acceleration','skill',
   'capacity','intake','throughput','accuracy','alignment',...(version===2025?['maxLevel','algaeTime','netAccuracy']:[]),...(version===1?['range']:[]),
   'dockTime','dockChance','failure','recovery']
 }
@@ -35,7 +35,7 @@ export function saveDesign(list,robot,version,index=-1){
  updated[index<0?list.length:index]=design
  return updated
 }
-import {fuelCapacity} from './season.js'
+import {effectiveCapacity} from './season.js'
 export function assignDesign(station,design,version){
  const robot={...structuredClone(station),...presetOf(design,version)}
  if(design.role&&design.turret===undefined)delete robot.turret
@@ -48,7 +48,9 @@ export function assignDesign(station,design,version){
  if(design.role&&!sameDesign(station,design,version))delete robot.orders
  const changes=[]
  if(version===2026){
-  robot.capacity=fuelCapacity(robot)
+  if((design.role||('size' in design&&'height' in design))&&design.storageLimit===undefined)delete robot.storageLimit
+  if((design.role||('size' in design&&'height' in design))&&design.shotRange===undefined)delete robot.shotRange
+  robot.capacity=effectiveCapacity(robot)
  robot.alignment=.1;robot.intake=.05;robot.returnAt=Math.min(8,robot.returnAt)
   if(robot.height>.5652&&robot.route==='Trench'){
    robot.route='Bump'

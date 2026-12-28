@@ -126,6 +126,10 @@ export function draw(canvas,g,frame,robots,paths){
  }
  frame.bots.forEach((b,i)=>{
   c.save();c.translate(b.x*100,b.y*100);c.scale(robots[i].size,robots[i].size)
+  if(frame.playerSlot===i){
+   dot(0,0,79,null,'#17202a',10)
+   dot(0,0,79,null,'#fff19b',5)
+  }
   const col=i<3?'#ed374b':'#2878ed',light=i<3?'#ff929d':'#8ac3ff'
   if(g.version===2023||g.version===2025)c.rotate(b.angle||0)
   if(g.version===2026){

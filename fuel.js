@@ -1,5 +1,6 @@
-import {W,H,mid,zone,hub,surface,wallX,wallY} from './season.js'
+import {W,H,mid,zone,hub,surface,terrain,wallX,wallY} from './season.js'
 import {rules} from './rebuilt.js'
+import {floorState} from './rebuilt-physics-wasm.js'
 
 const radius=rules.piece.diameterMeters/2
 const clamp=(x,l,h)=>Math.min(h,Math.max(l,x))
@@ -29,11 +30,19 @@ export function constrain(b,r,robot=false){
  }
 }
 
+// Constants for the WebAssembly kernel, in the order lib.rs reads them.
+const floorParams=[W,H,hub,radius,terrain.depth/2,mid-.595-terrain.width,mid-.595,.597,terrain.opening,...solids.flat()]
+
+// step() and push() have a bit-identical port in rust/rebuilt-physics. When that kernel
+// is loaded it owns the grid, moving set and velocities, and pieces here mirror it.
+// Change both implementations together.
 export class Fuel {
  constructor(bots,config,random){
   this.all=[];this.air=[];this.chutes=[[],[]];this.random=random
-  this.grid=Array.from({length:90*43},()=>[])
-  this.moving=new Set()
+  const total=Math.max(504,96+config.reduce((n,r)=>n+r.preload,0))
+  this.floor=floorState(this.all,total,floorParams)
+  this.grid=this.floor?null:Array.from({length:90*43},()=>[])
+  this.moving=this.floor??new Set()
   const make=()=>{const f={id:this.all.length,x:0,y:0,z:0,vx:0,vy:0,cell:-1};this.all.push(f);return f}
   bots.forEach((b,i)=>{b.cargo=Array.from({length:config[i].preload},make)})
   for(let s=0;s<2;s++){
@@ -56,6 +65,7 @@ export class Fuel {
   }
  }
  remove(f){
+  if(this.floor){this.floor.remove(f);f.cell=-1;return}
   if(f.cell>=0){
    const a=this.grid[f.cell]
    a.splice(a.indexOf(f),1)
@@ -65,7 +75,9 @@ export class Fuel {
  }
  place(f,x,y,vx=0,vy=0){
   f.x=x;f.y=y;f.vx=vx;f.vy=vy;f.z=0
-  f.cell=cell(x,y);this.grid[f.cell].push(f)
+  f.cell=cell(x,y)
+  if(this.floor){this.floor.place(f);return}
+  this.grid[f.cell].push(f)
   if(vx||vy)this.moving.add(f)
  }
  feed(s){
@@ -130,6 +142,7 @@ export class Fuel {
  }
  // Only moving pieces visit the 20 cm spatial hash. A collision wakes sleepers.
  step(){
+  if(this.floor){this.floor.step();return}
   for(const f of this.moving){
    if(surface(f.x,f.y)==='Bump')f.vx+=Math.sign(f.x-(f.x<W/2?hub:W-hub))*9.81*.259*.05*5/7
    f.x+=f.vx*.05;f.y+=f.vy*.05
@@ -159,20 +172,28 @@ export class Fuel {
    if(f.vx*f.vx+f.vy*f.vy<.004){f.vx=f.vy=0;this.moving.delete(f)}
   }
  }
+ collect(f,b,tick){
+  f.cell=-1
+  b.cargo.push(f);b.load++;b.collected++;b.lastPickup=tick;b.pick=-1;b.intakeClock=0
+ }
  push(b,contacts,i,tick,cycle){
   // One roller cycle can take a row of side-by-side pieces.
   const width=Math.max(1,Math.floor(b.r/radius))
   b.intakeClock=Math.min(cycle,b.intakeClock+.1)
   let slots=b.intakeClock+1e-8>=cycle?Math.min(width,b.collectTo-b.load):0
   const c=cell(b.x,b.y),span=Math.ceil((b.r+(slots>0?.35:radius))*5)
+  if(this.floor){
+   const taken=this.floor.push(b,radius,span,slots,contacts,i,tick)
+   for(let k=0;k<taken;k++)this.collect(this.floor.picked(k),b,tick)
+   return
+  }
   for(let row=c-span*90;row<=c+span*90;row+=90)for(let j=row-span;j<=row+span;j++){
    const bucket=this.grid[j]
    if(!bucket)continue
    for(let k=bucket.length-1;k>=0;k--){
     const f=bucket[k],dx=f.x-b.x,dy=f.y-b.y,d2=dx*dx+dy*dy
     if(slots>0&&d2<=(b.r+.35)**2){
-     this.remove(f);b.cargo.push(f);b.load++;b.collected++;b.lastPickup=tick
-     b.pick=-1;b.intakeClock=0;slots--;continue
+     this.remove(f);this.collect(f,b,tick);slots--;continue
     }
     if(d2>(b.r+radius)**2)continue
     if(f.last===tick&&f.touch>=0&&f.touch!==i){contacts[i]|=1<<f.touch;contacts[f.touch]|=1<<i}

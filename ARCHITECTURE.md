@@ -2,15 +2,23 @@
 
 ## Local process
 
-The Node server binds to 127.0.0.1 port 4173. It serves a fixed allowlist of assets and accepts JSON up to 64,000 characters. It has no user accounts and is intended for one trusted local operator. The browser stores named project snapshots under localStorage.drivebase. The server never writes them. The calculator hashes a local file inside the browser and only compares the result with the reviewed fingerprint.
+The Node server binds to 127.0.0.1 port 4173. It serves a fixed allowlist of assets and accepts JSON up to 64,000 characters for individual matches and legacy batches. It has no user accounts and is intended for one trusted local operator. The browser stores named project snapshots under localStorage.drivebase. When an operator submits a saved run, the server writes independent snapshots of its inputs and results. The calculator hashes a local file inside the browser and only compares the result with the reviewed fingerprint.
 
 | Boundary | Contract |
 |---|---|
 | GET /config | season (REBUILT), defaults (relay), relay limits and roles |
 | POST /match | {project} returns score, bonus, final bots, frames and events |
 | POST /batch | {project,count} returns rows and summary for 1 to 100 seeds |
+| POST /simulation-runs | Starts a background run from one or more labeled project snapshots and match counts |
+| GET /simulation-runs and GET /simulation-runs/:id | List saved runs and load status, progress, and inputs |
+| GET /simulation-runs/:id/results | Streams committed per-match NDJSON in entry and seed order |
+| POST /robot-studies | Schedules a persisted REBUILT comparison under a combined match budget for Qualification and Playoff |
+| GET /robot-studies and GET /robot-studies/:id | List saved studies and load separate scenario rankings, Qualification RP chances, and individual feature comparisons |
 | engine.ts | Pure validate, phase and simulate functions, record=false skips replay allocation |
 | lab.ts, batch-worker.mjs | Headless match rows; a bounded server worker pool runs batch seeds concurrently |
+| sim-runs.mjs | Run orchestration and a project-local file store for inputs, progress, and match rows |
+| rust/navigation, navigation-wasm.js | CHARGED UP and REEFSCAPE obstacle routing, built as a WebAssembly module with a JavaScript fallback |
+| rust/rebuilt-physics, rebuilt-physics-wasm.js | REBUILT FUEL floor motion, collisions, intake contacts, target selection, and field supply observations |
 | field.js | Canvas drawing from game geometry and replay state |
 | app.js | Playback, input forms, analysis, storage and navigation |
 | rebuilt.js | Shared TU22 manual subset and calculator |
@@ -21,7 +29,9 @@ The Node server binds to 127.0.0.1 port 4173. It serves a fixed allowlist of ass
 | learn.js, learn-worker.js, compare.js | Self-play league training, frozen checkpoint selection, independent reporting, background UI |
 | arena.js, compare.js | TU22 field layer and comparison tools |
 
-The installed Node runtime runs the TypeScript kernel directly. Native browser modules and Canvas avoid a package install, build step and duplicated physics implementations. The visualizer plays precomputed snapshots locally. Scrubbing does not re-run decisions or consume random numbers. The lab yields between browser requests of 5 REBUILT matches or 50 demo matches and cancellation discards the outstanding response. Each batch is split across a bounded Node worker pool, preserving its requested seeds and returning rows in seed order. The separate trainer also uses a bounded worker. See [self-play](SELFPLAY.md). A future Python trainer can call the same HTTP contract or use a versioned environment adapter.
+The installed Node runtime runs the TypeScript kernel directly. Native browser modules and Canvas need no npm package install. The optional Rust build produces WebAssembly used from the same simulator entry points in Node and the browser. The visualizer plays precomputed snapshots locally. Scrubbing does not re-run decisions or consume random numbers. Batches use a bounded Node worker pool and preserve the requested seed order. Saved runs write results in chunks so progress survives a restart. The separate trainer also uses a bounded worker. See [self-play](SELFPLAY.md).
+
+Each robot study schedules both scenarios within one match cap. Each seeded round evaluates every concept and the Average benchmark against shared fields drawn separately from the Qualification and Playoff pools, on both color assignments. Pools are recorded with the study so saved matches can be reconstructed. Saved rows record the seed, scenario, and lineups. Qualification RP is computed from the simulated scoring result. Playoff rankings use win rate.
 
 ## Simulation semantics
 

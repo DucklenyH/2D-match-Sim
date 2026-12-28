@@ -13,3 +13,6 @@ manual-*.txt
 /training-progress.json
 .DS_Store
 Thumbs.db
+/simulation-results/
+/rust/**/target/
+/*.wasm

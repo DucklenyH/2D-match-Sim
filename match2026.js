@@ -17,9 +17,12 @@ function stream(seed){
 const distance=(x,y)=>Math.sqrt(x*x+y*y)
 const turnError=(target,angle)=>Math.atan2(Math.sin(target-angle),Math.cos(target-angle))
 const rotate=(target,angle,step)=>angle+Math.max(-step,Math.min(step,turnError(target,angle)))
-export function simulateSeason(p,record=true,autoOnly=false,learning=null){
+// Shared 10 Hz match. Policies drive the slots in aiSlots. Every other slot is
+// driven by its entry in the inputs given to advance(). The project is copied once, here.
+function createMatch(p,{record=false,learning=null,aiSlots=[0,1,2,3,4,5]}={}){
  p=checkSeason(p)
- const config=p.robots,frames=[],events=[],score=[0,0],rows=[Array(13).fill(0),Array(13).fill(0)]
+ const manual=p.robots.map((_,i)=>!aiSlots.includes(i)),anyAI=manual.includes(false)
+ const config=p.robots,events=[],score=[0,0],rows=[Array(13).fill(0),Array(13).fill(0)]
  const tie=stream(p.seed^0x72b94a2d)()<.5?0:1
  let first=tie,tick=0,observed
  const bots=config.map((r,i)=>{
@@ -68,12 +71,11 @@ export function simulateSeason(p,record=true,autoOnly=false,learning=null){
   }
  }
  function capture(t){
-  if(!record)return
   const phase=period(t)
-  frames.push({phase,first:t>=230?first:null,active:[0,1].map(s=>active(phase,s,first)),
+  return {phase,first:t>=230?first:null,active:[0,1].map(s=>active(phase,s,first)),
    score:[...score],humans:humans.map(({released,thrown,scored})=>({released,thrown,scored})),fuel:fuel.snapshot(),chutes:fuel.chutes.map(a=>a.length),
    flight:fuel.air.map(f=>[f.i,f.id,f.x,f.y,f.z]),
-   bots:bots.map(({x,y,v,target,ty,action,load,points,scored,collected,transferred,level,autoUp,angle,turretAngle,fouls,mark,mode,intent,reason,defended,time})=>({x,y,v,target,ty,action,load,points,scored,collected,transferred,level,autoUp,angle,turretAngle,fouls,mark,mode,intent,reason,defended,time:{...time},surface:surface(x,y),z:elevation(x,y)}))})
+   bots:bots.map(({x,y,v,target,ty,action,load,points,scored,collected,transferred,level,autoUp,angle,turretAngle,fouls,mark,mode,intent,reason,defended,time})=>({x,y,v,target,ty,action,load,points,scored,collected,transferred,level,autoUp,angle,turretAngle,fouls,mark,mode,intent,reason,defended,time:{...time},surface:surface(x,y),z:elevation(x,y)}))}
  }
  function credit(i,w){
   const b=bots[i],s=b.side
@@ -153,6 +155,10 @@ export function simulateSeason(p,record=true,autoOnly=false,learning=null){
  }
  function findFuel(i,n){
   const b=bots[i],r=config[i],s=b.side
+  if(fuel.floor){
+   b.pick=fuel.floor.findFuel(b,r,bots,n,tick,zone,intakeY[b.slot])
+   return fuel.all[b.pick]??null
+  }
   let best=Infinity,chosen=null,currentCost=Infinity
   const counts=new Map(),key=(x,y)=>Math.floor(x)+32*Math.floor(y)
   for(const f of fuel.all)if(f.cell>=0){const k=key(f.x,f.y);counts.set(k,(counts.get(k)||0)+1)}
@@ -196,7 +202,7 @@ export function simulateSeason(p,record=true,autoOnly=false,learning=null){
   b.pick=chosen?.id??-1
   return chosen
  }
- function observeTeleop(n){
+ function countSupply(){
   const supply=[{home:0,far:0,neutral:0},{home:0,far:0,neutral:0}]
   for(const piece of fuel.all){
    if(piece.cell<0)continue
@@ -207,9 +213,14 @@ export function simulateSeason(p,record=true,autoOnly=false,learning=null){
     if(x>=zone+1.2&&x<=W-zone-1.18)supply[side].neutral++
    }
   }
+  return supply
+ }
+ function observeTeleop(n){
+  const supply=fuel.floor?fuel.floor.supply(zone):countSupply()
   return {supply,robots:bots.map((b,i)=>({
    index:i,x:b.x,y:b.y,side:b.side,load:b.load,points:b.points,action:b.action,mode:b.mode,mark:b.mark,
-   scoring:active(n,b.side,first)&&b.load>0&&['Scoring','Aiming'].includes(b.action)&&wallX(b.side,b.x)<zone+.4
+   scoring:active(n,b.side,first)&&b.load>0&&['Scoring','Aiming'].includes(b.action)&&
+    wallX(b.side,b.x)<zone+.4&&withinShotRange(config[i],b)
   }))}
  }
  function chooseTeleop(i,on,returningSoon,behind,n){
@@ -254,15 +265,20 @@ export function simulateSeason(p,record=true,autoOnly=false,learning=null){
   const tempo=robot.teleopTuning?.[0]
   return tempo===undefined?robot.capacity:Math.max(1,Math.ceil(robot.capacity*(1-.6*tempo)))
  }
- function learnedDecision(i,n,on){
-  const b=bots[i],r=config[i],s=b.side,own=observed.supply[s]
-  const allies=observed.robots.filter((o,j)=>o.side===s&&j!==i),enemies=observed.robots.filter(o=>o.side!==s)
-  const load=b.load/r.capacity
+ function observeRegions(b){
+  const s=b.side
   const regionCounts=[0,0,0],nearest=[Infinity,Infinity,Infinity]
   for(const piece of fuel.all)if(piece.cell>=0){
    const x=wallX(s,piece.x),region=x<zone+1.2?0:x<=W/2?1:x<W-zone-1.18?2:-1
    if(region>=0){regionCounts[region]++;nearest[region]=Math.min(nearest[region],distance(piece.x-b.x,piece.y-b.y))}
   }
+  return {regionCounts,nearest}
+ }
+ function learnedDecision(i,n,on){
+  const b=bots[i],r=config[i],s=b.side,own=observed.supply[s]
+  const allies=observed.robots.filter((o,j)=>o.side===s&&j!==i),enemies=observed.robots.filter(o=>o.side!==s)
+  const load=b.load/r.capacity
+  const {regionCounts,nearest}=fuel.floor?fuel.floor.regions(b,zone):observeRegions(b)
   const proximity=nearest.map(value=>1-Math.min(1,value/Math.hypot(W,H)))
   const scoring=enemies.filter(o=>o.scoring)
   const nearestEnemy=enemies.reduce((best,enemy)=>{
@@ -305,6 +321,29 @@ export function simulateSeason(p,record=true,autoOnly=false,learning=null){
    b.reason=why
   }
   b.intent='Learned · '+policyActions[b.learnedAction]
+ }
+ function withinShotRange(r,b){
+  return !r.shotRange||distance(b.x-wallX(b.side,hub),b.y-mid)<=r.shotRange
+ }
+ // Hardware range never overrides the alliance-zone rule. A range of 0 is unlimited.
+ function canShoot(r,b){
+  return wallX(b.side,b.x)<=zone&&withinShotRange(r,b)
+ }
+ // Find a legal spot within range, keeping the bumpers clear of the HUB face.
+ function shotPosition(r,b){
+  const s=b.side,local=wallX(s,b.x)
+  if(!r.shotRange)return {x:wallX(s,Math.min(local,zone-.15)),y:b.y,reach:.08}
+  const clearance=hub-zone+b.r+.01,range=r.shotRange*.85
+  let dx=hub-Math.min(local,hub-clearance),dy=b.y-mid
+  const scale=Math.min(1,range/distance(dx,dy))
+  dx*=scale;dy*=scale
+  if(dx<clearance){
+   dx=clearance
+   const width=Math.sqrt(Math.max(0,range*range-dx*dx))
+   dy=Math.max(-width,Math.min(width,dy))
+  }
+  // Very short ranges leave little room to stop between the HUB and the range limit.
+  return {x:wallX(s,hub-dx),y:mid+dy,reach:.02}
  }
  function shotAccuracy(r,s,b){
   const rangeFt=distance(wallX(s,b.x)-hub,wallY(s,b.y)-mid)*3.28084
@@ -365,20 +404,14 @@ export function simulateSeason(p,record=true,autoOnly=false,learning=null){
    if(!steer(i,wallX(s,.99+b.r),approach,.078,'Returning'))return
    if(!atTower(b)){act(b,'Aligning');return}
    act(b,'Climbing')
-   if(b.elapsed>=r.dockTime*10){
-    if(auto)b.autoTried=true
-    else b.attempted=true
-    if(b.climb()<r.dockChance){
-     if(auto){b.autoUp=true;event(i,'AUTO L1 reached')}
-     else{b.docked=true;b.level=r.level;event(i,'Level '+r.level+' reached')}
-    }else event(i,'Climb missed')
-   }
+   if(b.elapsed>=r.dockTime*10)finishClimb(i,auto)
    return
   }
   const turret=hasTurret(r)
   const throughput=Math.min(r.throughput,shotLimit(r))
   const movingLimit=Math.min(turret?r.movingShotSpeed||0:0,r.speed*r.skill)
-  const movingShot=movingLimit>0&&wallX(s,b.x)<=zone
+  const shotAllowed=canShoot(r,b)
+  const movingShot=movingLimit>0&&shotAllowed
   if(auto){
    const path=paths[i],j=path.findIndex(w=>tick<w.end),w=path[j]
    if(!w){act(b,'Waiting');return}
@@ -400,12 +433,14 @@ export function simulateSeason(p,record=true,autoOnly=false,learning=null){
    const arrived=steer(i,w.x,w.y,.15,'Driving',movingShot?movingLimit:Infinity)
    if(!arrived&&!movingShot)return
    if(b.v>(movingShot?movingLimit+1e-8:.35)||!b.load){act(b,'On target');return}
+   if(!shotAllowed){
+    act(b,'On target')
+    b.reason='AUTO waypoint is outside '+(wallX(s,b.x)>zone?'the alliance zone':'shooting range')
+    return
+   }
    if(!turretReady(b))return
    act(b,'Scoring')
-   const shots=k=>Math.floor(Math.max(0,k/10-r.alignment)*throughput+1e-8)
-   const count=Math.min(b.load,shots(b.elapsed)-shots(b.elapsed-1))
-   if(count)ref.launch(i)
-   for(let k=0;k<count;k++){b.load--;fuel.launch(b,i,0,tick,b.aim()<shotAccuracy(r,s,b))}
+   shootHub(i,0)
    return
   }
   const on=active(n,s,first)
@@ -536,20 +571,90 @@ export function simulateSeason(p,record=true,autoOnly=false,learning=null){
    return
   }
   b.pick=-1
-  const defended=turret&&local<=zone&&bots.some((opponent,j)=>opponent.side!==s&&
+  const defended=turret&&shotAllowed&&bots.some((opponent,j)=>opponent.side!==s&&
    ((contacts[i]&(1<<j))||opponent.mark===i&&distance(b.x-opponent.x,b.y-opponent.y)<1.25))
   b.defended=defended
-  if(!defended&&local>zone){steer(i,wallX(s,zone-.15),b.y,.08,'Returning');return}
+  if(!shotAllowed){
+   const spot=shotPosition(r,b)
+   steer(i,spot.x,spot.y,spot.reach,'Returning')
+   if(r.shotRange)b.reason='Driving to a legal position within shooting range'
+   return
+  }
   if(!defended&&b.v>(shoot&&movingShot?movingLimit+1e-8:.35)){act(b,'Aiming');return}
   if(!turretReady(b,defended))return
   act(b,'Scoring')
+  const allowance=n>=3&&n<=6&&tick-boundaries[n]<25
+  shootHub(i,on?n-1:r.learnedPolicy&&!allowance?-1:n-2)
+ }
+ // Treat a missing or malformed input as neutral. Diagonals cannot exceed full speed.
+ function readInput(input){
+  const axis=v=>Number.isFinite(v)?Math.max(-1,Math.min(1,v)):0
+  const x=axis(input?.x),y=axis(input?.y),scale=Math.max(1,distance(x,y))
+  return {x:x/scale,y:y/scale,intake:input?.intake===true,shoot:input?.shoot===true,climb:input?.climb===true}
+ }
+ function drive(i,n,input){
+  const b=bots[i],r=config[i],s=b.side,auto=n===0,t=auto?tick:tick-30
+  b.aimHeading=undefined;b.collectTo=0;b.wantX=b.wantY=0;b.mark=-1;b.target=b.x;b.ty=b.y
+  if(n===1||n===8){act(b,'Assessment');b.reason='Driving disabled during the assessment period';return}
+  if(b.docked||auto&&b.autoUp){act(b,'Climbed');b.reason='Holding on the TOWER';return}
+  if(t>=b.repair&&t<b.repair+r.recovery*10){act(b,'Repair');return}
+  const {x,y,intake,shoot,climb}=readInput(input)
+  if(intake){
+   b.collectTo=r.capacity
+   if(wallX(s,b.x)<1.65&&wallY(s,b.y)>6.5&&tick%3===0&&outpost[s]==='Feed on request')releaseFuel(s)
+  }
+  // Pushing into a touching opponent marks it, so the referee can call a pin.
+  let push=0
+  for(let j=s?0:3;j<(s?3:6);j++)if(contacts[i]&(1<<j)){
+   const dx=bots[j].x-b.x,dy=bots[j].y-b.y,toward=(x*dx+y*dy)/(distance(dx,dy)||1)
+   if(toward>push){push=toward;b.mark=j}
+  }
+  // One timed attempt per period, as in policy matches.
+  if(climb&&atTower(b)&&(auto?!b.autoTried:n===7&&r.level&&!b.attempted)){
+   if(b.v>.35){act(b,'Aligning');b.reason='Stopping at the TOWER before climbing';return}
+   act(b,'Climbing')
+   if(b.elapsed>=r.dockTime*10)finishClimb(i,auto)
+   return
+  }
+  const ground=surface(b.x,b.y),moving=Boolean(x||y)
+  const movingLimit=Math.min(hasTurret(r)?r.movingShotSpeed||0:0,r.speed*r.skill)
+  const blocked=!shoot?'':!b.load?'No FUEL to shoot':!active(n,s,first)?'HUB inactive':
+   wallX(s,b.x)>zone?'Outside the alliance zone':!withinShotRange(r,b)?'Outside shooting range':''
+  const shooting=shoot&&!blocked
+  // Holding shoot slows a turret robot to its moving-shot limit.
+  const speed=Math.min(r.speed*r.skill*(ground==='Bump'?.58:1),shooting&&movingLimit?movingLimit:Infinity)
+  b.wantX=x*speed;b.wantY=y*speed
+  if(shooting){
+   if(!turretReady(b))return
+   if(b.v>(movingLimit?movingLimit+1e-8:.35)){act(b,'Aiming');b.reason='Moving too fast to shoot';return}
+   act(b,'Scoring')
+   shootHub(i,auto?0:n-1)
+   return
+  }
+  act(b,intake?'Intaking':moving?ground==='Carpet'?'Driving':ground:'Ready')
+  b.reason=blocked||(intake?'Intake running':moving?'Manual drive':'Waiting for driver input')
+ }
+ function finishClimb(i,auto){
+  const b=bots[i],r=config[i]
+  if(auto)b.autoTried=true
+  else b.attempted=true
+  if(b.climb()<r.dockChance){
+   if(auto){b.autoUp=true;event(i,'AUTO L1 reached')}
+   else{b.docked=true;b.level=r.level;event(i,'Level '+r.level+' reached')}
+  }else event(i,'Climb missed')
+ }
+ // Fire the pieces due this tick from the time spent in the current shooting action.
+ function shootHub(i,window){
+  const b=bots[i],r=config[i],throughput=Math.min(r.throughput,shotLimit(r))
   const shots=k=>Math.floor(Math.max(0,k/10-r.alignment)*throughput+1e-8)
   const count=Math.min(b.load,shots(b.elapsed)-shots(b.elapsed-1))
   if(count)ref.launch(i)
-  for(let k=0;k<count;k++){
-   const allowance=n>=3&&n<=6&&tick-boundaries[n]<25
-   b.load--;fuel.launch(b,i,on?n-1:r.learnedPolicy&&!allowance?-1:n-2,tick,b.aim()<shotAccuracy(r,s,b))
-  }
+  for(let k=0;k<count;k++){b.load--;fuel.launch(b,i,window,tick,b.aim()<shotAccuracy(r,b.side,b))}
+ }
+ // Contacts cannot push a player across the center line during AUTO.
+ function settle(b,n){
+  constrain(b,b.r,true)
+  if(n===0&&manual[b.side*3+b.slot])b.x=wallX(b.side,Math.min(W/2-b.r,wallX(b.side,b.x)))
  }
  function motion(n){
   contacts.fill(0);shared.fill(0)
@@ -564,7 +669,7 @@ export function simulateSeason(p,record=true,autoOnly=false,learning=null){
     const limit=Math.max(W/2-b.r,wallX(b.side,b.oldX))
     b.x=wallX(b.side,Math.min(limit,wallX(b.side,b.x)))
    }
-   constrain(b,b.r,true)
+   settle(b,n)
   }
   for(let pass=0;pass<64;pass++){
    let changed=false
@@ -578,7 +683,7 @@ export function simulateSeason(p,record=true,autoOnly=false,learning=null){
     const factor=(overlap+.00001)/d
     a.x+=dx*factor*share;a.y+=dy*factor*share
     b.x-=dx*factor*(1-share);b.y-=dy*factor*(1-share)
-    constrain(a,a.r,true);constrain(b,b.r,true);changed=true
+    settle(a,n);settle(b,n);changed=true
    }
    if(!changed)break
   }
@@ -600,14 +705,17 @@ export function simulateSeason(p,record=true,autoOnly=false,learning=null){
   }
   ref.observe(n,contacts,shared)
  }
- capture(0)
- for(;tick<1660;tick++){
+ function advance(inputs){
   const n=period(tick)
   if(tick===230){
    for(const b of bots)if(b.autoUp){b.autoUp=false;b.task=b.load?'Shoot':'Fetch'}
   }
-  if(n>=2&&n<=7&&(!observed||tick%10===0||period(tick-1)!==n))observed=observeTeleop(n)
-  for(let j=0;j<6;j++)decide((tick+j)%6,n)
+  if(anyAI&&n>=2&&n<=7&&(!observed||tick%10===0||period(tick-1)!==n))observed=observeTeleop(n)
+  for(let j=0;j<6;j++){
+   const i=(tick+j)%6
+   if(manual[i])drive(i,n,inputs?.[i])
+   else decide(i,n)
+  }
   if(n!==1&&n!==8)motion(n)
   else for(const b of bots)b.v=b.vx=b.vy=0
   runOutposts(n)
@@ -621,10 +729,35 @@ export function simulateSeason(p,record=true,autoOnly=false,learning=null){
    b.points+=pts;score[s]+=pts;event(i,'TOWER +'+pts)
   })
   if(tick===229)first=rows[0][0]===rows[1][0]?tie:Number(rows[1][0]>rows[0][0])
-  capture(tick+1)
-  if(autoOnly&&tick===229)return {score,bots,frames,events}
+  tick++
  }
- const results=calculate(rows,p.game.event,tie)
- if(results.some((r,s)=>r.total!==score[s]))throw Error('Score reconciliation failed')
- return {frames,events,bots,score,rows,results,first,humanPlayers:humans.map(({released,thrown,scored})=>({released,thrown,scored})),bonus:results.map(r=>r.bonus.some(Boolean)),remaining:fuel.all.filter(f=>f.cell>=0).length+fuel.chutes.flat().length+fuel.air.length}
+ function finish(){
+  const results=calculate(rows,p.game.event,tie)
+  if(results.some((r,s)=>r.total!==score[s]))throw Error('Score reconciliation failed')
+  return {events,bots,score,rows,results,first,humanPlayers:humans.map(({released,thrown,scored})=>({released,thrown,scored})),bonus:results.map(r=>r.bonus.some(Boolean)),remaining:fuel.all.filter(f=>f.cell>=0).length+fuel.chutes.flat().length+fuel.air.length}
+ }
+ return {score,bots,events,advance,finish,get tick(){return tick},capture:()=>capture(tick)}
+}
+export function simulateSeason(p,record=true,autoOnly=false,learning=null){
+ const match=createMatch(p,{record,learning}),frames=[]
+ if(record)frames.push(match.capture())
+ while(match.tick<(autoOnly?boundaries[2]:boundaries.at(-1))){
+  match.advance()
+  if(record)frames.push(match.capture())
+ }
+ if(autoOnly)return {score:match.score,bots:match.bots,frames,events:match.events}
+ return {frames,...match.finish()}
+}
+// Players share one match, with policies driving any zero-based robot slots in aiSlots. Inputs for
+// those slots are ignored. inputs[i] is {x,y,intake,shoot,climb} for robot i, with x and y
+// from -1 to 1 along the field axes. Each step() is 0.1 s and replaces frame with a new object.
+export function createLiveSeason(project,{aiSlots=[]}={}){
+ if(!Array.isArray(aiSlots)||Array.from(aiSlots).some(i=>!Number.isInteger(i)||i<0||i>5))throw Error('Invalid aiSlots. Use robot slots from 0 to 5.')
+ const match=createMatch(project,{aiSlots}),end=boundaries.at(-1)
+ const live={tick:0,frame:match.capture(),done:false,step(inputs){
+  if(live.done)return
+  match.advance(inputs)
+  live.tick=match.tick;live.frame=match.capture();live.done=live.tick>=end
+ }}
+ return live
 }

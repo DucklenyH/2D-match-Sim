@@ -1,5 +1,5 @@
 import {display,internal} from './units.js'
-import {choices,ranges,outpostPlans,shotLimit,fuelCapacity} from './season.js'
+import {choices,ranges,outpostPlans,shotLimit,fuelCapacity,effectiveCapacity} from './season.js'
 import {draw} from './field.js'
 import {replayFrame} from './motion.js'
 
@@ -127,7 +127,13 @@ export function setupCombinationSearch(section,project,api,getLibrary,saveBuild,
   const invalid=inputs.find(el=>!el.validity.valid)
   if(invalid){if(invalid.closest('details'))invalid.closest('details').open=true;invalid.reportValidity();return}
   const [budget,screen,n,learningMatches]=fields.map(el=>+el.value)
-  const normalize=robot=>({...robot,capacity:fuelCapacity(robot),preload:Math.min(robot.preload,fuelCapacity(robot))})
+  const normalize=robot=>{
+   const normalized={...robot}
+   if(normalized.storageLimit!==undefined)normalized.storageLimit=Math.min(normalized.storageLimit,fuelCapacity(normalized))
+   normalized.capacity=effectiveCapacity(normalized)
+   normalized.preload=Math.min(normalized.preload,normalized.capacity)
+   return normalized
+  }
   const bases=project.robots.slice(0,3).map(r=>normalize({...r,movingShotSpeed:r.movingShotSpeed??0,throughput:Math.min(r.throughput,shotLimit(r))}))
   const levels={}
   for(const row of axes){
@@ -141,7 +147,7 @@ export function setupCombinationSearch(section,project,api,getLibrary,saveBuild,
   const keys=[...Object.keys(levels),...Object.keys(strategies)]
   const configKey=robot=>JSON.stringify([...keys.map(key=>robot[key]),robot.policy??null,robot.learnedPolicy??null])
   const id=({team})=>JSON.stringify(team.map(configKey))
-  const compatible=r=>r.capacity===fuelCapacity(r)&&r.throughput<=shotLimit(r)&&r.preload<=r.capacity&&(r.height<=.5652||r.route!=='Trench')
+  const compatible=r=>r.capacity===effectiveCapacity(r)&&r.throughput<=shotLimit(r)&&r.preload<=r.capacity&&(r.height<=.5652||r.route!=='Trench')
   const pool=new Map()
   const current={team:bases}
   const firstPass=Math.min(budget,Math.max(1,budget-Math.floor(budget/4)))
