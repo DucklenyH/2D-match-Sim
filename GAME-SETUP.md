@@ -9,7 +9,8 @@ For every fact below, give the page or rule ID, units and interpretation.
 Mark estimates and omitted rules explicitly. Never borrow a previous year's thresholds.
 
 - Draw the field in metres. Locate starts, pieces, obstacles, clearances, targets and protected zones.
-- Mark AUTO, delays, TELEOP, endgame, buzzer and any time allowed for shots to land.
+- Separate control periods, transition delays, scoring windows and the instants when status is judged.
+  Label timings and dimensions the manual omits as assumptions.
 - Tabulate points by phase, bonuses, caps, multipliers and tie rules. Separate playoff scoring from ranking points.
 - Count supplies and preloads. List possession, robot size, movement and human player limits.
 - For each foul, note the trigger, protected party, duration, reset condition and award.
@@ -29,7 +30,8 @@ Copy the test patterns in `crescendo-tests.mjs`. Add your suite to `package.json
 
 - Hand-score small cases. In 2024 an AUTO speaker, plain TELEOP speaker and park give 5 + 2 + 1 = 8.
 - Test just before, at and after each deadline. Check foul points go to the correct side.
-- At each step count supply, floor, held, airborne, retired and lost pieces. Count recycled pieces once.
+- Add a test-only check at every step that supply, floor, held, airborne, retired and lost pieces add up.
+  Track physical pieces separately from scores, because some games return scored pieces to the field.
 - Repeat each seed. Recorded and headless matches must agree on scores, results and final robots.
 - Swap colours on matched lineups across seeds. Check for systematic station or update-order advantages.
 - Log robots trying to move without progress. Replay jams at walls, narrow gaps and contested pickups.
@@ -60,7 +62,8 @@ Track incoming pieces, reserved targets and who is free to collect. Use only obs
 
 Use one numeric version throughout. Search for `2024` and `crescendo` to follow these branches.
 
-- In `games.js` add `{year,name,version,project}` to `games`. `gameProject` clones it.
+- In `games.js` add `{year,name,version,project}` to `games` in year order. `gameProject` clones it.
+  Update the two catalog checks at the top of `tests.mjs`: the year list, and a year that is still absent.
 - In `engine.ts` dispatch `validate` and `simulate` before the demo fallback. Forward `record`.
 - In `robots.js` extend `designKeys` and `strategyKeys`. Check `presetOf` preserves AUTO, tuning and policy.
   Clear stale optional fields in `assignDesign`. Test saving, loading and replacing a robot.
@@ -77,21 +80,23 @@ Use one numeric version throughout. Search for `2024` and `crescendo` to follow 
 Supply `version`, `name`, `project`, `presets()`, `describe(robot)` and `prepareRobot(robot)`.
 Return validated copies. Preserve hardware and AUTO. Give `policyKey` and `tuningKey` unique names.
 Set `tuningNames` and `defaultTuning` for three controls in [0,1]. Supply `actions` and `featureCount`.
-Implement `initialPolicy(random)`, `validPolicy` and `upgradePolicy` with one weight row per action.
+Implement `initialPolicy(random)`, `validPolicy` and `upgradePolicy`. A policy is `{version,episodes:0,weights}`.
+`weights` is one flat array, action by action, of `actions.length * featureCount` numbers in [-20,20].
 Version the layout. Implement `imitate(robot,tuning,random)` to reproduce the built-in controller as a learned policy.
 Bind `simulate`. Call `learning?.onDecision?.(i,{action})` with the robot index and chosen action index.
 Provide `boundaries`, `teleopTick`, `phase(frame,tick)`, `clock(tick)` and `replay(frames,tick,mix,selected)`.
-Use 0.1-second replay ticks. Check the first playable TELEOP frame and final frame.
+Use 0.1-second replay ticks starting at tick 0. Frames hold `score:[red,blue]` and six `bots` with `x,y` in metres and `action`.
+Check the TELEOP jump, final frame and video export.
 
 ## 6. Check behaviour before a long run
 
 Run `npm test`. Force each action in a legal situation. Assert both the choice and its physical effect.
 Compare the first imitated policy with its built-in parent on matched seeds before mutation.
 Check passes, pickups, scoring mix, fouls and climbs. Similar totals can hide lost behaviour.
-In 2024 generic starting weights cut passes from 621 to 4 at generation 14.
-A preset named “ferry shooter” never ferried with its settings. Check behaviour, not names.
+In 2024 a learned strategy built from generic weights cut one robot from 621 passes to 4 at generation 14.
 Force one-, two- and three-robot changes against unchanged controls on paired seeds.
-Repeat with several partner types and several opponents, including the built-in controller and a past champion.
+Repeat with several partner types and several opponents, including the built-in controller
+and a saved champion (or a fixed reference lineup if there is none yet).
 In 2024 one ferrier gained about zero and two gained about 12, but only against opponents that never steal.
 The same pair lost by about 10 to opponents that took its passes, and won by 6 once their stealing was switched off.
 To explain a win or loss, switch off one mechanism at a time and replay the same seeds.
@@ -182,8 +187,7 @@ Common mistakes
 
 - Training before the engine is checked. Evolution finds every loophole.
 - Testing a plan only against the weak starting strategy.
-- Trusting a robot's name or role instead of counting what it does.
-- Starting learned strategies from generic weights, which erases what the robot already did.
+- Trusting a robot's name. The 2024 “ferry shooter” almost never passed.
 - Quoting the gain that got a change accepted. It is biased upward. Measure again on new seeds.
 - Counting accepted changes, or comparing runs by generation when their matches per generation differ.
 - Reusing training seeds for the final comparison.
