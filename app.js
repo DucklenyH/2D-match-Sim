@@ -14,6 +14,7 @@ import {draw} from './field.js'
 import {createSimRunPanel} from './sim-run-ui.js'
 import {createRobotStudyWorkspace} from './robot-study-ui.js'
 import {mountTraining,mountGenerationReplay} from './strategy-ui.js'
+import {hasTraining} from './training-games.js'
 import {studyProfiles} from './robot-study-model.js'
 import {initRebuiltPhysics} from './rebuilt-physics-wasm.js'
 import {createMatchCues} from './match-cues.js'
@@ -101,7 +102,7 @@ function nav(){
  }
  $('.game-picker').hidden=local===false||page==='Online play'
  const libraryNav=rebuilt()||local===false?{}:{Library:['Manual '+p.game.version]}
- const workspace=local===false?['Online play']:['Simulation',...(rebuilt()?['Strategy training']:[]),'Field Simulator','Online play',...(rebuilt()?[]:['Robot Builder'])]
+ const workspace=local===false?['Online play']:['Simulation',...(hasTraining(p.game.version)?['Strategy training']:[]),'Field Simulator','Online play',...(rebuilt()?[]:['Robot Builder'])]
  $('aside').innerHTML=Object.entries({Workspace:workspace,...libraryNav}).map(([k,v])=>'<small>'+k+'</small>'+v.map(l=>btn('go:'+l,l,l.split(' ')[0],page===l?'active':'')).join('')).join('')+'<footer><i></i> Local engine</footer>'
 }
 function heading(extra=''){
@@ -109,7 +110,7 @@ function heading(extra=''){
 }
 function field(){
  directing=false
- heading(rebuilt()?btn('generations','Compare generations','Strategy')+btn('match-sound',matchCues.enabled?'Sound on':'Sound off')+btn('lineups','Edit lineups','Alliance'):'')
+ heading((hasTraining(p.game.version)?btn('generations','Compare generations','Strategy'):'')+(rebuilt()?btn('match-sound',matchCues.enabled?'Sound on':'Sound off')+btn('lineups','Edit lineups','Alliance'):''))
  const last=match.frames.length-1
  main.insertAdjacentHTML('beforeend','<div class="layout"><section class="arena"><div id="score"></div><canvas aria-label="Match field"></canvas><div class="controls"><div class="row"><span id="elapsed"></span><input type="range" aria-label="Match timeline" id="seek" min="0" max="'+last+'"><span>'+clock(last/10)+'</span></div><div class="row">'+btn('reset','','reset')+btn('play','','play','primary')+btn('step','','step')+'<select id="speed" aria-label="Playback speed">'+[.5,1,2,4,8,16].map(n=>'<option '+(n===speed?'selected':'')+' value="'+n+'">'+n+'×</option>').join('')+'</select><div class="push"></div>'+btn('paths','Paths','path',paths?'active':'')+btn('expand','','expand')+'</div></div></section><div class="rail"><section><h3>Alliance monitor</h3><div id="list"></div></section><section id="inspect"></section></div></div>')
  if(rebuilt())$('.arena').insertAdjacentHTML('beforeend',strategyTimelineMarkup(match,p.robots))
@@ -698,7 +699,7 @@ function renderLab(container){
 }
 async function tryAtR1(robot){
  const next=structuredClone(p)
- next.robots[0]=assignDesign(next.robots[0],robot,2026).robot
+ next.robots[0]=assignDesign(next.robots[0],robot,p.game.version).robot
  delete next.robots[0].orders
  if(await load(next,'Field Simulator')){selected=0;paint()}
 }
@@ -758,7 +759,7 @@ function compareGenerations(){
  nav()
  heading(btn('go:Strategy training','Strategy training','Strategy')+btn('go:Field Simulator','Single field','Field'))
  window.scrollTo(0,0)
- mountGenerationReplay(main,{requestJSON,api,season,esc,badge,clock})
+ mountGenerationReplay(main,{requestJSON,api,season:games.find(game=>game.version===p.game.version).project,esc,badge,clock})
 }
 async function openField(){
  if(match){field();return}
@@ -793,11 +794,11 @@ function render(next=page){
  if(page==='Manual 2025')return manualReef()
  if(page==='Robot Builder')return robotBuilder()
  if(page==='Simulation')return lab()
- if(page==='Strategy training'&&rebuilt()){
+ if(page==='Strategy training'&&hasTraining(p.game.version)){
   heading()
   return mountTraining(main,{
-   api:requestJSON,esc,tryAtR1,save:saveSearchBuild,library:library(2026),
-   queued:studyWorkspace?.queuedRobots()??[]
+   version:p.game.version,api:requestJSON,esc,tryAtR1,save:robot=>saveSearchBuild(robot,p.game.version),library:library(),
+   queued:rebuilt()?studyWorkspace?.queuedRobots()??[]:[]
   })
  }
  heading()
@@ -874,7 +875,12 @@ document.addEventListener('click',async e=>{
   }
  }catch(err){alertText(err.message)}
 })
-if(local&&rebuilt()&&location.search==='?compare=training')compareGenerations()
+const link=new URLSearchParams(location.search)
+if(local&&link.get('compare')==='training'){
+ const linked=games.find(game=>game.version===Number(link.get('game'))&&hasTraining(game.version))
+ if(linked)p=structuredClone(linked.project)
+ compareGenerations()
+}
 else render(invitedRoom()?'Online play':page)
 }
 initialize().catch(error=>{

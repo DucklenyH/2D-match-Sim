@@ -1,29 +1,27 @@
 import {openVideo} from './comparison-video.js'
-import {studyProfiles} from './robot-study-model.js'
-import {effectiveCapacity,hasTurret,stages} from './season.js'
-import {policyActions} from './policy.js'
+import {trainingGame} from './training-games.js'
 import {draw} from './field.js'
-import {replayFrame} from './motion.js'
 
 function generationName(n,hall){
  if(n===0)return hall?.source?'Previous run · Gen '+hall.source.generation:'Starting lineup'
  return 'Generation '+n
 }
 
-function decisions(robot,actions){
- if(!robot.learnedPolicy){
-  if(!robot.teleopTuning)return 'Built-in adaptive controller'
-  const [tempo,defense,raid]=robot.teleopTuning.map(value=>Math.round(value*100))
-  return `Adaptive · Tempo ${tempo}% · Defense ${defense}% · Raid ${raid}%`
+function decisions(robot,actions,game){
+ if(!robot[game.policyKey]){
+  const tuning=robot[game.tuningKey]
+  if(!tuning)return 'Built-in adaptive controller'
+  return 'Adaptive'+tuning.map((value,i)=>' · '+game.tuningNames[i]+' '+Math.round(value*100)+'%').join('')
  }
  const total=actions.reduce((sum,count)=>sum+count,0)
  if(!total)return 'No decisions'
- return actions.map((count,i)=>({count,name:policyActions[i]}))
+ return actions.map((count,i)=>({count,name:game.actions[i]}))
   .filter(item=>item.count).sort((a,b)=>b.count-a.count)
   .map(({count,name})=>name+' '+Math.round(count/total*100)+'%').join(' · ')
 }
 
-export function mountTraining(main,{api,esc,tryAtR1,save,library,queued}){
+export function mountTraining(main,{version,api,esc,tryAtR1,save,library,queued}){
+ const game=trainingGame(version),endpoint='training?game='+version
  const root=document.createElement('div')
  root.className='training'
  main.append(root)
@@ -32,10 +30,10 @@ export function mountTraining(main,{api,esc,tryAtR1,save,library,queued}){
   return robots.map(robot=>{
    const index=choices.push(robot)-1
    return `<label><input type="checkbox" value="${index}" ${selected?'checked':''}>
-    <span><b>${esc(robot.name)}</b>${source} · ${effectiveCapacity(robot)} FUEL · ${hasTurret(robot)?'Turret':'Fixed'}</span></label>`
+    <span><b>${esc(robot.name)}</b>${source} · ${esc(game.describe(robot))}</span></label>`
   }).join('')
  }
- const presets=Object.values(studyProfiles())
+ const presets=game.presets()
  const saved=library.filter(robot=>!queued.some(item=>item.name===robot.name))
  root.innerHTML=`<p role="alert"></p>
   <section class="pad" data-run hidden>
@@ -56,7 +54,7 @@ export function mountTraining(main,{api,esc,tryAtR1,save,library,queued}){
    </div>
    <h3>Current strategies</h3>
    <div class="result-table"><table><thead><tr><th>Robot</th><th>Promotions</th><th>Last challenger</th><th>Current strategy · decisions</th><th>Use strategy</th></tr></thead><tbody></tbody></table></div>
-   <p>Challengers face six paired trials across all stations. Promotion requires a better margin in at least four trials, a positive average gain and an equal or better win–loss record. Older runs finish their current generation under the three-trial format.</p>
+   <p>Challengers face <span data-trials></span> paired trials across all stations. Promotion requires a better margin in at least two thirds of them, a positive average gain and an equal or better win–loss record. Older runs finish their current generation under the three-trial format.</p>
    <p>Points show the challenger’s average change in alliance score margin. Learned strategies show decision frequencies. Adaptive strategies show controller settings.</p>
   </section>
   <section class="pad" data-setup hidden>
@@ -69,7 +67,7 @@ export function mountTraining(main,{api,esc,tryAtR1,save,library,queued}){
    <div class="row"><button class="primary" data-action="start">Start training</button><span data-count></span><button data-action="cancel">Cancel</button></div>
   </section>
   <section class="pad"><h2>How training works</h2>
-   <p>Each generation tests variations of TELEOP strategies in full REBUILT matches. Learned action weights compete with the built-in controller and variations of its tempo, defense and raid settings. Hardware and AUTO stay fixed.</p>
+   <p>Each generation tests variations of TELEOP strategies in full ${game.name} matches. Learned action weights compete with the built-in controller and variations of its ${game.tuningNames.map(name=>name.toLowerCase()).join(', ')} settings. Hardware and AUTO stay fixed.</p>
    <p>Training continues on the local server until you pause it, even if you close this tab. Progress saves about every 15 seconds and on pause. After a server restart, resume from the last checkpoint.</p>
   </section>`
  const q=selector=>root.querySelector(selector)
@@ -110,13 +108,14 @@ export function mountTraining(main,{api,esc,tryAtR1,save,library,queued}){
     'Generation '+last.generation+' vs '+generationName(last.opponent,hall)+' · '+last.wins+' wins, '+last.losses+' losses, '+(last.games-last.wins-last.losses)+' ties · '+last.margin.toFixed(1)+' pts per match · '+(last.promoted?'New champion':'Champion retained'):
     'First championship at generation 10'
   }
+  q('[data-trials]').textContent=run.trials
   q('progress').max=run.perGeneration
   q('progress').value=progress
   q('[data-checkpoint]').textContent=new Date(run.savedAt).toLocaleTimeString()
   const last=run.last
   q('[data-last]').textContent=last?`Last trial · ${last.name} · Red ${last.red} – ${last.blue} Blue`:'Preparing the first match…'
   if(changed)q('tbody').innerHTML=run.entries.map(({robot},i)=>`<tr>
-   <td>${esc(robot.name)}<br><span>${hasTurret(robot)?'Turret':'Fixed'} · ${robot.capacity} FUEL</span></td><td></td><td></td><td></td><td><div class="row">
+   <td>${esc(robot.name)}<br><span>${esc(game.describe(robot))}</span></td><td></td><td></td><td></td><td><div class="row">
    <button data-action="save" data-index="${i}">Save copy</button>
    ${hall?'<button data-action="champion" data-index="'+i+'">Save champion</button>':''}
    <button data-action="try" data-index="${i}">Try at R1</button></div></td></tr>`).join('')
@@ -125,7 +124,7 @@ export function mountTraining(main,{api,esc,tryAtR1,save,library,queued}){
    cells[1].textContent=wins
    cells[2].textContent=result?(result.promoted?'Promoted':'Kept current')+' · '+(result.margin>0?'+':'')+result.margin.toFixed(1)+' pts':'Pending'
    if(result?.improved!==undefined)cells[2].textContent+=' · improved '+result.improved+'/'+result.trials
-   cells[3].textContent=result?decisions(robot,result.actions):'Awaiting first trials'
+   cells[3].textContent=result?decisions(robot,result.actions,game):'Awaiting first trials'
   })
  }
  async function refresh(command){
@@ -134,7 +133,7 @@ export function mountTraining(main,{api,esc,tryAtR1,save,library,queued}){
   busy=!!command
   if(busy){start.disabled=true;toggle.disabled=true}
   try{
-   const next=await api('training',command)
+   const next=await api(endpoint,command)
    if(request!==revision||!root.isConnected)return
    busy=false
    display(next)
@@ -165,7 +164,7 @@ export function mountTraining(main,{api,esc,tryAtR1,save,library,queued}){
     refresh({action,id:run.id,robots:selected(),hallOfFame:q('[data-enable-hall]').checked,until:limit.value?limit.valueAsNumber:undefined})
    }
    if(action==='champion'){
-    const snapshot=await api('training',{action:'replay',id:run.id,generation:run.hall.champion})
+    const snapshot=await api(endpoint,{action:'replay',id:run.id,generation:run.hall.champion})
     save(snapshot.robots[index])
    }
    if(action==='toggle')refresh({action:run.running?'pause':'resume',id:run.id})
@@ -177,6 +176,7 @@ export function mountTraining(main,{api,esc,tryAtR1,save,library,queued}){
 }
 
 export async function mountGenerationReplay(main,{requestJSON,api,season,esc,badge,clock}){
+ const game=trainingGame(season.game.version),endpoint='training?game='+game.version
  const root=document.createElement('div')
  root.className='generation-replay'
  main.append(root)
@@ -201,11 +201,11 @@ export async function mountGenerationReplay(main,{requestJSON,api,season,esc,bad
  function paint(){
   const tick=Math.floor(position)
   seek.value=tick
-  q('output').textContent=clock(tick/10)+' · '+stages[panels[0].frames[tick].phase]
+  q('output').textContent=clock(tick/10)+' · '+game.phase(panels[0].frames[tick],tick)
   for(const panel of panels){
    const {frames,robots,canvas,rows,score,reason}=panel
    const frame=frames[tick]
-   const view=replayFrame(frames,tick,position-tick,selected)
+   const view=game.replay(frames,tick,position-tick,selected)
    draw(canvas,season.game,view,robots,true)
    const tracked=view.bots[selected]
    const context=canvas.getContext('2d')
@@ -243,7 +243,7 @@ export async function mountGenerationReplay(main,{requestJSON,api,season,esc,bad
  }
  async function loadPanel(panel,id){
   const generation=Number(panel.picker.value)
-  const snapshot=await requestJSON('training',{action:'replay',id,generation})
+  const snapshot=await requestJSON(endpoint,{action:'replay',id,generation})
   const pool=snapshot.robots
   // Prefer a benchmark from the opposing alliance when a sixth robot is needed.
   const extra=pool.slice(0,3).find(robot=>robot.name==='Average')??pool[0]
@@ -282,7 +282,7 @@ export async function mountGenerationReplay(main,{requestJSON,api,season,esc,bad
  }
  ready(false)
  try{
-  const {id,generations=[],hall}=await requestJSON('training')
+  const {id,generations=[],hall}=await requestJSON(endpoint)
   if(!generations.length){
    status.textContent='Complete a generation in Strategy training to watch it here.'
    return
@@ -310,10 +310,10 @@ export async function mountGenerationReplay(main,{requestJSON,api,season,esc,bad
   }
   seek.max=panels[0].frames.length-1
   seek.oninput=()=>{pause();position=Number(seek.value);paint()}
-  jump.onclick=()=>{pause();position=231;paint()}
+  jump.onclick=()=>{pause();position=game.teleopTick;paint()}
   video.onclick=()=>{
    pause()
-   openVideo({panels,season,api,champion:hall?.champion,position})
+   openVideo({panels,training:game,season,api,champion:hall?.champion,position})
   }
   play.onclick=()=>{
    if(animation)return pause()

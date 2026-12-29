@@ -3,17 +3,17 @@ import {mkdirSync,readFileSync,readdirSync,renameSync,writeFileSync} from 'node:
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {randomUUID} from 'node:crypto'
-import {checkSeason,season} from './season.js'
+import {trainingGame} from './training-games.js'
 import {challengeHall,createEvolution,enableHall,evaluateChallenger,generationProgress,matchesPerGeneration,playTrial,stepEvolution,strategyRobot} from './evolution.js'
 import {availableParallelism} from 'node:os'
 import {once} from 'node:events'
 
 if(!isMainThread&&workerData.trial){
- parentPort.on('message',job=>parentPort.postMessage(playTrial(job,season.game)))
+ parentPort.on('message',job=>parentPort.postMessage(playTrial(job,trainingGame(workerData.version).project.game)))
 }else if(!isMainThread){
- const {state,parallel}=workerData
+ const {state,parallel}=workerData,field=trainingGame(state.version).project.game
  const pool=parallel?Array.from({length:Math.min(12,availableParallelism())},()=>
-  new Worker(new URL(import.meta.url),{workerData:{trial:true}})):[]
+  new Worker(new URL(import.meta.url),{workerData:{trial:true,version:state.version}})):[]
  // Wait for acknowledgement so a busy server never queues snapshots indefinitely.
  parentPort.on('message',async()=>{
   if(parallel){
@@ -32,24 +32,21 @@ if(!isMainThread&&workerData.trial){
    await evaluateChallenger(state,play)
    if(!generationProgress(state))await challengeHall(state,play)
   }else{
-   stepEvolution(state,season.game)
-   if(!generationProgress(state))await challengeHall(state,job=>playTrial(job,season.game))
+   stepEvolution(state,field)
+   if(!generationProgress(state))await challengeHall(state,job=>playTrial(job,field))
   }
   parentPort.postMessage(state)
  })
 }
 
-function roster(robots){
+function roster(robots,game){
  if(!Array.isArray(robots)||!robots.length||robots.length>32)throw Error('Select 1 to 32 robot concepts.')
- return robots.map(robot=>{
-  const validated=checkSeason({...season,robots:Array(6).fill(robot)}).robots[0]
-  delete validated.orders
-  return validated
- })
+ return robots.map(robot=>game.prepareRobot(robot))
 }
 
-export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR||fileURLToPath(new URL('./simulation-results/',import.meta.url))){
- const file=join(root,'strategy-training.json')
+export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR||fileURLToPath(new URL('./simulation-results/',import.meta.url)),game=trainingGame()){
+ // REBUILT keeps its original filename so earlier runs still open.
+ const file=join(root,game.version===2026?'strategy-training.json':'strategy-training-'+game.version+'.json')
  let run=null,worker=null,error='',savedAt=0
  const folder=()=>join(root,'strategy-replays',run.id)
  function generations(){
@@ -66,7 +63,7 @@ export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR
  }
  function capture(state){
   const {generation,entries}=state
-  run.latest={generation,robots:entries.map(entry=>strategyRobot(entry))}
+  run.latest={generation,robots:entries.map(entry=>strategyRobot(entry,entry,game))}
   // Keep recent progress in the checkpoint, thinning long runs to milestones.
   if(generation>100&&generation%10!==0)return
   mkdirSync(folder(),{recursive:true})
@@ -149,10 +146,10 @@ export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR
      if(!generations().includes(founderGeneration)||founderGeneration<1)throw Error('Missing founder generation')
      const source=run.latest?.generation===founderGeneration?run.latest:
       JSON.parse(readFileSync(join(folder(),founderGeneration+'.json'),'utf8'))
-     state=createEvolution(run.state.entries.map(entry=>entry.robot))
+     state=createEvolution(run.state.entries.map(entry=>entry.robot),game)
      enableHall(state,source.robots,{id:run.id,generation:founderGeneration})
     }else{
-     state=createEvolution(roster(robots))
+     state=createEvolution(roster(robots,game),game)
      if(hallOfFame)enableHall(state)
     }
     const next={id:randomUUID(),state}
@@ -174,7 +171,8 @@ export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR
     last:hall.last,champion:hall.members.at(-1).generation}:null,
    id:run.id,running:!!worker,error,savedAt,matches,generation,last,generations:generations(),
    perGeneration:matchesPerGeneration(run.state),progress:generationProgress(run.state),
-   entries:entries.map(entry=>({robot:strategyRobot(entry),wins:entry.wins,result:entry.result}))
+   trials:run.state.trials??6,
+   entries:entries.map(entry=>({robot:strategyRobot(entry,entry,game),wins:entry.wins,result:entry.result}))
   }
  }
 }

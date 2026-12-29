@@ -2,6 +2,7 @@ import {simulateReef} from './reefscape.js'
 import {createLiveSeason,simulateSeason} from './match2026.js'
 import {createOnlineRooms} from './online-rooms.mjs'
 import {createTraining} from './strategy-training.mjs'
+import {trainingGame} from './training-games.js'
 import {season} from './season.js'
 import {games} from './games.js'
 import {createServer} from 'node:http'
@@ -67,7 +68,12 @@ const handleSimulationRuns=simulationRunHandler(runs)
 const handleRobotStudies=robotStudyHandler(runs)
 
 const online=createOnlineRooms({createLiveSeason,season})
-const training=createTraining()
+const trainings=new Map()
+function training(req){
+ const version=Number(new URL(req.url,'http://localhost').searchParams.get('game')??2026)
+ if(!trainings.has(version))trainings.set(version,createTraining(undefined,trainingGame(version)))
+ return trainings.get(version)(req)
+}
 const host=process.env.DRIVEBASE_HOST||'127.0.0.1'
 const port=Number(process.env.DRIVEBASE_PORT||4173)
 // Simulation and study endpoints are CPU and disk heavy. Only this computer may use
@@ -85,7 +91,7 @@ const files=new Map([
  'chargedup.js','charged-lab.js','charged-planner.js','reefscape.js','reef-policy.js','reef-view.js',
  'reef-planner.js','reef-lab.js','sim-run-ui.js','rebuilt-physics-wasm.js','rebuilt_physics.wasm',
  'navigation-wasm.js','navigation.wasm','robot-study-ui.js','robot-study-model.js',
- 'online-ui.js','strategy-ui.js','match-cues.js','match-start.wav','auto-end.ogg','endgame.ogg'
+ 'online-ui.js','strategy-ui.js','training-games.js','rebuilt-training.js','match-cues.js','match-start.wav','auto-end.ogg','endgame.ogg'
 ].map(name=>['/'+name,name]))
 files.set('/','index.html')
 files.set('/comparison-video.js','comparison-video.js')
@@ -107,7 +113,7 @@ createServer(async(req,res)=>{
   try{
     if(await online.handle(req,res))return
     const local=fromThisComputer(req)
-    if(local&&req.url==='/training'){
+    if(local&&req.url.split('?')[0]==='/training'){
       res.setHeader('Content-Type','application/json')
       return res.end(JSON.stringify(await training(req)))
     }

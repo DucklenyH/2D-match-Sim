@@ -1,6 +1,4 @@
 import {draw} from './field.js'
-import {replayFrame} from './motion.js'
-import {stages,boundaries} from './season.js'
 
 const width=1920,height=1080,fps=30
 const gold='#ffdb58',aqua='#55eddf',white='#f4f7ff',muted='#99aec6'
@@ -17,9 +15,11 @@ async function headToHead(panels,season,api){
  }))
 }
 
-function broadcast(canvas,game,panels,fields,champion,versus){
+function broadcast(canvas,training,panels,fields,champion,versus){
  canvas.width=width
  canvas.height=height
+ const {boundaries,name,project:{game}}=training
+ const fieldHeight=Math.min(426,Math.round(878*game.height/game.width))
  const ctx=canvas.getContext('2d',{alpha:false})
  const arena=document.createElement('canvas')
  const background=ctx.createLinearGradient(0,0,width,height)
@@ -48,10 +48,10 @@ function broadcast(canvas,game,panels,fields,champion,versus){
    box(62+i*18,30,11,46,i<3?gold:aqua)
    ctx.restore()
   }
-  text('REBUILT',172,74,54,white,'left',300,'italic 900')
+  text(name,172,74,54,white,'left',280,'italic 900')
   text(versus?'HEAD TO HEAD':'GENERATION COMPARISON',464,71,28,muted)
-  text(final?'FINAL':stages[frame.phase].toUpperCase(),1284,71,34,aqua,'right')
-  const seconds=Math.ceil(Math.max(0,(tick<200?200:1630)-tick)/10)
+  text(final?'FINAL':training.phase(frame,tick).toUpperCase(),1284,71,34,aqua,'right')
+  const seconds=training.clock(tick)
   text(Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'),1470,75,52,white,'right')
   text('REPLAY   /   '+speed+'×',1874,70,28,muted,'right')
   box(44,103,1832,6,'#33465a')
@@ -59,7 +59,7 @@ function broadcast(canvas,game,panels,fields,champion,versus){
   for(const t of boundaries.slice(1,-1))box(44+1832*t/last,99,3,14,white)
   fields.forEach(({frames,robots},column)=>{
    const x=44+column*930
-   const view=replayFrame(frames,tick,position-tick,2)
+   const view=training.replay(frames,tick,position-tick,2)
    const accent=panels[column].generation===champion?gold:aqua
    box(x,136,902,897,'#101f31')
    box(x,136,902,5,versus?white:accent)
@@ -74,7 +74,7 @@ function broadcast(canvas,game,panels,fields,champion,versus){
    text('–',center,201,40,muted,'center')
    text(view.score[1],center+26,204,53,colors[1],'left',122,900)
    draw(arena,game,view,robots,false)
-   ctx.drawImage(arena,x+12,228,878,426)
+   ctx.drawImage(arena,x+12,228+(426-fieldHeight)/2,878,fieldHeight)
    text(versus?'FIELD '+(column+1):'STATION',x+22,696,19,muted)
    text(final?'RESULT':'LIVE ACTION',x+372,696,19,muted)
    text('HELD',x+710,696,19,muted,'right')
@@ -129,7 +129,7 @@ async function encode(canvas,paint,last,speed,signal,progress){
  }finally{if(encoder.state!=='closed')encoder.close()}
 }
 
-export function openVideo({panels,season,api,champion,position}){
+export function openVideo({panels,training,season,api,champion,position}){
  const dialog=document.createElement('dialog')
  dialog.className='video-export'
  dialog.innerHTML=`<div class="row"><h2>Export match video</h2><button class="push" data-close>Close</button></div>
@@ -161,7 +161,7 @@ export function openVideo({panels,season,api,champion,position}){
   const versus=mode.value==='versus'
   try{
    if(versus&&!duels)duels=await headToHead(panels,season,api)
-   paint=broadcast(canvas,season.game,panels,versus?duels:panels,champion,versus)
+   paint=broadcast(canvas,training,panels,versus?duels:panels,champion,versus)
    paint(position,Number(speed.value))
    message.textContent='1080p · 30 fps · Silent · Full match · '+Math.ceil((panels[0].frames.length-1)/10/Number(speed.value)+3)+' seconds'
   }catch(error){paint=null;message.textContent=error.message}
@@ -177,7 +177,7 @@ export function openVideo({panels,season,api,champion,position}){
     percent=>{message.textContent='Rendering full match · '+percent+'%'})
    url=URL.createObjectURL(video)
    link.href=url
-   link.download='REBUILT-'+panels.map(p=>'Gen'+p.generation).join('-vs-')+'-'+mode.value+'-'+speed.value+'x.mp4'
+   link.download=training.name.replaceAll(' ','-')+'-'+panels.map(p=>'Gen'+p.generation).join('-vs-')+'-'+mode.value+'-'+speed.value+'x.mp4'
    link.hidden=false
    link.click()
    message.textContent='MP4 ready · '+(video.size/1e6).toFixed(1)+' MB'
