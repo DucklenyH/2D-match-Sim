@@ -14,7 +14,7 @@ export const crescendoRobots=[
  robot('1690-style cycler',{size:inch(32),speed:5.6,skill:.81,acceleration:8,accuracy:.94,shotRange:5.6,movingShot:1.5,height:.66,
   dockChance:.44,trapChance:.6,endgame:'Trap',role:'Balanced'}),
  robot('1678-style ferry shooter',{size:inch(33),speed:5.3,skill:.81,accuracy:.96,shotRange:5.5,passAccuracy:.88,ampTime:.9,
-  dockChance:.44,trapChance:.15,role:'Balanced'}),
+  dockChance:.44,trapChance:.15,role:'Ferry shooter'}),
  robot('1323-style feeder',{size:inch(35),speed:ft(17),skill:.8,accuracy:.94,shotRange:5.2,passAccuracy:.9,sourceTime:1.15,
   dockChance:.67,trapChance:.3,role:'Feeder'}),
  robot('2910-style moving shot',{size:inch(35),speed:ft(16),skill:.81,movingShot:3,accuracy:.94,alignment:.22,shotRange:6.4,passAccuracy:.82,

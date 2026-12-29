@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {crescendo,crescendoAuto,crescendoHardware,crescendoNotes,crescendoResults,crescendoSolids,crescendoStart,crescendoRoute,checkCrescendo,simulateCrescendo} from './crescendo.js'
+import {createHash} from 'node:crypto'
+import {seededRandom} from './learn.js'
+import {crescendo,crescendoAuto,crescendoHardware,crescendoNotes,crescendoPartners,crescendoResults,crescendoSolids,crescendoStart,crescendoRoute,checkCrescendo,simulateCrescendo,toWorld} from './crescendo.js'
 import {crescendoActions,crescendoChoice,crescendoFeatures,crescendoPolicySize,newCrescendoPolicy,validCrescendoPolicy} from './crescendo-policy.js'
 import {crescendoRobots} from './crescendo-robots.js'
 import {crescendoTraining} from './crescendo-training.js'
@@ -20,6 +22,125 @@ const only=(name,extra={})=>{
  return policy
 }
 const total=x=>x.supply[0]+x.supply[1]+x.floor+x.air+x.held+x.out+x.scored
+const lineup=ids=>ids.map(i=>structuredClone(crescendoRobots[i]))
+function legacyPolicy(random){
+ const {weights}=newCrescendoPolicy(random)
+ return {version:1,episodes:7,weights:weights.filter((_,i)=>i%crescendoFeatures.length<30)}
+}
+
+test('original saved robots, v1 policies and their upgrades reproduce the original results',()=>{
+ // SHA-256 of the full unrecorded match at 8714719, before changing any robot or policy.
+ const fixtures=[
+  [7,'b41d7c7ffe8c2d00e37b600d23f7fd8883a0d85bcd515ac49001151378f79fc4'],
+  [42,'a632818fea87d18db396b7a7394e56c7989c0b53447c67e8e05c824eb2fd774c'],
+  [2024,'95bbd5e836be9a0c37e49ca5e90a54114aa51442159ea2821c4d5861b83f0383'],
+  [97431,'573d8a5965ec5348f5191b0478c54ebb9fcb66fba3364a7b8d29c31fe601108e']
+ ]
+ for(const [seed,hash] of fixtures){
+  const robots=lineup([2,6,0,3,1,8]),random=seededRandom(seed)
+  robots[0].role='Balanced'
+  for(const i of [1,4,5])robots[i].learnedCrescendoPolicy=legacyPolicy(random)
+  const match=()=>simulateCrescendo(project({robots,seed}),false)
+  const original=match()
+  assert.equal(createHash('sha256').update(JSON.stringify(original)).digest('hex'),hash)
+  for(const i of [1,4,5]){
+   const policy=crescendoTraining.upgradePolicy(robots[i].learnedCrescendoPolicy)
+   assert.ok(validCrescendoPolicy(policy))
+   assert.equal(policy.interval,2);assert.equal(policy.adviser,null);assert.equal(policy.episodes,7)
+   assert.ok(policy.weights.every((w,k)=>k%crescendoFeatures.length<30||w===0))
+   robots[i].learnedCrescendoPolicy=policy
+  }
+  assert.deepEqual(match(),original)
+ }
+})
+test('imitating all six built-ins preserves passes, AMP NOTES, points and endgame exactly',()=>{
+ const robots=lineup([3,0,6,2,8,1]),random=seededRandom(184)
+ robots[5].crescendoTuning=[.72,.1,.85]
+ const copies=robots.map(r=>{
+  const policy=crescendoTraining.imitate(r,r.crescendoTuning??'default',random)
+  assert.equal(policy.interval,.5);assert.ok(validCrescendoPolicy(policy))
+  return {...r,crescendoTuning:[0,1,0],learnedCrescendoPolicy:policy}
+ })
+ let passes=0
+ for(let seed=1;seed<=12;seed++){
+  const expected=simulateCrescendo(project({robots,seed}),false)
+  passes+=expected.bots[0].passed
+  assert.deepEqual(simulateCrescendo(project({robots:copies,seed}),false),expected)
+ }
+ assert.ok(passes>120)
+})
+test('partner inputs distinguish free receivers, claims, air traffic and nearby thieves on either side',()=>{
+ const act=name=>crescendoActions.indexOf(name)
+ for(const side of [0,1]){
+  const home=(x,y=6.55)=>toWorld({x,y},side)
+  const b={side,...home(12)},p=home(2)
+  const mate={side,...home(3),act:act('Clean up wing'),target:p},free={side,...home(4),act:act('Collect source')}
+  const enemy={side:1-side,...home(4.7)}
+  const floor=[p,home(3.5),home(10)],air=[{side,kind:'pass'},{side,kind:'speaker'},{side:1-side,kind:'pass'}]
+  const read=()=>crescendoPartners(b,[b,mate,free,enemy],floor,air)
+  const inputs=read()
+  assert.deepEqual({...inputs,stealRisk:0},{incomingPasses:.5,freeReceivers:.5,alliesCollectingWing:.5,unclaimedWing:.25,stealRisk:0,alliesShooting:0,alliesStealing:0})
+  assert.ok(Math.abs(inputs.stealRisk-.5)<1e-9)
+  enemy.load=1;assert.equal(read().stealRisk,0)
+  free.load=1;free.act=act('Speaker')
+  assert.equal(read().freeReceivers,0);assert.equal(read().alliesShooting,.5)
+  free.load=0;free.act=act('Defend source');assert.equal(read().freeReceivers,0)
+  free.act=act('Climb');assert.equal(read().freeReceivers,0)
+  free.act=act('Steal notes');assert.equal(read().alliesStealing,.5)
+  mate.action='Recovering';assert.equal(read().unclaimedWing,.5)
+  floor.push(...Array(6).fill(p));air.push(...Array(4).fill(air[0]))
+  assert.equal(read().unclaimedWing,1);assert.equal(read().incomingPasses,1)
+  assert.ok(Object.values(read()).every(v=>v>=0&&v<=1))
+ }
+})
+test('1678 ferries with collectors and holds back with two defenders',()=>{
+ const passes=(role,defend=false)=>{
+  const robots=lineup([2,0,6,1,3,5])
+  robots[0].role=role
+  if(defend)for(const i of [1,2])Object.assign(robots[i],{auto:false,preload:0,learnedCrescendoPolicy:only('Defend scorer')})
+  let n=0
+  for(let seed=1;seed<=10;seed++)n+=simulateCrescendo(project({robots,seed}),false).bots[0].passed
+  return n
+ }
+ const role=crescendoRobots[2].role
+ assert.ok(passes(role)>passes('Balanced')+10)
+ assert.equal(passes(role,true),0)
+})
+test('complementary pairs and trios change every policy without modifying the parents',()=>{
+ const random=seededRandom(123)
+ const strategies=[{tuning:'default'},{tuning:[.4,.2,.6]},{policy:legacyPolicy(random)},{policy:newCrescendoPolicy(random)}]
+ for(const n of [2,3])for(let k=0;k<120;k++){
+  const members=lineup([3,0,6].slice(0,n)).map((robot,i)=>({robot,strategy:strategies[(k+i)%4]}))
+  const before=structuredClone(members)
+  const proposal=crescendoTraining.groupProposal(members,random)
+  assert.equal(proposal.length,n);assert.deepEqual(members,before)
+  proposal.forEach(({policy},i)=>{
+   assert.ok(validCrescendoPolicy(policy));assert.equal(policy.version,2)
+   const {robot,strategy}=members[i]
+   const base=strategy.policy?crescendoTraining.upgradePolicy(strategy.policy):crescendoTraining.imitate(robot,strategy.tuning)
+   assert.ok(policy.weights.some((w,j)=>Math.abs(w-base.weights[j])>.1))
+   assert.equal(policy.interval,base.interval);assert.deepEqual(policy.adviser,base.adviser)
+  })
+ }
+})
+test('a ferry plan defers to the adviser without support or with a thief nearby',()=>{
+ const members=lineup([3,0]).map(robot=>({robot,strategy:{tuning:'default'}}))
+ const draws=[0,.75,0]
+ const [passer,collector]=crescendoTraining.groupProposal(members,()=>draws.shift()??.5)
+ const decide=({policy},advice,alternative,values,masked=false)=>{
+  const features=crescendoFeatures.map(name=>values[name]??0)
+  const allowed=crescendoActions.map(name=>name===advice||name===alternative&&!masked)
+  const choice=crescendoChoice(policy,features,allowed,-1,undefined,crescendoActions.indexOf(advice))
+  return crescendoActions[choice.action]
+ }
+ const pass=(values,masked)=>decide(passer,'Amp','Ferry',values,masked)
+ assert.equal(pass({}),'Amp')
+ assert.equal(pass({freeReceivers:.5}),'Ferry')
+ assert.equal(pass({freeReceivers:.5,stealRisk:.8}),'Amp')
+ assert.equal(pass({freeReceivers:.5},true),'Amp')
+ assert.equal(decide(collector,'Collect source','Clean up wing',{}),'Collect source')
+ assert.equal(decide(collector,'Collect source','Clean up wing',{incomingPasses:.5}),'Clean up wing')
+})
 
 test('CRESCENDO matches repeat exactly and agree with and without a recording',()=>{
  for(const p of [project({seed:9}),{...learned(),seed:9}]){
@@ -110,6 +231,9 @@ test('starting spots and routes keep clear of obstacles',()=>{
  }
 })
 test('invalid robots and policies are rejected',()=>{
+ for(const change of [{interval:.5},{adviser:'default'},{interval:.5,adviser:[0,1,2]},{interval:.5,adviser:[.5,.5]},{version:1}]){
+  assert.ok(!validCrescendoPolicy({...newCrescendoPolicy(),...change}))
+ }
  for(const change of [{capacity:2},{preload:2},{speed:9},{role:'Relay'},{endgame:'Deep'},{crescendoTuning:[0,2,0]},{learnedCrescendoPolicy:{version:1,episodes:0,weights:[1]}},{autoPath:[{action:'spike',slot:4}]}]){
   const p=project();Object.assign(p.robots[2],change)
   assert.throws(()=>validate(p),undefined,JSON.stringify(change))
