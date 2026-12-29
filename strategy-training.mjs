@@ -165,14 +165,16 @@ export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR
    else throw Error('Training status changed. Refresh and try again.')
   }else if(req.method!=='GET')throw Error('Unsupported training request')
   if(!run)return {id:null,error}
-  const {matches,generation,last,entries,hall}=run.state
+  const {matches,generation,last,entries,hall,groups}=run.state
   return {
    hall:hall?{source:hall.source,checks:hall.checks,matches:hall.matches,promotions:hall.promotions,
     last:hall.last,champion:hall.members.at(-1).generation}:null,
    id:run.id,running:!!worker,error,savedAt,matches,generation,last,generations:generations(),
    perGeneration:matchesPerGeneration(run.state),progress:generationProgress(run.state),
+   ...(groups?{perGenerationIsMinimum:true,groups:{...groups,recent:groups.recent.slice(-20)}}:{}),
    trials:run.state.trials??6,
-   entries:entries.map(entry=>({robot:strategyRobot(entry,entry,game),wins:entry.wins,result:entry.result}))
+   entries:entries.map(entry=>({robot:strategyRobot(entry,entry,game),wins:entry.wins,result:entry.result,
+    ...(entry.groupActions?{groupActions:entry.groupActions}:{})}))
   }
  }
 }

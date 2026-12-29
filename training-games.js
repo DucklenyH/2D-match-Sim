@@ -10,6 +10,17 @@ import {reefTraining} from './reef-training.js'
 // confidence                optional: promote when the average gain exceeds this many standard
 //                           errors, instead of requiring two thirds of trials to improve
 // mutation                  optional multiplier on mutation size, default 1
+// groups                    optional, e.g. {perGeneration:4,trioShare:.25,complementary:.5}
+//                           New runs with six or more entries opt in. trioShare
+//                           and complementary are probabilities per group.
+// groupProposal(members,random)
+//                           optional coordinated changes for [{robot,strategy}, ...].
+//                           Return one strategy per member or null for random proposals.
+//                           Strategies are {tuning:[...]}, {tuning:'default'} or {policy}.
+// imitate(robot,tuning,random)
+//                           optional starting policy that mimics built-in play with
+//                           the given settings (an array or 'default'). Only runs
+//                           with groups opt in to preserve older random streams.
 // hallRounds, hallWinRate   optional championship length and win share, default 12 and .625
 // actions, featureCount     policy weights are one row of features per action
 // policyKey, tuningKey      robot fields that hold a learned policy or adaptive settings

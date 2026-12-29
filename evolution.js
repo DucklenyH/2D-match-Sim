@@ -5,7 +5,8 @@ import {trainingGame} from './training-games.js'
 const trialCount=state=>state.generationStart===undefined?3:state.trials??6
 // Checkpoints from before other games were supported are REBUILT runs.
 const gameOf=state=>trainingGame(state.version)
-export const matchesPerGeneration=state=>state.entries.length*2*trialCount(state)
+const soloMatches=state=>state.entries.length*2*trialCount(state)
+export const matchesPerGeneration=state=>soloMatches(state)+(state.groups?state.groups.perGeneration*2*state.trials+state.groups.extra:0)
 export const generationProgress=state=>state.matches-(state.generationStart??state.generation*matchesPerGeneration(state))
 
 export function strategyRobot(entry,strategy=entry,game=trainingGame()){
@@ -29,7 +30,10 @@ export function createEvolution(robots,game=trainingGame()){
   delete robot.orders
   return {robot,policy,wins:0,tuning:learned?undefined:source[game.tuningKey]??'default'}
  })
- return {version:game.version,trials:game.trials,...(game.confidence?{confidence:game.confidence}:{}),matches:0,generation:0,generationStart:0,entries,last:null,challenge:null}
+ const state={version:game.version,trials:game.trials,...(game.confidence?{confidence:game.confidence}:{}),matches:0,generation:0,generationStart:0,entries,last:null,challenge:null}
+ if(game.groups&&entries.length>=6)state.groups={...game.groups,extra:0,recent:[],
+  stats:{tested:0,screened:0,accepted:0,byKind:{},bySize:{},matches:0}}
+ return state
 }
 
 // Archive the complete lineup. Mixing the best individual results can lose
@@ -82,7 +86,11 @@ export async function challengeHall(state,play){
  }
 }
 
-function offspring(parent,donor,random,{actions,featureCount,mutation=1}){
+function offspring(parent,donor,random,game){
+ const {actions,featureCount,mutation=1}=game
+ const length=actions.length*featureCount
+ if(parent.weights.length!==length)parent=game.upgradePolicy(parent)
+ if(donor.weights.length!==length)donor=game.upgradePolicy(donor)
  // Cross over one complete action's feature weights, then perturb sparse coefficients.
  const start=random()<.35?Math.floor(random()*actions.length)*featureCount:-featureCount
  const scale=(random()<.2 ? .25 : .045)*mutation
@@ -94,11 +102,12 @@ function offspring(parent,donor,random,{actions,featureCount,mutation=1}){
  return {...parent,weights}
 }
 
-function propose(entry,donor,random,generation,game){
+function propose(entry,donor,random,generation,game,imitate){
  // Regularly challenge learned policies with the simulator's adaptive controller.
  if(!entry.tuning&&(!(entry.result?.trials>=6)||generation%4===0))return {tuning:'default'}
  if(!entry.tuning||generation%3===1){
-  const parent=entry.tuning&&random()<.5?game.initialPolicy(random):entry.policy
+  const parent=entry.tuning&&imitate?imitate(entry.robot,entry.tuning,random):
+   entry.tuning&&random()<.5?game.initialPolicy(random):entry.policy
   return {policy:offspring(parent,donor.policy,random,game)}
  }
  // Evolve each built-in controller setting independently.
@@ -122,7 +131,7 @@ function startPair(state,index,trial){
   candidate:trialCount(state)===3?offspring(entries[index].policy,entries[donor].policy,random,game):
    champion?.[game.policyKey]?{policy:structuredClone(champion[game.policyKey])}:
    champion?{tuning:champion[game.tuningKey]??'default'}:
-   propose(entries[index],entries[donor],random,generation,game),
+   propose(entries[index],entries[donor],random,generation,game,state.groups&&game.imitate),
   points:0,margin:0,improved:0,baselineActions:game.actions.map(()=>0),candidateActions:game.actions.map(()=>0)
  }
  const side=(generation+index+trial)%2
@@ -137,6 +146,21 @@ function startPair(state,index,trial){
  return {...challenge,slot,lineup,seed:Math.floor(random()*2147483648)}
 }
 
+function teammateOrOpponent(state,id,i,slot,seed,trial,game){
+ const entry=state.entries[id]
+ // Longer schedules repeat the same six-trial mix of opponents.
+ const phase=trial%6
+ if(Math.floor(i/3)!==Math.floor(slot/3)){
+  if(state.hall&&phase>=3){
+   const members=state.hall.members
+   const opponent=phase===3?members[0]:phase===4?members.at(-1):members[seed%members.length]
+   return opponent.robots[id]
+  }
+  if(phase>=(state.hall?2:3))return strategyRobot(entry,{tuning:'default'},game)
+ }
+ return strategyRobot(entry,entry,game)
+}
+
 function prepare(state){
  const {matches,entries}=state,game=gameOf(state)
  const trials=trialCount(state)
@@ -145,31 +169,39 @@ function prepare(state){
  const challenger=matches%2===1
  const challenge=challenger?state.challenge:startPair(state,index,trial)
  const {slot,lineup,seed,candidate}=challenge
- // Longer schedules repeat the same six-trial mix of opponents.
- const phase=trial%6
  const proposal=trials===3?{policy:candidate}:candidate
  const robots=lineup.map((id,i)=>{
   if(i===slot)return strategyRobot(entry,challenger?proposal:entry,game)
-  if(Math.floor(i/3)!==Math.floor(slot/3)){
-   if(state.hall&&phase>=3){
-    const members=state.hall.members
-    const opponent=phase===3?members[0]:phase===4?members.at(-1):members[seed%members.length]
-    return opponent.robots[id]
-   }
-   if(phase>=(state.hall?2:3))return strategyRobot(entries[id],{tuning:'default'},game)
-  }
-  return strategyRobot(entries[id],entries[id],game)
+  return teammateOrOpponent(state,id,i,slot,seed,trial,game)
  })
  return {robots,seed,slot,challenge,trial,trials,index,proposal,challenger}
 }
 
-export function playTrial({robots,seed,slot},field){
+export function playTrial({robots,seed,slot,slots},field){
  const game=trainingGame(field.version)
- const actions=game.actions.map(()=>0)
+ const counts=()=>game.actions.map(()=>0)
+ const actions=slots?slots.map(counts):counts()
  const [red,blue]=game.simulate({...game.project,game:field,robots,seed},false,false,{
-  onDecision(i,{action}){if(i===slot)actions[action]++}
+  onDecision(i,{action}){
+   if(slots){
+    const member=slots.indexOf(i)
+    if(member>=0)actions[member][action]++
+   }else if(i===slot)actions[action]++
+  }
  }).score
  return {red,blue,actions}
+}
+
+function promote(entry,proposal){
+ entry.tuning=proposal.tuning
+ if(proposal.policy)entry.policy=proposal.policy
+ entry.wins++
+}
+
+function finishGeneration(state){
+ state.generation++
+ state.generationStart=state.matches
+ if(state.groups)state.groups.extra=0
 }
 
 function recordTrial(state,{slot,trial,trials,index,proposal,challenger,challenge},{red,blue,actions}){
@@ -199,21 +231,193 @@ function recordTrial(state,{slot,trial,trials,index,proposal,challenger,challeng
   entry.result={promoted,margin:challenge.margin/trials,trials,
    improved:trials>3?challenge.improved:undefined,
    actions:promoted?challenge.candidateActions:challenge.baselineActions}
-  if(promoted){
-   entry.tuning=proposal.tuning
-   if(proposal.policy)entry.policy=proposal.policy
-   entry.wins++
-  }
+  if(state.groups)delete entry.groupActions
+  if(promoted)promote(entry,proposal)
   if(!entry.tuning)entry.policy.episodes+=trials
   state.challenge=null
-  if(index===entries.length-1){
-   state.generation++
-   state.generationStart=state.matches
-  }
+  if(index===entries.length-1&&!state.groups?.perGeneration)finishGeneration(state)
  }
 }
 
+// Number contexts independently of how many matches earlier groups earned.
+// Odd multipliers and xor shifts permute IDs within the simulator's 31-bit range.
+function groupSeed(state,number,offset){
+ const group=state.generation*state.groups.perGeneration+number
+ let seed=(group*(1+3*state.trials)+offset+1)&0x7fffffff
+ seed=Math.imul(seed^seed>>>16,0x7feb352d)&0x7fffffff
+ seed=Math.imul(seed^seed>>>15,0x846ca68b)&0x7fffffff
+ return seed^seed>>>16
+}
+
+function changed(old,next,game){
+ if(!next)return false
+ if(!!old.tuning!==!!next.tuning)return true
+ if(!old.tuning)return old.policy.weights.some((weight,i)=>weight!==next.policy.weights[i])||
+  old.policy.weights.length!==next.policy.weights.length
+ const settings=value=>value==='default'?game.defaultTuning:value
+ return settings(old.tuning).some((value,i)=>value!==settings(next.tuning)[i])
+}
+
+function startGroup(state){
+ const {groups,entries,generation}=state,game=gameOf(state)
+ const number=groups.stats.tested%groups.perGeneration
+ const random=seededRandom(groupSeed(state,number,0))
+ const size=random()<groups.trioShare?3:2
+ const pool=entries.map((_,i)=>i)
+ const members=Array.from({length:size},()=>pool.splice(Math.floor(random()*pool.length),1)[0])
+ const originals=members.map(id=>{
+  const {tuning,policy}=entries[id]
+  return tuning?{tuning}:{policy}
+ })
+ let candidates,kind='random'
+ if(random()<groups.complementary&&game.groupProposal){
+  const team=members.map((id,i)=>({robot:entries[id].robot,strategy:originals[i]}))
+  for(let attempt=0;attempt<8;attempt++){
+   const proposal=game.groupProposal(structuredClone(team),random)
+   if(!proposal)break
+   if(proposal.length===size&&originals.every((old,i)=>changed(old,proposal[i],game))){
+    candidates=proposal
+    kind='complementary'
+    break
+   }
+  }
+ }
+ candidates??=members.map((id,i)=>{
+  for(let attempt=0;attempt<8;attempt++){
+   let donor=Math.floor(random()*(entries.length-1))
+   if(donor>=id)donor++
+   const next=propose(entries[id],entries[donor],random,generation,game,game.imitate)
+   if(changed(originals[i],next,game))return next
+  }
+  // Even a clamped setting or an unchanged crossover must change this member.
+  const tuning=[...game.defaultTuning]
+  tuning[0]=(Array.isArray(originals[i].tuning)?originals[i].tuning:tuning)[0]===1?0:1
+  return {tuning}
+ })
+ state.challenge={number,members,originals,candidates,kind}
+ startStage(state,'screen')
+}
+
+const contrast=()=>({sum:0,squares:0})
+function add(total,value){
+ total.sum+=value
+ total.squares+=value*value
+}
+
+function startStage(state,stage){
+ const group=state.challenge,game=gameOf(state)
+ const arms=stage==='audit'?2+group.members.length:2
+ if(stage!=='screen')state.groups.extra+=arms*state.trials
+ Object.assign(group,{stage,trial:0,arm:0,arms,margins:[],gain:contrast(),
+  actions:group.members.map(()=>game.actions.map(()=>0))})
+ if(stage==='audit'){
+  group.parts=group.members.map(contrast)
+  group.interaction=contrast()
+ }
+}
+
+function groupJob(state,trial,arm){
+ const {entries,challenge,trials}=state,game=gameOf(state)
+ const {number,members,originals,candidates,stage}=challenge
+ const offset=['screen','confirm','audit'].indexOf(stage)*trials+trial+1
+ const seed=groupSeed(state,number,offset),random=seededRandom(seed)
+ const side=(state.generation+number+trial)%2
+ const slots=members.map((_,i)=>side*3+(number+trial+i)%3)
+ const pool=entries.map((_,i)=>i).filter(id=>!members.includes(id))
+ const robots=Array.from({length:6},(_,slot)=>{
+  const i=slots.indexOf(slot)
+  if(i>=0){
+   // Audit arms after the full group each swap in just one candidate.
+   const strategies=arm===1||arm===2+i?candidates:originals
+   return strategyRobot(entries[members[i]],strategies[i],game)
+  }
+  const id=pool.splice(Math.floor(random()*pool.length),1)[0]
+  return teammateOrOpponent(state,id,slot,slots[0],seed,trial,game)
+ })
+ return {robots,seed,slot:slots[0],slots}
+}
+
+function finishStage(state){
+ const {challenge,groups,entries,trials}=state
+ const {stage,members,candidates,actions,number,kind}=challenge
+ function summary({sum,squares}){
+  const mean=sum/trials
+  return {mean,se:Math.sqrt(Math.max(0,squares/trials-mean*mean)/(trials-1))}
+ }
+ const gain=summary(challenge.gain)
+ if(stage==='audit'){
+  challenge.audit={group:gain,parts:challenge.parts.map(summary),interaction:summary(challenge.interaction)}
+ }else{
+  challenge[stage]=gain
+  if(gain.mean>0&&gain.mean>=(stage==='screen'?1:.5)*gain.se){
+   if(stage==='screen')return startStage(state,'confirm')
+   members.forEach((id,i)=>{
+    const entry=entries[id]
+    promote(entry,candidates[i])
+    if(!entry.tuning)entry.policy.episodes+=trials
+    entry.groupActions=actions[i]
+   })
+   return startStage(state,'audit')
+  }
+ }
+ const {screen,confirm=null,audit=null}=challenge
+ const accepted=!!audit,size=members.length
+ const record={generation:state.generation+1,members:members.map(id=>entries[id].robot.name),
+  kind,size,screen,confirm,accepted,audit}
+ const {stats,recent}=groups
+ const counts=()=>({tested:0,screened:0,accepted:0})
+ const byKind=stats.byKind[kind]??=counts()
+ const bySize=stats.bySize[size]??=counts()
+ for(const totals of [stats,byKind,bySize]){
+  totals.tested++
+  if(confirm)totals.screened++
+  if(accepted)totals.accepted++
+ }
+ recent.push(record)
+ if(recent.length>400)recent.shift()
+ if(accepted)groups.lastAccepted=record
+ state.challenge=null
+ if(number+1===groups.perGeneration)finishGeneration(state)
+}
+
+function recordGroup(state,{slot},{red,blue,actions}){
+ const group=state.challenge
+ const {members,margins,arm}=group
+ state.matches++
+ state.groups.stats.matches++
+ state.last={name:members.map(id=>state.entries[id].robot.name).join(', '),red,blue}
+ margins.push(slot<3?red-blue:blue-red)
+ if(arm===1)actions.forEach((counts,i)=>counts.forEach((count,j)=>group.actions[i][j]+=count))
+ if(++group.arm<group.arms)return
+ const gain=margins[1]-margins[0]
+ add(group.gain,gain)
+ if(group.stage==='audit'){
+  // Pair the interaction itself within each trial to retain covariance.
+  let interaction=gain
+  group.parts.forEach((part,i)=>{
+   const delta=margins[2+i]-margins[0]
+   add(part,delta)
+   interaction-=delta
+  })
+  add(group.interaction,interaction)
+ }
+ margins.length=0
+ group.arm=0
+ if(++group.trial===state.trials)finishStage(state)
+}
+
+function currentGroup(state){
+ if(!state.groups||generationProgress(state)<soloMatches(state))return
+ if(!state.challenge)startGroup(state)
+ return state.challenge
+}
+
 export function stepEvolution(state,game){
+ const group=currentGroup(state)
+ if(group){
+  const job=groupJob(state,group.trial,group.arm)
+  return recordGroup(state,job,playTrial(job,game))
+ }
  const job=prepare(state)
  recordTrial(state,job,playTrial(job,game))
 }
@@ -221,6 +425,17 @@ export function stepEvolution(state,game){
 // The roster changes only after all paired trials for one challenger finish.
 // Dispatch those matches together and reduce their results in the original order.
 export async function evaluateChallenger(state,play){
+ const group=currentGroup(state)
+ if(group){
+  // Only the remaining arms in this stage can be dispatched together.
+  const jobs=[]
+  for(let trial=group.trial;trial<state.trials;trial++){
+   for(let arm=trial===group.trial?group.arm:0;arm<group.arms;arm++)jobs.push(groupJob(state,trial,arm))
+  }
+  const results=await Promise.all(jobs.map(job=>play(job)))
+  results.forEach((result,i)=>recordGroup(state,jobs[i],result))
+  return
+ }
  const cursor={...state}
  const tasks=[]
  do{
