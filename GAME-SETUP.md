@@ -1,6 +1,32 @@
-# Add a game and find strong strategies in this simulator
+# Set up a game and find strong strategies
 
-Use Node 24 or later. Keep rules, assumptions and results in a guide like `CRESCENDO.md`.
+This guide works for any FRC game. It tells an agent how to go from a game manual to a simulator whose
+robots, alliances and strategies look like late-season playoffs, and how to notice when they do not.
+
+Use Node 24 or later. Write the rules, assumptions, checks and results in `<GAME>.md`.
+
+**Three failures to avoid.** All can hide behind realistic total scores.
+
+1. *Wrong robots.* Training only changes how robots play. It never changes hardware. If no preset can do
+   what top robots do, no amount of training will show it.
+2. *Missing choices.* Training only picks from the actions you wrote. If a plan needs an action that does
+   not exist, such as waiting for a partner's pass, that plan will look bad and die out.
+
+3. *Wrong alliances.* Playoff alliances are drafted. Two very good robots play with one much weaker robot.
+   Three of the world's best on one team almost never happens, and strategies found that way do not transfer.
+
+So most of the work is in sections 3 to 7, before training.
+
+## 0. Decide what evidence is allowed
+
+- **Blind:** the manual plus anything published before kickoff. Name the manual revision and the cutoff date.
+  A later manual revision is fine for rules, but note what changed. Never open results, videos, robot reveals,
+  code or discussion from the season itself, or other branches and result folders of this repository. Log every source with its date, and list what you may already
+  remember about the season. Give each choice a reason that stands without that memory.
+- **Informed:** real matches are allowed. Do section 12 as well.
+
+A blind run still aims at the *end* of the season. Do not limit robots to what teams had already built
+before kickoff. New games bring new mechanisms, and top teams keep improving until Championship.
 
 ## 1. Read the manual
 
@@ -10,57 +36,158 @@ Mark estimates and omitted rules explicitly. Never borrow a previous year's thre
 
 - Draw the field in metres. Locate starts, pieces, obstacles, clearances, targets and protected zones.
 - Separate control periods, transition delays, scoring windows and the instants when status is judged.
-  Label timings and dimensions the manual omits as assumptions.
-- Tabulate points by phase, bonuses, caps, multipliers and tie rules. Separate playoff scoring from ranking points.
+- Tabulate points by phase, bonuses, multipliers and tie rules. Separate playoff scoring from ranking points.
+- Give every target its capacity, and what blocks or unlocks it.
+- Follow each piece after it is scored or missed. Does it leave play, return to the field, or go to the
+  opponent? Who can use it next, and how often can the same piece score?
 - Count supplies and preloads. List possession, robot size, movement and human player limits.
 - For each foul, note the trigger, protected party, duration, reset condition and award.
 - Specify when endgame status is judged, which awards stack and how shared structures score.
 
-## 2. Prove the match engine works first
+## 2. Build a match engine you can trust
 
-Follow `crescendo.js`. Export a project with `game.version`, `seed` and six robots (red first).
-Model validation on `checkCrescendo`. Reject invalid paths, hardware, loads and policies.
-Implement `simulateCrescendo(project, record=true, autoOnly=false, learning=null)` under your own name.
+Export a project with `game.version`, `seed` and six robots (red first).
+Implement `simulate(project, record=true, autoOnly=false, learning=null)`.
 Use seeded randomness and fixed steps. Keep drawing and recording out of game decisions.
 Implement movement, collisions, possession, scoring, calls and a working built-in controller.
-Return `score`, `bonus`, `results`, `bots`, `frames` and `events`. Expose a piece inventory for tests.
+Return `score`, `bonus`, `results`, `bots`, `frames` and `events`. Put every scoring category in `results`.
 Check the bot statistics read by `lab.ts` in `batch`. Its `summarize` reports red wins only.
 
-Copy the test patterns in `crescendo-tests.mjs`. Add your suite to `package.json` under `scripts.test`.
+- Give each target its own handling time and success chance. A high or far target is not as easy as a low one.
+- Model time as travel plus alignment plus handling. Travel must respect acceleration and turning.
+- Let contact cost time. A robot being defended, or sharing a narrow lane, should visibly lose seconds.
+- Missed and returned pieces must land somewhere plausible, take time to recover, and sometimes be lost.
 
-- Hand-score small cases. In 2024 an AUTO speaker, plain TELEOP speaker and park give 5 + 2 + 1 = 8.
-- Test just before, at and after each deadline. Check foul points go to the correct side.
-- Add a test-only check at every step that supply, floor, held, airborne, retired and lost pieces add up.
-  Track physical pieces separately from scores, because some games return scored pieces to the field.
+To see working examples, open `training-games.js` and follow the imports of any adapter there. A complete
+game has files for rules and engine, policy, robots, training adapter, drawing and page text.
+Copy code patterns from other games, never their robot numbers or strategy conclusions.
+
+Copy the test patterns of an existing game. Add your suite to `package.json` under `scripts.test`.
+
+- Hand-score small cases. Test just before, at and after each deadline.
+- Add a test-only check at every step that supply, floor, held, airborne, scored and lost pieces add up.
 - Repeat each seed. Recorded and headless matches must agree on scores, results and final robots.
-- Swap colours on matched lineups across seeds. Check for systematic station or update-order advantages.
+- Swap colours on matched lineups across several hundred seeds. Neither side may have an advantage.
 - Log robots trying to move without progress. Replay jams at walls, narrow gaps and contested pickups.
-  Distinguish deliberate waiting from broken routes. Test recovery after the obstruction clears.
+  Two robots that block each other must both have a way out, and neither colour may always yield.
 
-## 3. Build about ten robot presets
+## 3. Work out the game on paper first
 
-Follow `crescendo-robots.js` (`crescendoRobots` and `crescendoLineup`).
-Include fast and slow scorers, a specialist, a passer, a defender, a climber and ordinary partners.
-Vary size, acceleration, pickup and aim times, range, accuracy, reliability, AUTO and endgame.
-Label every value sourced (give the reference) or estimated (give the reason and plausible range).
-With only a manual, treat invented performance as estimated. See `CRESCENDO.md` and `REEFSCAPE.md`.
-Check actual cycle times and success rates. Keep hardware and AUTO fixed when comparing TELEOP.
+Fill in this worksheet before you design any robot. It tells you what good play should look like, so you
+can recognise when the simulator disagrees.
 
-## 4. Give the controller meaningful choices
+1. **Real value of each scoring option.** Points, minus what the opponent can gain from it, plus what it
+   unlocks, times its success chance. If the piece goes to an opponent, include their success chance.
+2. **Crossovers.** Where two options are close, find the success rate at which the better one flips. Those
+   rates are your most important assumptions. Test both sides of each flip.
+3. **Trip times.** For every pickup-to-target pair, distance and travel time at realistic speed.
+4. **Ceiling.** Two excellent robots and one average one, whole match: pieces scored, targets filled, points. Compare with
+   the capacity of each target. If the best targets fill up, what is the next best use of time?
+5. **Endgame.** Points per second of a climb or similar, including the drive there, against one more cycle.
+6. **Ways to divide the work** between two very good robots and one weaker one. Three independent scorers. Two
+   scorers and a defender. The weaker robot, or a strong one, feeding one or two finishers. Split by target, or by field area. For each, say what would make it win.
+7. **Predictions.** Write down the scoring mix you expect from a top alliance, category by category.
 
-List distinct scoring targets and timing choices, collection sources, legal steals, denial of supply,
-ferrying, receiving, defending a scorer or route, and endgame options where the rules allow them.
-Define team plans too. Try two passers feeding a scorer, or a defender protecting a two-robot cycle.
+## 4. Build robots that match a late-season playoff field
+
+### Start from what one robot can do
+
+List every job in the game: each pickup source, each target, each handoff, clearing or denial, endgame.
+Design your first robot to do **all** the important ones, then check that it is buildable: do the mechanisms fit
+the size and height limits together, and can one mechanism serve several jobs, as good robots usually manage?
+For each limit you want to add, name the rule, space or physics that forces it. "Doing two things makes
+it slow" and "a specialist would be faster" are both guesses. Test all-rounders and specialists against each other.
+
+Past seasons show why. In 2023 the best robots placed both pieces at all heights and balanced, and 67% of
+Einstein alliances filled all 27 grid spaces, against 10% at district championships. Many people doubted
+full grids were possible even in April. Scoring by top teams rose about 25 to 38% from their first event to
+Championship in 2019 and 2023. Kickoff estimates are usually too low and too specialised.
+
+### Use this roster
+
+| Count | Tier | What it can do |
+| --- | --- | --- |
+| 4 | Elite | Every important job, fast handling, high success. They differ in emphasis: pickup type, speed, best target, climb time, AUTO |
+| 2 | Strong | Most jobs, one or two real weaknesses each |
+| 4 | Third robot | About the middle of the event's field. Few jobs, slower, less reliable, short AUTO |
+
+Make the four third robots different, because choosing the third robot is a real strategic decision: a plain scorer
+that does the easy targets, a feeder or helper, a defender with a tough drive, and one reliable endgame robot.
+Elite robots may be specialists if section 7 shows that a specialist earns its place.
+
+### Draft realistic alliances
+
+An alliance is **two robots from the elite and strong tiers plus one third robot**. Playoff data from 2019, 2022 and
+2023 (144 alliances, robots ranked by their scoring in qualification) shows why:
+
+| | District championship | Championship division |
+| --- | --- | --- |
+| Rank of best / second / third robot in the event | 6 / 12 / 26 | 6 / 12 / 27 |
+| Second robot's scoring, against the best | 90% | 92% |
+| Third robot's scoring, against the best | 71%, mostly 47 to 90% | 77%, mostly 54 to 91% |
+| Third robot on the top two seeds | 60% | 68% |
+| Three of the event's top eight together | never | 3% |
+
+These figures are medians. The draft runs 1 to 8 and then back 8 to 1, so the top seed gets the best pair and the
+weakest third robot.
+
+- Aim for a third robot that scores 50 to 80% as much as the best one *when it only scores*. Check this in the simulator.
+- A third robot adds value by what the two others do not need: leftover targets, feeding, defence, a safe endgame.
+  Never give it the elite robots' jobs just because its code can do them.
+- Study two levels and report both. **Championship:** the roster above. **District championship:** use the strong tier
+  as the best robots, with at most one elite robot per alliance, and a third robot near 60%. Strategies can differ,
+  because weaker robots leave more targets open and make defence cheaper.
+- Implement the draft as `allianceAllowed(robots)` in the training adapter. It receives three robots and returns true
+  for exactly two upper-tier robots and one third robot. Store the tier in a validated robot field. Training and
+  championships then use only such alliances. Without it the trainer mixes robots at random.
+- Order the presets so the first three and the next three are each a legal alliance. Replays show the first six.
+- Keep an all-elite alliance only as a labelled stress test of target limits. Never report it as the best alliance.
+
+### Choose numbers from parts, not from old cycle times
+
+A cycle is travel, alignment, pickup and release. Estimate each part. Old cycle times come from
+fields with other distances, so copying them imports the old game's trip length.
+
+| Part | Elite playoff robot | Average playoff robot | Evidence |
+| --- | --- | --- | --- |
+| Drive speed | 15 to 18 ft/s | 12 to 15 ft/s | Good, from team binders |
+| Average speed over a trip | 50 to 70% of top speed, lower on short trips | 40 to 55% | Estimate. Compute it from acceleration |
+| Pickup + alignment + release, together | 1.5 to 3 s | 4 to 7 s | Thin. Team 254 shot two balls in under 1.5 s in 2022 |
+| Success, placing by contact | .93 to .98 | .85 to .93 | Thin |
+| Success, shooting or throwing | .90 to .98 | .60 to .85 | Thin. Team 254 aimed for over 90% |
+| Endgame success when tried | .85 to .97 | .50 to .85 | Medium. 93% of Einstein alliances that tried balanced in 2023 |
+| Endgame time once there | 1.5 to 5 s | 5 to 12 s | Thin |
+| AUTO pieces | As many as time and trips allow at elite handling, minus one | Preload plus one | Good |
+
+For each estimate write a low, middle and high value. Elite robots sit between the middle and high
+values, because they are the best handful in the world after months of practice. No robot gets the high value for
+everything: give each one its own strengths. Do not slow a robot down only because no earlier robot was as fast.
+Run the checks in section 7 with all-middle and all-high elite robots too, and report what changes.
+Third robots use the average column. Check that AUTO routes and starting positions of all three partners fit together:
+the third robot often starts out of the way and scores only its preload.
+
+## 5. Give the controller every choice a real team has
+
+Write the action list from jobs, not from what you expect to win. Include:
+
+- every pickup source and every target as separate actions;
+- **both halves of every handoff:** sending a piece, *and* waiting or driving to where it will land;
+- clearing, blocking, stealing, guarding a scorer, and guarding a route or pickup, where legal;
+- helping a partner: unlocking its target, leaving it the best target, staying out of its lane;
+- each endgame option, and holding still when nothing else is useful.
+
 For each action specify its target, start conditions, completion, interruption and fallback.
 Mask impossible actions before selection. Test empty hands, full goals, occupied slots and phase changes.
 Recheck legality at execution. If nothing is possible, wait or reposition and reconsider.
-Follow `crescendoChoice` in `crescendo-policy.js`. Keep action and feature order stable across saves.
+Keep action and feature order stable across saves.
 Include time, margin, distances, inventory, opponents and each partner's activity and load.
 Track incoming pieces, reserved targets and who is free to collect. Use only observable information.
+The built-in controller should compare expected net points per second using the values from section 3,
+including what the opponent gains. Give it three settings that shift its priorities.
 
-## 5. Connect the game
+## 6. Connect the game
 
-Use one numeric version throughout. Search for `2024` and `crescendo` to follow these branches.
+Use one numeric version throughout. Search for an existing game's version and name to follow these branches.
 
 - In `games.js` add `{year,name,version,project}` to `games` in year order. `gameProject` clones it.
   Update the two catalog checks at the top of `tests.mjs`: the year list, and a year that is still absent.
@@ -69,12 +196,12 @@ Use one numeric version throughout. Search for `2024` and `crescendo` to follow 
   Clear stale optional fields in `assignDesign`. Test saving, loading and replacing a robot.
 - In `server.mjs` add every browser module and asset to `files`. Route `/auto` in the `createServer`
   callback to your simulator with `true,true`. `/config`, `/match` and `/batch` use the shared paths.
-- In `field.js` extend `draw` for geometry, loads and flights. Follow `crescendo-view.js` for interpolation.
-- In `app.js` add a year predicate like `crescendo`. Wire `field`, `drawReplay`, `paint` and `run`.
+- In `field.js` extend `draw` for geometry, loads and flights. Follow an existing game's drawing file for interpolation.
+- In `app.js` add a year predicate like the existing ones. Wire `field`, `drawReplay`, `paint` and `run`.
   Adapt `unitKey`, `bounds`, `input` and `robotBuilder` including form submission and hidden fields.
   Update `savedAlliances`, `alliancePanel`, `ensureSimRunPanel` and `renderLab` for plans, presets and saves.
-  Add the manual page in `render`. Follow `crescendo-ui.js` for clock, status, inventory and lab controls.
-- Copy `crescendo-training.js`. Import your adapter into `training-games.js` and append it to `trainingGames`.
+  Add the manual page in `render`. Follow an existing game's page for clock, status, inventory and lab controls.
+- Copy an existing training adapter. Import yours into `training-games.js` and append it to `trainingGames`.
   `hasTraining` enables the tab in `nav`. `trainingGame` selects the adapter for server and workers.
 
 Supply `version`, `name`, `project`, `presets()`, `describe(robot)` and `prepareRobot(robot)`.
@@ -85,46 +212,85 @@ Implement `initialPolicy(random)`, `validPolicy` and `upgradePolicy`. A policy i
 Version the layout. Implement `imitate(robot,tuning,random)` to reproduce the built-in controller as a learned policy.
 Bind `simulate`. Call `learning?.onDecision?.(i,{action})` with the robot index and chosen action index.
 Provide `boundaries`, `teleopTick`, `phase(frame,tick)`, `clock(tick)` and `replay(frames,tick,mix,selected)`.
-Use 0.1-second replay ticks starting at tick 0. Frames hold `score:[red,blue]` and six `bots` with `x,y` in metres and `action`.
-Check the TELEOP jump, final frame and video export.
+Use 0.1-second replay ticks starting at tick 0. Frames hold `score:[red,blue]` and six `bots` with `x,y` in metres, `action`, `load` and `scored`.
+Check the TELEOP jump, final frame and video export (it needs `npm install`). Save a preset, put it in a saved
+alliance and load it again.
 
-## 6. Check behaviour before a long run
+## 7. Pass the reality checks before training
 
-Run `npm test`. Force each action in a legal situation. Assert both the choice and its physical effect.
-Compare the first imitated policy with its built-in parent on matched seeds before mutation.
-Check passes, pickups, scoring mix, fouls and climbs. Similar totals can hide lost behaviour.
-In 2024 a learned strategy built from generic weights cut one robot from 621 passes to 4 at generation 14.
-Force one-, two- and three-robot changes against unchanged controls on paired seeds.
-Repeat with several partner types and several opponents, including the built-in controller
-and a saved champion (or a fixed reference lineup if there is none yet).
-In 2024 one ferrier gained about zero and two gained about 12, but only against opponents that never steal.
-The same pair lost by about 10 to opponents that took its passes, and won by 6 once their stealing was switched off.
-To explain a win or loss, switch off one mechanism at a time and replay the same seeds.
+Run these with the built-in controller. Pair every comparison: same seeds, both colours, one change at a
+time, at least 400 seeds, with a 95% range. Write each result in `<GAME>.md`. A failed check needs a fix or
+a written reason, never a tuned total.
+
+**A. Compare the scoring mix, not the total.** Print every scoring category for the best legal
+alliance and for a typical one, using the draft rule from section 4. Compare with your ceiling and predictions from section 3. A total can look right while
+the way it was earned is wrong. Ask of each category: would a coach accept this?
+- Are the most valuable limited targets full or nearly full for the best alliance? If not, find out why. A reason
+  can be good, for example a faster target that is worth more per second.
+- Is any low-value option used a lot? Find what makes it look cheap.
+- Is any option used that hands the opponent something? Recompute its net value at .5, .7 and .9
+  opponent success. Teams used such options in 2023 only because they lost nothing by it.
+
+**B. Test the hardware.** For each non-elite limit and each doubtful number, give one robot the better value and
+measure the gain. Also raise handling speed and each success chance for one robot. Rank the gains.
+- If one change gains more than about 2% of a typical score, that number is deciding your results. For a limit,
+  justify it from the rules or physics, or remove it. For an estimate, look for better evidence and report the range.
+- Faster is always better, so a gain alone is no reason to raise a number. The question is whether a real
+  top team could build it.
+
+**C. Count repeats.** Follow single pieces through a match. If one piece scores more often than the rules
+make likely, test other landing places, recovery times and losses.
+
+**D. Value the first, second and third robot.** Idle the third robot, then also the second. If the third scorer is worth as
+much as the first, nothing is running out: no full targets, no queues, no traffic. Explain it or fix it.
+
+**E. Force every team plan.** Set roles by hand and play each plan from section 3 against the others.
+- For handoffs, force one sender *and* one receiver. Log who reaches each piece first. If opponents take
+  many, check whether a receiver exists, waits in the right place and arrives in time before you blame the plan.
+  Test the pair, never the sender alone, and test it against opponents that try to intercept.
+- For defence, measure the seconds and points the defended robots lose, separately from the points the
+  defender gives up. Let the third robot defend, not an elite one. Try each third robot and each opposing plan. Then sweep how much
+  contact slows a robot and report where the answer flips.
+- Compare defending with the same robot scoring, and with switching between the two. Count fouls as a cost.
+- In 2019 and 2022, about 15% of Championship division alliances had a third robot that scored little in
+  qualification, which hints at a defender. In 2023, none did. Neither "always" nor "never" is a safe assumption.
+
+**F. Compare with earlier seasons.** These are ranges to question, not targets to hit.
+
+| Per alliance, playoffs | District champs | Einstein | How to use it |
+| --- | --- | --- | --- |
+| Pieces scored | 19 to 36 | 26 to 39 | Older games. Short trips allow many more, so rely on your own ceiling |
+| Share of pieces by best / second / third robot | 40 / 34 / 26% | similar | From qualification scoring at Championship divisions. With a defender the third falls below 10% |
+| Robots with the top endgame result | 45 to 85% | 54 to 88% | High when it is easy or very valuable |
+| Points given away in fouls | 2 to 3 | 2 to 6 | Many alliances give away none. If nobody ever does, force a foul and check the call |
+| 10th to 90th percentile of score | about 15 to 30% either side of the median | 5 to 25% | Much narrower: check that robots miss, fail and get in each other's way |
+
+**G. List what would flip your conclusions.** For the two or three closest decisions, find the assumption
+value at which the answer changes and say whether it is plausible.
+
+Then run `npm test`. Force each action in a legal situation. Assert both the choice and its physical effect.
+Compare the first imitated policy with its built-in parent on matched seeds. They must behave the same,
+because a learned start built from generic weights can silently lose skills such as passing.
 Replay large gains. Fix wins from clipping, duplicate pieces, illegal contact or clock bugs before training.
 
-## 7. Train and watch the run
+## 8. Train and watch the run
 
-Start with `trials:36, confidence:1, mutation:8, hallRounds:60, hallWinRate:.55` as in 2024.
+Start with `trials:36, confidence:1, mutation:8, hallRounds:60, hallWinRate:.55` and 200 to 400 generations.
 In `evolution.js`, `createEvolution` starts the roster. `playTrial` measures a match.
 Pair each change with its baseline on the same seed and lineup. Rotate through all six stations.
 Require positive mean margin gain of at least one standard error (SE). Mutation scales weight changes.
 Noise can clear this threshold. Accepted changes count decisions, not progress against a fixed opponent.
+With ten robots, one generation is 720 matches. `allianceAllowed` keeps every one of them to legal alliances.
 
-Set `groups:{perGeneration:4,trioShare:.25,complementary:.5}` for four pair or trio proposals.
-In 2024 groups cost 45% more matches per generation and lost to a no-groups run with equal matches.
-Treat them as an experiment: run the same match budget with `perGeneration:0` as a control.
-Groups default off, need at least six robots and leave old saved runs unchanged.
-If you later add features, set `savedFeatureCount` so runs saved with the old row length still train as before.
-For complementary plans implement `groupProposal(members,random)`. Each member is `{robot,strategy}`.
-Return one `{tuning}` or `{policy}` per member in order, or `null`.
-Screen on 36 paired trials (gain ≥ 1 SE). Confirm on 36 fresh pairs (≥ 0.5 SE).
-Accept or reject the whole plan. Audit on 36 more seeds with each change alone.
-Interaction equals group gain minus the sum of individual gains on those seeds.
-With ten robots budget 720 solo matches + 288 group screening matches per generation.
-Add 72 per confirmation and `72*(2+members)/2` per audit. Compare runs by total matches.
+Set `groups:{perGeneration:0,trioShare:.25,complementary:.5}` in your adapter. This turns coordinated group
+challenges off but still lets a robot that switches to a learned strategy start from its own play through
+`imitate`. It needs a new run with at least six robots. Without a `groups` object `imitate` is never called.
+Test the unmutated imitation yourself, because training mutates it at once. Groups cost extra matches and have
+not yet beaten a run without them at equal match budgets. A plan that needs two robots to change together should
+come from section 7E: if a forced plan wins there, put it in the starting strategies.
+If you later add features, set `savedFeatureCount` so runs saved with the old row length keep that layout.
 With `enableHall`, `challengeHall` tests the roster every ten generations against the title holder.
-At these settings 60 rounds play both colours on identical hardware. Promotion needs 66 wins
-in 120 matches and positive total margin. Include separate `hall.matches` in the budget.
+Promotion needs 66 wins in 120 matches and positive total margin. Include `hall.matches` in the budget.
 
 Use a free port and an empty results directory. In PowerShell from the repository root run
 
@@ -134,13 +300,13 @@ $env:DRIVEBASE_SIMULATION_RESULTS_DIR = Join-Path $PWD 'simulation-results/trial
 node server.mjs
 ```
 
-Start from a second terminal in the same directory. Replace 2024 with your version. Try a short target first.
+Start from a second terminal in the same directory. Replace 2026 with your version. Try a short target first.
 
 ```powershell
 @'
 import {trainingGame} from './training-games.js'
-const robots = trainingGame(2024).presets()
-const res = await fetch('http://127.0.0.1:4387/training?game=2024', {
+const robots = trainingGame(2026).presets()
+const res = await fetch('http://127.0.0.1:4387/training?game=2026', {
   method: 'POST', headers: {'Content-Type':'application/json'},
   body: JSON.stringify({action:'start', id:null, robots, until:10, hallOfFame:true})
 })
@@ -155,29 +321,69 @@ A dead server is a failure. Investigate stalled counts. Check the checkpoint bef
 To continue, GET the run ID and POST `{"action":"resume","id":"<current ID>","until":400}`. Monitor again.
 `until` enables parallel trials. Set `DRIVEBASE_TRAINING_WORKERS` before launch to limit workers.
 
-## 8. Judge on unseen seeds
+## 9. Judge on unseen seeds
 
 Freeze the founder, champion and latest roster. POST `{action:'replay',id,generation}` for saved robots.
-Reserve at least 700 fresh seed pairs per comparison. Play each seed twice, swapping colours.
+Play each fresh seed twice, swapping colours. Start with 400 seed pairs and add more until the range is narrow
+enough to answer the question.
 Use identical hardware and AUTO on both sides. Vary partner mixes and report each matchup.
-Report wins, losses and ties. Average the two candidate-side margins within each seed.
-Give a 95% range of mean ± 1.96 × sample standard deviation of pair averages / √pair count.
-For win share use the same calculation on each pair's fraction won. A margin range crossing zero is inconclusive.
-Vary estimated contact, accuracy and delay settings. Replay surprises such as defence always losing.
-Report gains that disappear under plausible changes as sensitive to the model.
+Average the two candidate-side margins within each seed. Give a 95% range of
+mean ± 1.96 × sample standard deviation of pair averages / √pair count. A range crossing zero is inconclusive.
 
-## 9. Final checklist
+Then find the best **alliance**. Play every legal alliance, two upper-tier robots and one third robot, against the same six varied opponents: the starting line-up, a defending alliance, a feeding alliance
+and three other legal ones. Take the best eight by average margin. Play those against each other on fresh seeds
+and rank them by wins under the playoff rules, then by margin. Report each matchup, not only the winner.
+Also hold a draft: rank robots by average contribution, let eight alliances pick 1 to 8 and back, with small
+random changes to the robots so there are enough of them. State which third robot the top seeds should want and why.
+Repeat the ranking at the district championship level.
 
-- [ ] Rules cited, estimates labelled, tests green, presets and replays round-trip.
-- [ ] Every action observed, teamwork tested, no unexplained wins or stuck robots.
-- [ ] Save the commit, settings, roster, match budget, seed lists, results and limitations.
-- [ ] Report the strongest strategies found in this simulator. Avoid claims about untested plans or real teams.
+## 10. Repeat the reality checks after training
 
-Common mistakes
+Training exploits whatever the simulator gets wrong, so repeat section 7 checks A, C and E with the trained robots.
 
-- Training before the engine is checked. Evolution finds every loophole.
-- Testing a plan only against the weak starting strategy.
-- Trusting a robot's name. The 2024 “ferry shooter” almost never passed.
+- Compare the best alliance's scoring mix with your predictions and with the start.
+- For each behaviour that vanished or took over, find the cause by switching one mechanism at a time.
+  "It scores less here" is not a cause.
+- If the cause is a missing action, a hardware limit or an engine flaw, fix it and train again. Expect to do
+  this at least once. Small training gains next to large hardware gains (7B) mean the robots are the problem.
+
+## 11. Report
+
+For Championship and district championship level, give the best legal alliance, what each robot does through the match,
+what the third robot's job is, its scoring mix, and the assumptions it
+depends on. Say how it changed during training. Call it the strongest strategy found in this simulator, never
+the best possible one. List what you could not check.
+
+- [ ] Rules cited, estimates labelled with low, middle and high values, sources dated.
+- [ ] Every trained, tested and reported alliance follows the draft rule. The third robot really is weaker.
+- [ ] Every limit on an elite robot has a rule or physics reason.
+- [ ] Both halves of every handoff exist as actions. Every action was observed.
+- [ ] Checks A to G written down before training, and A, C and E again after it.
+- [ ] No unexplained wins, stuck robots, vanished behaviours or empty high-value targets.
+- [ ] Tests green, presets and replays round-trip.
+- [ ] Commit, settings, roster, match budget, seeds, results and limits saved.
+
+## 12. When real matches exist
+
+Compare after the blind result is frozen and committed, so the comparison is honest.
+
+- Take playoff score breakdowns from The Blue Alliance for Einstein and several district championships.
+  Compare every category, the 10th, 50th and 90th percentiles, and winners against losers.
+- Read match analysis for roles: who fed, who defended, how partners split targets.
+- For each gap, change one thing in the simulator and measure whether the gap closes. Fix causes. Do not
+  tune numbers until the total matches: averages from defended matches can hide weak defence and extra scoring.
+- Separate mistakes the checks above should have caught from facts nobody could know at kickoff.
+  Add only the first kind to this guide, worded for any game.
+
+## Common mistakes
+
+- Making every robot a specialist, or charging a robot for being good at two things.
+- Putting three top robots on one alliance, or letting the third robot be nearly as good as the first.
+- Treating the best robots before kickoff as the limit for the season.
+- Accepting a realistic total without checking where the points came from.
+- Judging a team plan by changing one robot.
+- Assuming the same success and time at every target.
+- Testing a plan only against the weak starting strategy or only with random partners.
+- Trusting a robot's name. Check what it actually does.
 - Quoting the gain that got a change accepted. It is biased upward. Measure again on new seeds.
-- Counting accepted changes, or comparing runs by generation when their matches per generation differ.
-- Reusing training seeds for the final comparison.
+- Comparing runs by generation when their matches per generation differ.
