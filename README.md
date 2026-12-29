@@ -72,4 +72,4 @@ Physics, mechanisms, driver decisions, and referee judgments are approximations.
 npm test
 ```
 
-This development snapshot has known unresolved test failures: the latest local run passed 110 of 118 tests. Test fixes and further validation are still in progress.
+`npm test` covers the match engines, training and studies. With the WebAssembly modules built, `npm run test:wasm` also checks them against the JavaScript path.

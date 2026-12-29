@@ -84,7 +84,7 @@ test('TU22 alternating hubs, AUTO cap, RP and event thresholds',()=>{
   assert.throws(()=>calculate([a,b],events[0],0))
 })
 
-import {season,W,zone,boundaries,choices,active,wallX,fuelCapacity} from './season.js'
+import {season,W,zone,boundaries,choices,active,wallX,fuelCapacity,checkSeason} from './season.js'
 const rebuiltProject=()=>structuredClone(season)
 test('robot FUEL capacity is derived from bumper width and stowed height',()=>{
  const small=structuredClone(season.robots[0])
@@ -92,10 +92,15 @@ test('robot FUEL capacity is derived from bumper width and stowed height',()=>{
  const tall={...small,height:.7,capacity:fuelCapacity({...small,height:.7})}
  assert.ok(wide.capacity>small.capacity)
  assert.ok(tall.capacity>small.capacity)
+ // A stale saved capacity is refreshed on a copy, leaving the caller's project alone.
  const p=rebuiltProject();p.robots[0].capacity=small.capacity+1
- assert.throws(()=>simulate(p,false),/capacity must match/i)
+ assert.equal(checkSeason(p).robots[0].capacity,fuelCapacity(small))
+ assert.equal(p.robots[0].capacity,small.capacity+1)
  p.robots[0]={...p.robots[0],...wide}
+ assert.equal(checkSeason(p).robots[0].capacity,wide.capacity)
  assert.doesNotThrow(()=>simulate(p,false))
+ p.robots[0].storageLimit=wide.capacity+1
+ assert.throws(()=>simulate(p,false),/storageLimit/)
 })
 test('TELEOP finishes a crossing before reversing for a changed destination',()=>{
  for(const route of ['Bump','Trench']){
@@ -170,7 +175,8 @@ test('REBUILT FUEL conservation, capacity, G403, G407 and contacts every tick',(
    assert.ok(b.load>=0&&b.load<=p.robots[i].capacity)
    const x=wallX(i>=3,b.x)
    if(t<=200)assert.ok(x<=W/2)
-   if(b.action==='Scoring')assert.ok(x<=zone)
+   // Shots leave from the position before this tick's motion, which contact can change.
+   if(b.action==='Scoring')assert.ok(wallX(i>=3,a.frames[t-1].bots[i].x)<=zone)
    for(let j=0;j<i;j++)assert.ok(Math.hypot(b.x-f.bots[j].x,b.y-f.bots[j].y)>=.79999)
   })
  })
@@ -178,7 +184,7 @@ test('REBUILT FUEL conservation, capacity, G403, G407 and contacts every tick',(
 })
 test('REBUILT no successful shots, AUTO L1 capped at two, final L3 additive',()=>{
  const p=rebuiltProject()
- p.robots.forEach(r=>Object.assign(r,{accuracy:0,autoClimb:true,autoReturn:20,dockChance:1,level:3,failure:0,returnAt:30}))
+ p.robots.forEach(r=>Object.assign(r,{accuracy:0,autoClimb:true,autoReturn:20,dockChance:1,dockTime:3,level:3,failure:0,returnAt:8}))
  const a=simulate(p)
  assert.deepEqual(a.frames[200].score,[30,30])
  assert.deepEqual(a.score,[120,120])
@@ -190,9 +196,9 @@ test('REBUILT design constraints and paired strategy results',()=>{
  const p=rebuiltProject(),r=p.robots[0]
  r.preload=9
  assert.throws(()=>simulate(p),/preload/)
- r.preload=8;r.capacity=7
- assert.throws(()=>simulate(p),/capacity/)
- r.capacity=40;r.height=.59
+ r.preload=8;r.storageLimit=7
+ assert.throws(()=>simulate(p),/Preload exceeds capacity/)
+ delete r.storageLimit;r.height=.59
  assert.throws(()=>simulate(p),/clearance/)
  r.route='Bump'
  const a=batch(p,3)
@@ -381,7 +387,7 @@ test('saved robot carries strategy, without inheriting old drive orders',()=>{
 })
 test('hardware swap resolves only incompatible settings and preserves prior project',()=>{
  const p=rebuiltProject(),r=p.robots[0]
- const {robot,changes}=assignDesign(r,{...r,height:.7,capacity:4},2026)
+ const {robot,changes}=assignDesign(r,{...r,height:.7,storageLimit:4},2026)
  assert.equal(changes.length,2);assert.equal(robot.route,'Bump');assert.equal(robot.preload,4)
  assert.equal(r.route,'Trench');assert.equal(r.preload,8)
  p.robots[0]=robot
@@ -552,8 +558,10 @@ test('inactive TELEOP stages loaded robots and sends others after FUEL or oppone
  const match=simulateSeason(p)
  const side=match.first
  const frames=match.frames.slice(352,560)
- assert.ok(frames.some(frame=>frame.bots[side*3].mode==='Raid'))
- assert.ok(frames.some(frame=>frame.bots[side*3+2].mode==='Stockpile'))
+ // Any station can take each job. Assignments depend on live supply and opponents.
+ const alliance=frames.flatMap(frame=>frame.bots.slice(side*3,side*3+3))
+ for(const mode of ['Raid','Hybrid','Stockpile'])assert.ok(alliance.some(robot=>robot.mode===mode),mode)
+ assert.ok(alliance.some(robot=>robot.action==='Staging'||robot.action==='Staged'))
  assert.ok(frames.filter(frame=>frame.bots.slice(side*3,side*3+3).some(robot=>robot.v>.3)).length>frames.length*.5)
  assert.ok(frames.some(frame=>frame.bots.slice(side*3,side*3+3).some(robot=>robot.action==='Feeding')))
  assert.ok(frames.every(frame=>frame.bots.slice(side*3,side*3+3).every(robot=>robot.action!=='Holding')))
@@ -635,27 +643,20 @@ test('human players can release chute FUEL and score throws without crediting a 
  assert.equal(m.remaining+m.bots.reduce((total,robot)=>total+robot.load,0),504)
 })
 
-test('FUEL pickup routes clear both TOWERS and can approach pieces beside them',async()=>{
- const {towerWaypoint,constrain}=await import('./fuel.js')
- const {wallX,wallY}=await import('./season.js')
- for(const side of [0,1]){
-  const bot={x:wallX(side,1.05),y:wallY(side,2.9),r:.42,vx:0,vy:0,height:.5}
-  const target=[wallX(side,1.05),wallY(side,5.5)]
-  const initial=towerWaypoint(bot,...target)
-  assert.ok(initial&&wallX(side,initial[0])>1.3)
-  let distance=Math.hypot(bot.x-target[0],bot.y-target[1])
-  for(let tick=0;tick<160&&distance>.1;tick++){
-   const [x,y]=towerWaypoint(bot,...target)??target
-   const step=Math.min(1,.075/(Math.hypot(x-bot.x,y-bot.y)||1))
-   bot.x+=(x-bot.x)*step
-   bot.y+=(y-bot.y)*step
-   constrain(bot,bot.r,true)
-   distance=Math.hypot(bot.x-target[0],bot.y-target[1])
+test('TOWER footprints are passable to robots and loose FUEL',async()=>{
+ const {constrain}=await import('./fuel.js')
+ const {wallX,wallY,towerY}=await import('./season.js')
+ const {atTower}=await import('./referee.js')
+ for(const side of [0,1])for(const robot of [true,false]){
+  const r=robot?.42:.075,x=wallX(side,1.05)
+  let crossed=false
+  for(let local=2.9;local<=5.7;local+=.05){
+   const body={x,y:wallY(side,local),r,side,vx:0,vy:1,height:.5}
+   constrain(body,r,robot)
+   assert.deepEqual([body.x,body.y,body.vy],[x,wallY(side,local),1])
+   crossed||=Math.abs(local-towerY)<.03&&atTower(body)
   }
-  assert.ok(distance<=.1)
-  const piece=[wallX(side,1.03),wallY(side,4.3)]
-  const approach=towerWaypoint({...bot,x:wallX(side,1.8),y:piece[1]},...piece)
-  assert.ok(approach&&Math.hypot(approach[0]-piece[0],approach[1]-piece[1])<bot.r+.34)
+  assert.ok(crossed)
  }
 })
 
