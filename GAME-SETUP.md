@@ -112,6 +112,7 @@ Noise can clear this threshold. Accepted changes count decisions, not progress a
 
 Set `groups:{perGeneration:4,trioShare:.25,complementary:.5}` for four pair or trio proposals.
 Groups default off, need at least six robots and leave old saved runs unchanged.
+If you later add features, set `savedFeatureCount` so runs saved with the old row length still train as before.
 For complementary plans implement `groupProposal(members,random)`. Each member is `{robot,strategy}`.
 Return one `{tuning}` or `{policy}` per member in order, or `null`.
 Screen on 36 paired trials (gain ≥ 1 SE). Confirm on 36 fresh pairs (≥ 0.5 SE).
@@ -131,35 +132,22 @@ $env:DRIVEBASE_SIMULATION_RESULTS_DIR = Join-Path $PWD 'simulation-results/trial
 node server.mjs
 ```
 
-Run this in a second PowerShell terminal in the same directory.
-Replace 2024 with your version. `presets()` supplies full robot objects. Use a short target first.
+Start from a second terminal in the same directory. Replace 2024 with your version. Try a short target first.
 
 ```powershell
 @'
 import {trainingGame} from './training-games.js'
-const game = trainingGame(2024)
-const url = 'http://127.0.0.1:4387/training?game=' + game.version
-const until = 10
-const response = await fetch(url, {
+const robots = trainingGame(2024).presets()
+const res = await fetch('http://127.0.0.1:4387/training?game=2024', {
   method: 'POST', headers: {'Content-Type':'application/json'},
-  body: JSON.stringify({action:'start', id:null, robots:game.presets(), until, hallOfFame:true})
+  body: JSON.stringify({action:'start', id:null, robots, until:10, hallOfFame:true})
 })
-const start = await response.json()
-if (!response.ok || start.error || !start.id) throw Error(start.error || 'Start failed')
-for (;;) {
-  await new Promise(resolve => setTimeout(resolve, 15000))
-  const res = await fetch(url)
-  const s = await res.json()
-  if (!res.ok || s.error || s.id !== start.id) throw Error(s.error || 'Run changed')
-  console.log(s.generation, s.matches, s.savedAt, s.hall?.last)
-  if (!s.running) {
-    if (s.generation !== until) throw Error('Stopped early')
-    break
-  }
-}
+console.log((await res.json()).id)
 '@ | node --input-type=module
 ```
 
+GET the same URL every 20 seconds. Read `id`, `running`, `generation`, `matches`, `error` and `groups.stats`.
+It is finished only when `running` is false and `generation` equals the target.
 A dead server is a failure. Investigate stalled counts. Check the checkpoint before restarting.
 `createTraining` in `strategy-training.mjs` requires the current ID. `null` means no prior run.
 To continue, GET the run ID and POST `{"action":"resume","id":"<current ID>","until":400}`. Monitor again.
