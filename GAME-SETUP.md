@@ -28,6 +28,8 @@ So most of the work is in sections 3 to 7, before training.
 A blind run still aims at the *end* of the season. Do not limit robots to what teams had already built
 before kickoff. New games bring new mechanisms, and top teams keep improving until Championship.
 
+This guide quotes 2019, 2022 and 2023 as examples. If you set up one of those games blind, ignore its own figures.
+
 ## 1. Read the manual
 
 Record the season, revision, document digest and applicable updates.
@@ -74,7 +76,7 @@ Copy the test patterns of an existing game. Add your suite to `package.json` und
 ## 3. Work out the game on paper first
 
 Fill in this worksheet before you design any robot. It tells you what good play should look like, so you
-can recognise when the simulator disagrees.
+can recognise when the simulator disagrees. Use the speeds and handling times from the table in section 4.
 
 1. **Real value of each scoring option.** Points, minus what the opponent can gain from it, plus what it
    unlocks, times its success chance. If the piece goes to an opponent, include their success chance.
@@ -82,11 +84,13 @@ can recognise when the simulator disagrees.
    rates are your most important assumptions. Test both sides of each flip.
 3. **Trip times.** For every pickup-to-target pair, distance and travel time at realistic speed.
 4. **Ceiling.** Two excellent robots and one average one, whole match: pieces scored, targets filled, points. Compare with
-   the capacity of each target. If the best targets fill up, what is the next best use of time?
+   the capacity of each target, and with how fast pieces come back into play. If the best targets fill up, what is the next best use of time?
 5. **Endgame.** Points per second of a climb or similar, including the drive there, against one more cycle.
 6. **Ways to divide the work** between two very good robots and one weaker one. Three independent scorers. Two
    scorers and a defender. The weaker robot, or a strong one, feeding one or two finishers. Split by target, or by field area. For each, say what would make it win.
-7. **Predictions.** Write down the scoring mix you expect from a top alliance, category by category.
+7. **Predictions.** Write down the scoring mix you expect from a typical Einstein alliance and a typical district
+   championship alliance, against real opposition, category by category, with a range. Commit it before you
+   run any match.
 
 ## 4. Build robots that match a late-season playoff field
 
@@ -155,15 +159,18 @@ fields with other distances, so copying them imports the old game's trip length.
 | Pickup + alignment + release, together | 1.5 to 3 s | 4 to 7 s | Thin. Team 254 shot two balls in under 1.5 s in 2022 |
 | Success, placing by contact | .93 to .98 | .85 to .93 | Thin |
 | Success, shooting or throwing | .90 to .98 | .60 to .85 | Thin. Team 254 aimed for over 90% |
-| Endgame success when tried | .85 to .97 | .50 to .85 | Medium. 93% of Einstein alliances that tried balanced in 2023 |
-| Endgame time once there | 1.5 to 5 s | 5 to 12 s | Thin |
+| Endgame success when tried, simple | .85 to .97 | .50 to .85 | Medium. 93% of Einstein alliances that tried balanced in 2023 |
+| Endgame success when tried, hard or in several stages | .70 to .90 | .30 to .70 | Thin. In 2022, 54% of Einstein robots got the top climb and 21% got none |
+| Endgame time once there | 1.5 to 5 s, plus 1.5 to 3 s for each further stage | 5 to 12 s | Thin |
 | AUTO pieces | As many as time and trips allow at elite handling, minus one | Preload plus one | Good |
 
 For each estimate write a low, middle and high value. Elite robots sit between the middle and high
 values, because they are the best handful in the world after months of practice. No robot gets the high value for
 everything: give each one its own strengths. Do not slow a robot down only because no earlier robot was as fast.
 Run the checks in section 7 with all-middle and all-high elite robots too, and report what changes.
-Third robots use the average column. Check that AUTO routes and starting positions of all three partners fit together:
+Strong robots sit between the two columns. Third robots use the average column. Contact placing and shooting are
+separate rows, so use only those the game has. Late in a match, defence, traffic and partners in the way stop some
+robots from even trying the endgame. Let the simulator show that instead of assuming everyone climbs. Check that AUTO routes and starting positions of all three partners fit together:
 the third robot often starts out of the way and scores only its preload.
 
 ## 5. Give the controller every choice a real team has
@@ -181,7 +188,8 @@ Mask impossible actions before selection. Test empty hands, full goals, occupied
 Recheck legality at execution. If nothing is possible, wait or reposition and reconsider.
 Keep action and feature order stable across saves.
 Include time, margin, distances, inventory, opponents and each partner's activity and load.
-Track incoming pieces, reserved targets and who is free to collect. Use only observable information.
+Track incoming pieces and who is free to collect. For opponents use only what a driver could see. Partners may also
+share their plans and reserved targets, as real drive teams do.
 The built-in controller should compare expected net points per second using the values from section 3,
 including what the opponent gains. Give it three settings that shift its priorities.
 
