@@ -50,11 +50,11 @@ export function mountTraining(main,{version,api,esc,tryAtR1,save,library,queued}
     <h3>Hall of Fame</h3>
     <p data-champion></p>
     <p data-verdict></p>
-    <p>Every 10 generations, the full roster faces the champion on identical hardware and both colors. A challenger needs at least 62.5% wins and a positive average margin to replace it. Compare generations to watch archived champions.</p>
+    <p>Every 10 generations, the full roster faces the champion on identical hardware and both colors. A challenger needs at least ${Number(((game.hallWinRate??.625)*100).toFixed(1))}% wins and a positive average margin to replace it. Compare generations to watch archived champions.</p>
    </div>
    <h3>Current strategies</h3>
    <div class="result-table"><table><thead><tr><th>Robot</th><th>Promotions</th><th>Last challenger</th><th>Current strategy · decisions</th><th>Use strategy</th></tr></thead><tbody></tbody></table></div>
-   <p>Challengers face <span data-trials></span> paired trials across all stations. Promotion requires a better margin in at least two thirds of them, a positive average gain and an equal or better win–loss record. Older runs finish their current generation under the three-trial format.</p>
+   <p>Challengers face <span data-trials></span> paired trials across all stations. ${game.confidence?'Promotion requires an average gain larger than its measured match-to-match noise.':'Promotion requires a better margin in at least two thirds of them, a positive average gain and an equal or better win–loss record.'} Older runs finish their current generation under the three-trial format.</p>
    <p>Points show the challenger’s average change in alliance score margin. Learned strategies show decision frequencies. Adaptive strategies show controller settings.</p>
   </section>
   <section class="pad" data-setup hidden>
@@ -74,7 +74,7 @@ export function mountTraining(main,{version,api,esc,tryAtR1,save,library,queued}
  const setup=q('[data-setup]')
  const start=q('[data-action=start]')
  const toggle=q('[data-action=toggle]')
- const selected=()=>Array.from(setup.querySelectorAll('.grid input:checked'),input=>choices[input.value])
+ const selected=()=>Array.from(setup.querySelectorAll('input[value]:checked'),input=>choices[input.value])
  let run,editing=false,busy=false,timer,revision=0
  function count(){
   const n=selected().length

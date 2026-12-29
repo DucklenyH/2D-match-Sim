@@ -85,17 +85,17 @@ No single plan dominates. A full-time defender lowers opposing TELEOP points by 
 
 ## Training result
 
-One run used all ten presets, 12 paired trials per challenger, Hall of Fame on and 100 generations: 24,240 matches. Results below use fresh seeds, identical hardware and both colors, with 300 matches per row.
+One run used all ten presets, 36 paired trials per challenger, Hall of Fame on and 400 generations: 288,000 training matches plus 4,800 championship matches. Results below use fresh seeds, identical hardware and both colors, with 1,400 matches per row. The ± values are 95% intervals.
 
 | Matchup | W–L–T | Average margin |
 | --- | --- | --- |
-| Champion (generation 10) vs generation 1 | 171–126–3 | +3.8 ± 2.0 |
-| Latest (generation 100) vs generation 1 | 166–124–10 | +2.1 ± 2.0 |
-| Latest vs champion | 143–147–10 | −1.2 ± 1.7 |
-| Champion vs built-in controller | 179–120–1 | +5.4 ± 2.1 |
-| Latest vs built-in controller | 173–117–10 | +4.0 ± 2.2 |
+| Champion (generation 310) vs start | 815–561–24 | +4.1 ± 1.1 |
+| Generation 400 vs start | 832–541–27 | +4.8 ± 1.1 |
+| Generation 400 vs champion | 676–691–33 | −0.2 ± 0.7 |
 
-The gain is real but small, and it stopped after generation 10. No later generation won a championship. The built-in controller is already a strong start, and one robot's change is usually worth fewer points than the noise in 12 trials. A second run with 24 trials was stopped at generation 50 after three promotions and was not evaluated.
+The gain is real but small. Championships were won at generations 10 and 310. Two presets ended with a learned policy (1323-style feeder and 321-style defender), two kept the built-in controller, and six changed its settings. Both learned policies collect from the SOURCE and score; they almost never defend, steal or ferry.
+
+A change is accepted when its average gain is at least one standard error, so some accepted changes are luck. The count of accepted changes is not a measure of progress; the championship and the table above are.
 
 ## Limits
 

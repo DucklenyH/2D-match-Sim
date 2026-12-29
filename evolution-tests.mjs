@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {challengeHall,createEvolution,enableHall,evaluateChallenger,generationProgress,matchesPerGeneration,playTrial,stepEvolution,strategyRobot} from './evolution.js'
+import {trainingGame} from './training-games.js'
 import {season} from './season.js'
 import {simulateSeason} from './match2026.js'
 import {newPolicy,validPolicy} from './policy.js'
@@ -217,4 +218,26 @@ test('legacy generations switch schedules without skipping stations or promoting
  assert.ok(validPolicy(strategyRobot(state.entries[0]).learnedPolicy))
  assert.equal(consistent.entries[0].result.promoted,true)
  assert.equal(strategyRobot(consistent.entries[0]).learnedPolicy,undefined)
+})
+
+test('confidence promotion accepts steady gains and rejects gains within match noise',async()=>{
+ const game={...trainingGame(),trials:12,confidence:1}
+ async function result(gain){
+  const state=createEvolution([season.robots[0]],game)
+  let trial=0
+  await evaluateChallenger(state,({slot})=>{
+   // evaluateChallenger asks for the current strategy, then its challenger.
+   const margin=trial%2?gain((trial-1)/2):0
+   trial++
+   return {red:slot<3?margin:-margin,blue:0,actions:[]}
+  })
+  assert.equal(trial,24)
+  return state.entries[0].result
+ }
+ // Improves in only half of its trials, but by far more than it loses.
+ assert.equal((await result(i=>i%2?12:-2)).promoted,true)
+ // Improves in most trials, but one bad match outweighs them.
+ assert.equal((await result(i=>i?2:-60)).promoted,false)
+ // A small average gain that is well inside the noise.
+ assert.equal((await result(i=>i%2?41:-39)).promoted,false)
 })

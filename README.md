@@ -33,7 +33,7 @@ With Rust and Cargo installed, run `rustup target add wasm32-unknown-unknown` an
 
 ### Train strategies and export match videos
 
-Open **Strategy training** to evolve TELEOP strategies through endless self-play in CRESCENDO 2024 or REBUILT 2026. Hall of Fame training keeps past champions as opponents and holds a title series every ten generations. Training pauses, resumes, and survives server restarts.
+Open **Strategy training** to evolve TELEOP strategies through endless self-play in CRESCENDO 2024 or REBUILT 2026. Hall of Fame training keeps past champions as opponents and holds a title series every ten generations. Training pauses, resumes, and survives server restarts. It is available for CRESCENDO 2024, REEFSCAPE 2025 and REBUILT 2026, with a separate run for each. Set `DRIVEBASE_TRAINING_WORKERS` to limit how many matches a run with a generation target plays at once.
 
 **Field Simulator → Compare generations** plays two generations side by side. Select **Export video** to save the full match as a 1080p MP4. **Side by side** shows each generation's own match. **Head to head** puts the two generations against each other with identical hardware, once for each trio of robots. Export needs Chrome or Edge.
 
@@ -62,7 +62,7 @@ Saved robots and alliances are stored in the browser. Use the same browser and l
 
 ## Models and limitations
 
-The 2023, 2025 and 2026 models were developed from user-provided manuals and user-specified assumptions, without online season strategy data. The 2024 model uses the official manual and published playoff data. See [2023 notes](CHARGEDUP.md), [2024 notes](CRESCENDO.md), [2025 notes](REEFSCAPE.md), [2026 notes](REBUILT.md), and [training details](SELFPLAY.md).
+The 2023 and 2026 models were developed from user-provided manuals and user-specified assumptions, without online season strategy data. The 2024 and 2025 models use the official manuals and public playoff data; their notes list every source. See [2023 notes](CHARGEDUP.md), [2024 notes](CRESCENDO.md), [2025 notes](REEFSCAPE.md), [2026 notes](REBUILT.md), and [training details](SELFPLAY.md).
 
 Physics, mechanisms, driver decisions, and referee judgments are approximations. Optimization results describe performance within these models, not guaranteed real-world performance or a global optimum. Manual PDFs and local manual extracts are not included.
 

@@ -12,7 +12,7 @@ if(!isMainThread&&workerData.trial){
  parentPort.on('message',job=>parentPort.postMessage(playTrial(job,trainingGame(workerData.version).project.game)))
 }else if(!isMainThread){
  const {state,parallel}=workerData,field=trainingGame(state.version).project.game
- const pool=parallel?Array.from({length:Math.min(12,availableParallelism())},()=>
+ const pool=parallel?Array.from({length:Number(process.env.DRIVEBASE_TRAINING_WORKERS)||Math.min(12,availableParallelism())},()=>
   new Worker(new URL(import.meta.url),{workerData:{trial:true,version:state.version}})):[]
  // Wait for acknowledgement so a busy server never queues snapshots indefinitely.
  parentPort.on('message',async()=>{

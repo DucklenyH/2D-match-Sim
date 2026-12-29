@@ -1,4 +1,5 @@
-import {reefChoices,reefRanges} from './reefscape.js'
+import {reefChoices,reefRanges,coralIntakes} from './reefscape.js'
+import {reefPresets,reefPresetBasis} from './reef-robots.js'
 import {mountReefPlanner} from './reef-planner.js'
 import {reefLab} from './reef-lab.js'
 import {crescendoChoices,crescendoRanges} from './crescendo.js'
@@ -277,7 +278,8 @@ const labels={maxLevel:'Highest CORAL level (1–4)',algaeTime:'ALGAE removal ti
 const unitKey=k=>!rebuilt()&&!crescendo()&&k==='height'?'fieldHeight':k
 const bounds=k=>crescendo()&&k==='preload'?[0,1,1]:crescendo()&&crescendoRanges[k]?crescendoRanges[k]:reef()&&k==='preload'?[0,1,1]:reef()&&reefRanges[k]?reefRanges[k]:k==='movingShotSpeed'?[0,3]:chargedUp()&&k==='returnAt'?[1,30]:(rebuilt()?ranges[k]:null)||limits[k]
 function input(key,val){
- if(key==='autoPath'||key==='learnedReefPolicy'||crescendoHidden.includes(key))return ''
+ if(['autoPath','learnedReefPolicy','reefTuning','autoRoutes',...crescendoHidden].includes(key))return ''
+ if(key==='coralIntake')return '<label>CORAL pickup<select name="coralIntake"><option value="">Original play style</option>'+coralIntakes.map(x=>'<option '+(x===val?'selected':'')+'>'+x+'</option>').join('')+'</select><small>A pickup choice turns on the playoff controller.</small></label>'
  if(crescendo()&&crescendoChoices[key])return crescendoSelect(key,val)
  if(reef()&&reefChoices[key])return '<label>'+({coralLevel:'Preferred CORAL level',algaeGoal:'ALGAE goal',stationPreference:'Supply station',cage:'Cage height',humanPlan:'Human-player ALGAE plan',role:'Strategy preference'}[key]||key)+'<select name="'+key+'">'+reefChoices[key].map(x=>'<option '+(x===val?'selected':'')+'>'+x+'</option>').join('')+'</select></label>'
  if(rebuilt()&&choices[key])return '<label>'+(labels[key]||key)+'<select name="'+key+'">'+choices[key].map(x=>'<option '+(x===val?'selected':'')+'>'+x+'</option>').join('')+'</select></label>'
@@ -298,11 +300,11 @@ function summary(){
  return match.results.map((r,s)=>'<h3 class="'+(s?'blue':'red')+'">'+(s?'Blue':'Red')+' · '+r.total+' pts</h3>'+metrics({FUEL:r.fuel,TOWER:r.tower,'Foul credit':r.credit,RP:r.rp,Energized:r.bonus[0]?'Yes':'No',Supercharged:r.bonus[1]?'Yes':'No',Traversal:r.bonus[2]?'Yes':'No'})).join('')
 }
 function reefSummary(){
- return '<section class="pad"><h2>REEFSCAPE · Qualification result</h2>'+match.results.map((r,s)=>'<h3 class="'+(s?'blue':'red')+'">'+(s?'Blue':'Red')+' · '+r.total+' points</h3>'+metrics({'CORAL':r.coral,'ALGAE':r.algae,'LEAVE':r.leave,'BARGE':r.barge,'Foul credit':r.credit,'Ranking points':r.rp,'L1 / L2 / L3 / L4':r.levels.join(' / '),'PROCESSOR / NET':r.processor+' / '+r.net,'Coopertition':r.coop?'Yes':'No'})).join('')+'<p>Rules from your supplied 2025 manual. Navigation, mechanism success and human-player accuracy are simulation assumptions.</p></section>'
+ return '<section class="pad"><h2>REEFSCAPE · Match result</h2>'+match.results.map((r,s)=>'<h3 class="'+(s?'blue':'red')+'">'+(s?'Blue':'Red')+' · '+r.total+' points</h3>'+metrics({'CORAL':r.coral,'ALGAE':r.algae,'LEAVE':r.leave,'BARGE':r.barge,'Foul credit':r.credit,'Ranking points':r.rp,'L1 / L2 / L3 / L4':r.levels.join(' / '),'PROCESSOR / NET':r.processor+' / '+r.net,'Coopertition':r.coop?'Yes':'No'})).join('')+'<p>Rules from the 2025 manual with Team Updates. Navigation, mechanism success and human-player accuracy are simulation assumptions.</p></section>'
 }
 function manualReef(){
  heading()
- main.insertAdjacentHTML('beforeend','<section class="pad"><h2>2025 REEFSCAPE · supplied manual</h2><p>Only your supplied 2025GameManual.pdf is used. No online game results or strategies are imported.</p>'+metrics({'Field':'57 ft 6⅞ in × 26 ft 5 in','Match':'15 s AUTO + 3 s transition + 135 s TELEOP','CORAL at start':'126','ALGAE at start':'18','Possession':'1 CORAL and 1 ALGAE','AUTO CORAL L1–L4':'3 / 4 / 6 / 7','TELEOP CORAL L1–L4':'2 / 3 / 4 / 5','PROCESSOR / NET':'6 / 4','LEAVE':'3 per robot','Park / shallow / deep':'2 / 6 / 12','Minor / major foul':'2 / 6'})+'<h3>Qualification bonuses</h3><p>AUTO: all three robots LEAVE and at least one CORAL. CORAL: seven at each level, or seven at three levels with Coopertition. Coopertition: two ALGAE in each PROCESSOR. BARGE: 16 points. Win: 3 RP; tie: 1 RP. These are the thresholds in the supplied edition (pages 47–50).</p><h3>What the model simplifies</h3><p>Nominal layout comes from pages 19–28 and staging from pages 45–46. REEF clearance uses a conservative circular collision envelope around the hexagon. Robot dynamics use planar acceleration, braking and bumper separation. Placement, NET shots and cage attachment use editable success probabilities; there is no 3D manipulator or hanging-body solver. Failed CORAL lands on the floor. Human players receive ALGAE from the opposing PROCESSOR and hold, return or shoot it during TELEOP.</p><p>Automatic contact checks cover protected REEF/BARGE zones, protected cage interaction, AUTO crossing contact and multiple defenders. Subjective referee judgments, cards, entanglement and pin adjudication are not fully modeled. The search evolves builds and AUTO routes, then learns TELEOP decisions through self-play against baseline and archived alliances. Learned policies are checked against the untrained finalists on fresh seeds. The search ranks policies inside this model; it does not establish real-world optimality.</p></section>')
+ main.insertAdjacentHTML('beforeend','<section class="pad"><h2>2025 REEFSCAPE · manual</h2><p>Rules follow the 2025 game manual with Team Updates 01–21. Playoff presets are approximations built from public match data and team documents, listed in REEFSCAPE.md.</p>'+metrics({'Field':'57 ft 6⅞ in × 26 ft 5 in','Match':'15 s AUTO + 3 s transition + 135 s TELEOP','CORAL at start':'126','ALGAE at start':'18','Possession':'1 CORAL and 1 ALGAE','AUTO CORAL L1–L4':'3 / 4 / 6 / 7','TELEOP CORAL L1–L4':'2 / 3 / 4 / 5','PROCESSOR / NET':'6 / 4','LEAVE':'3 per robot','Park / shallow / deep':'2 / 6 / 12','Minor / major foul':'2 / 6'})+'<h3>Qualification bonuses</h3><p>AUTO: all three robots LEAVE and at least one CORAL. CORAL: seven at each level, or seven at three levels with Coopertition. Coopertition: two ALGAE in each PROCESSOR. BARGE: 16 points. Win: 3 RP; tie: 1 RP. These are the thresholds in the supplied edition (pages 47–50).</p><h3>What the model simplifies</h3><p>Nominal layout comes from pages 19–28 and staging from pages 45–46. REEF clearance uses a conservative circular collision envelope around the hexagon. Robot dynamics use planar acceleration, braking and bumper separation. Placement, NET shots and cage attachment use editable success probabilities; there is no 3D manipulator or hanging-body solver. Failed CORAL lands on the floor. Human players receive ALGAE from the opposing PROCESSOR and hold, return or shoot it during TELEOP.</p><p>Automatic contact checks cover protected REEF/BARGE zones, protected cage interaction, AUTO crossing contact and multiple defenders. Subjective referee judgments, cards and entanglement are not modeled. Pins count only while a defender holds a robot still. The search evolves builds and AUTO routes, then learns TELEOP decisions through self-play against baseline and archived alliances. Learned policies are checked against the untrained finalists on fresh seeds. The search ranks policies inside this model; it does not establish real-world optimality.</p></section>')
 }
 
 function chargedSummary(){
@@ -342,7 +344,7 @@ function saveSearchAlliance(team,plan,version=2026){
  return name
 }
 function designStats(r){
- return display('speed',r.speed).toFixed(1)+' ft/s · '+r.capacity+' capacity · '+(rebuilt()?Math.min(r.throughput,shotLimit(r)):r.throughput)+' shots/s · '+Math.round(r.accuracy*100)+'% accuracy'
+ return display('speed',r.speed).toFixed(1)+' ft/s · '+r.capacity+' capacity · '+(rebuilt()?Math.min(r.throughput,shotLimit(r)):r.throughput)+(reef()?' placements/s · ':' shots/s · ')+Math.round(r.accuracy*100)+'% accuracy'
 }
 function robotBuilder(openIndex=-1,template=p.robots[selected],allianceSlot=null){
  const list=library(),version=p.game.version
@@ -366,9 +368,10 @@ function robotBuilder(openIndex=-1,template=p.robots[selected],allianceSlot=null
   model.movingShotSpeed??=internal('movingShotSpeed',4)
   model.throughput=Math.min(model.throughput,shotLimit(model))
  }
+ if(reef())model.coralIntake??=''
  const r=model
  const guidance=crescendo()?crescendoGuidance:reef()?'REEFSCAPE robots align to individual branches, clear ALGAE, cycle through CORAL STATIONS, and time their cage climb. One CORAL and one ALGAE may be held at once. The alliance human-player plan is taken from its first robot. AUTO executes only your programmed commands.':rebuilt()?'Robots read FUEL supply, teammate activity and opposing shooters to choose their next job. The strategy preference guides those choices. Cycle fills capacity. Rapid targets six FUEL. Stockpile collects and stages for the next scoring window. Raid favors far-side FUEL. Defense tracks an opponent. Hybrid scores when active and defends when inactive. Relay launches FUEL from its current location toward the home zone. Longer shots lose accuracy. Turrets can shoot while driving. Intake is fixed at 0.05 s and auto-alignment at 0.1 s.':chargedUp()?'Robots collect one CONE or CUBE at a time outside the COMMUNITY and LOADING ZONE, carry it to a compatible GRID NODE, then score. Node preference, AUTO, mobility, and endgame Charge Station behavior are modeled for CHARGED UP.':'Cycle fills capacity. Rapid delivers one piece. Defense guards after AUTO. Adaptive defends when ahead by more than eight points.'
-  const policy=crescendo()?crescendoController(r):reef()&&r.learnedReefPolicy?'<p><b>Learned TELEOP policy</b> · '+r.learnedReefPolicy.episodes+' self-play matches. Decisions use time remaining, score, held pieces, REEF availability and teammate activity. AUTO remains your programmed route.</p>':rebuilt()?'<h3>TELEOP decisions</h3>'+(r.learnedPolicy?'<p><b>Learned policy active</b> · '+r.learnedPolicy.episodes+' training matches. It chooses fuel regions, shooting, defensive targets, and ferrying from live match conditions, and commits for about three seconds. Motion and aiming still use the simulator controllers. Hardware and AUTO remain editable.</p>':r.teleopTuning?'<p>Uses decision priorities tested in Simulation.</p>':'')+'<label class="adaptive"><input type="checkbox" name="adaptive" '+(r.policy?'checked':'')+'>Use a custom playbook by HUB activity and score</label><div class="grid modes">'+
+  const policy=crescendo()?crescendoController(r):reef()&&r.learnedReefPolicy?'<p><b>Learned TELEOP policy</b> · '+r.learnedReefPolicy.episodes+' self-play matches. '+(r.learnedReefPolicy.version===2?'It chooses CORAL levels, pickups, ALGAE, defense and the climb':'Decisions use time remaining, score, held pieces, REEF availability and teammate activity')+'. AUTO remains your programmed route.</p>':rebuilt()?'<h3>TELEOP decisions</h3>'+(r.learnedPolicy?'<p><b>Learned policy active</b> · '+r.learnedPolicy.episodes+' training matches. It chooses fuel regions, shooting, defensive targets, and ferrying from live match conditions, and commits for about three seconds. Motion and aiming still use the simulator controllers. Hardware and AUTO remain editable.</p>':r.teleopTuning?'<p>Uses decision priorities tested in Simulation.</p>':'')+'<label class="adaptive"><input type="checkbox" name="adaptive" '+(r.policy?'checked':'')+'>Use a custom playbook by HUB activity and score</label><div class="grid modes">'+
     ['Active · tied or ahead','Active · behind','Inactive · tied or ahead','Inactive · behind'].map((name,j)=>'<label>'+name+'<select name="mode'+j+'">'+choices.role.map(x=>'<option '+(x===(r.policy?.[j]||r.role)?'selected':'')+'>'+x+'</option>').join('')+'</select></label>').join('')+'</div>':''
  const options=list.map((r,i)=>'<div class="saved-robot-row"><button type="button" data-design="'+i+'" class="'+(openIndex===i?'active':'')+'">'+esc(r.name)+'</button><button type="button" class="remove-design" data-remove-design="'+i+'" aria-label="Delete '+esc(r.name)+'">×</button></div>').join('')
  const allianceOptions=alliances.map((entry,index)=>'<div class="alliance-design-group"><div class="saved-alliance-row"><b>'+esc(entry.name)+(entry.robots.every(Boolean)?'':' · Incomplete')+'</b><button type="button" class="rename-alliance" data-rename-alliance="'+index+'" aria-label="Rename '+esc(entry.name)+'" title="Rename alliance">'+icon('pencil')+'</button><button type="button" class="remove-design" data-remove-alliance="'+index+'" aria-label="Delete '+esc(entry.name)+'">×</button></div>'+entry.robots.map((robot,slot)=>
@@ -378,6 +381,7 @@ function robotBuilder(openIndex=-1,template=p.robots[selected],allianceSlot=null
  const libraryPanel='<section class="designs"><h3>Saved robots</h3><button id="fresh">'+icon('plus')+'New robot</button>'+options+
   (list.length?'':'<p>Save your first design to use it on either alliance.</p>')+
   (allianceOptions?'<h3>Saved alliance robots</h3>'+allianceOptions:'')+
+  (reef()?'<h3>Playoff presets</h3>'+reefPresets().map((r,i)=>'<button data-preset="'+i+'">'+esc(r.name)+'</button>').join(''):'')+
   '<h3>Copy from lineup</h3>'+p.robots.map((r,i)=>'<button data-copy="'+i+'">'+badge(i)+esc(r.name)+'</button>').join('')+'</section>'
  const shotRangeField=rebuilt()?'<label>Shooting range (ft)<input type="number" name="shotRange" min="0" max="'+display('shotRange',ranges.shotRange[1])+'" step="any" value="'+(display('shotRange',model.shotRange)??'')+'" placeholder="Default"><small>0 removes the distance limit. All shots must start in the alliance zone.</small></label>':''
  const fields=groups.map(([title,keys])=>'<h3>'+title+'</h3>'+(title==='Match strategy'?'<p>'+guidance+'</p>':'')+'<div class="grid">'+keys.filter(k=>k in model).map(k=>input(k,model[k])).join('')+(title==='Intake and scoring'?shotRangeField:'')+'</div>').join('')
@@ -388,6 +392,7 @@ function robotBuilder(openIndex=-1,template=p.robots[selected],allianceSlot=null
  function show(index,source,slot=null){main.innerHTML='';robotBuilder(index,source,slot)}
  $('#fresh').onclick=()=>show(-1,{...(rebuilt()?season.robots[0]:p.robots[selected]),name:''})
  for(const el of main.querySelectorAll('[data-copy]'))el.onclick=()=>show(-1,p.robots[+el.dataset.copy])
+ for(const el of main.querySelectorAll('[data-preset]'))el.onclick=()=>show(-1,reefPresets()[+el.dataset.preset])
  for(const el of main.querySelectorAll('[data-design]'))el.onclick=()=>show(+el.dataset.design)
  for(const button of main.querySelectorAll('[data-remove-design]'))button.onclick=()=>{
   const index=+button.dataset.removeDesign,saved=library(version)
@@ -488,7 +493,7 @@ function robotBuilder(openIndex=-1,template=p.robots[selected],allianceSlot=null
  function read(){
   const r={...model}
   for(const k of Object.keys(model)){
-   if(k==='policy'||k==='autoPath'||k==='teleopTuning'||k==='learnedPolicy'||k==='learnedReefPolicy'||crescendoHidden.includes(k))continue
+   if(k==='policy'||k==='autoPath'||k==='teleopTuning'||k==='learnedPolicy'||k==='learnedReefPolicy'||k==='reefTuning'||k==='autoRoutes'||crescendoHidden.includes(k))continue
    if(rebuilt()&&['capacity','intake','alignment','shotRange'].includes(k))continue
    const field=form.elements.namedItem(k)
    if(!field)continue
@@ -506,6 +511,11 @@ function robotBuilder(openIndex=-1,template=p.robots[selected],allianceSlot=null
   if(!r.turret){delete r.turret;delete r.movingShotSpeed}
   if(crescendo()&&form.elements.tuning0)r.crescendoTuning=readCrescendoController(form)
   if(planner){delete r.autoPath;if(planner.path)r.autoPath=planner.path}
+  if(reef()){
+   if(!r.coralIntake)delete r.coralIntake
+   // An edited route replaces the preset's routes for all three starting positions.
+   if(planner?.changed)delete r.autoRoutes
+  }
   return r
  }
  if(allianceRobot||openIndex>=0)$('#duplicate').onclick=()=>{if(form.reportValidity()){const robot=read();show(-1,{...robot,name:robot.name.trim().slice(0,29)+' copy'})}}
@@ -560,7 +570,7 @@ function robotBuilder(openIndex=-1,template=p.robots[selected],allianceSlot=null
 }
 function alliancePanel(){
  const list=library(),version=p.game.version
- const profiles=version===2026?Object.values(studyProfiles()):version===2024?crescendoRobots:[]
+ const profiles=version===2026?Object.values(studyProfiles()):version===2025?reefPresets():version===2024?crescendoRobots:[]
  const alliances=[2024,2025,2026].includes(version)?completeAlliances():[]
  const staged=[null,null]
  function savedLineupSelector(side){
@@ -574,15 +584,15 @@ function alliancePanel(){
   const savedOptions=list.map((d,j)=>'<option value="'+j+'" '+(current===j?'selected':'')+'>'+esc(d.name)+'</option>').join('')
   return '<div class="station"><div class="row">'+badge(i)+'<select aria-label="'+id(i)+' robot" id="slot'+i+'">'+
    (current<0&&profile<0?'<option value="-1">Current · '+esc(r.name)+'</option>':'')+
-   (profileOptions?'<optgroup label="Concept presets">'+profileOptions+'</optgroup>':'')+
+   (profileOptions?'<optgroup label="'+(version===2025?'Playoff presets':'Concept presets')+'">'+profileOptions+'</optgroup>':'')+
    (profiles.length&&savedOptions?'<optgroup label="Saved robots">'+savedOptions+'</optgroup>':savedOptions)+
    '</select></div><p id="spec'+i+'"></p><div id="warn'+i+'"></div></div>'
  }
- main.insertAdjacentHTML('beforeend','<section class="pad alliance-panel" id="alliancePanel"><h2>Alliance lineups</h2><p>'+(profiles.length?'Choose a concept preset or saved robot for any station. Keep the same seed and lineup to compare one swap at a time.':list.length?'Choose a robot for each station. You can use the same design more than once. Saved strategies follow each robot. Replacing a robot clears that station’s drive orders.':'Save designs in Robot Builder to add them to the six selectors below. Your current lineup is still available.')+'</p><form id="lineup"><div class="lineups">'+
+ main.insertAdjacentHTML('beforeend','<section class="pad alliance-panel" id="alliancePanel"><h2>Alliance lineups</h2><p>'+(profiles.length?'Choose a preset or saved robot for any station. Keep the same seed and lineup to compare one swap at a time.':list.length?'Choose a robot for each station. You can use the same design more than once. Saved strategies follow each robot. Replacing a robot clears that station’s drive orders.':'Save designs in Robot Builder to add them to the six selectors below. Your current lineup is still available.')+'</p><form id="lineup"><div class="lineups">'+
   [0,3].map(start=>'<section><h3 class="'+color(start)+'">'+(start?'Blue':'Red')+' alliance</h3>'+savedLineupSelector(start/3)+(version===2026?
     '<label class="outpost-picker">Human player strategy<select id="outpost'+(start/3)+'">'+outpostPlans.map(plan=>'<option '+(plan===(p.outpost?.[start/3]??outpostPlans[0])?'selected':'')+'>'+plan+'</option>').join('')+'</select></label>':'')+p.robots.slice(start,start+3).map((r,i)=>station(r,start+i)).join('')+'</section>').join('')+
   '</div><details class="match-conditions"><summary>Match settings</summary><div class="grid">'+input('seed',p.seed)+(version===2026?input('event',p.game.event):'')+'</div></details>'+
-  '<div class="row alliance-actions"><button class="primary">Apply and simulate</button>'+(profiles.length?btn('go:Simulation','Robot concepts','Robot'):btn('go:Robot Builder','Robot Builder','Robot'))+'</div></form></section>')
+  '<div class="row alliance-actions"><button class="primary">Apply and simulate</button>'+(version===2026?btn('go:Simulation','Robot concepts','Robot'):btn('go:Robot Builder','Robot Builder','Robot'))+'</div></form></section>')
  const next=structuredClone(p)
  const form=$('#lineup')
  function preview(){
@@ -601,7 +611,8 @@ function alliancePanel(){
    if(fromAlliance)delete robot.orders
    next.robots[i]=robot
    $('#spec'+i).textContent=designStats(robot)+' · '+robot.role+(robot.policy?' · Adaptive TELEOP':'')
-   if(profiles.length){
+   if(version===2025&&design.name)$('#spec'+i).textContent+=reefPresetBasis(design.name)?' · '+reefPresetBasis(design.name):''
+   else if(profiles.length){
     const range=robot.shotRange>0?display('shotRange',robot.shotRange)+' ft range':'No distance limit'
     $('#spec'+i).textContent+=' · '+range+(hasTurret(robot)?' · Turret':'')
    }
@@ -663,7 +674,7 @@ function ensureSimRunPanel(){
  if(!simRunPanel){
   simRunPanel=createSimRunPanel({
    getCurrentProject:()=>p,
-   getLibrary:version=>library(version),
+   getLibrary:version=>version===2025?[...library(version),...reefPresets()]:library(version),
    getAlliances:version=>[2024,2025,2026].includes(version)?completeAlliances(version):[],
    onOpenProject:next=>load(next,'Field Simulator'),
    onNotify:alertText

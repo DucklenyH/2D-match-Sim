@@ -1,5 +1,6 @@
 import {rebuiltTraining} from './rebuilt-training.js'
 import {crescendoTraining} from './crescendo-training.js'
+import {reefTraining} from './reef-training.js'
 
 // Everything the shared trainer, training tab, generation replay and video export need
 // to know about one game. See rebuilt-training.js for the reference adapter.
@@ -22,7 +23,7 @@ import {crescendoTraining} from './crescendo-training.js'
 // describe(robot)           short hardware summary
 // boundaries, teleopTick    0.1 s replay ticks: phase edges and the TELEOP start
 // phase(frame, tick), clock(tick), replay(frames, tick, mix, selected)
-const trainingGames=[rebuiltTraining,crescendoTraining]
+const trainingGames=[crescendoTraining,reefTraining,rebuiltTraining]
 
 export const hasTraining=version=>trainingGames.some(game=>game.version===version)
 export function trainingGame(version=2026){

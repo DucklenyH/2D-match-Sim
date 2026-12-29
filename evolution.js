@@ -29,7 +29,7 @@ export function createEvolution(robots,game=trainingGame()){
   delete robot.orders
   return {robot,policy,wins:0,tuning:learned?undefined:source[game.tuningKey]??'default'}
  })
- return {version:game.version,trials:game.trials,confidence:game.confidence,matches:0,generation:0,generationStart:0,entries,last:null,challenge:null}
+ return {version:game.version,trials:game.trials,...(game.confidence?{confidence:game.confidence}:{}),matches:0,generation:0,generationStart:0,entries,last:null,challenge:null}
 }
 
 // Archive the complete lineup. Mixing the best individual results can lose

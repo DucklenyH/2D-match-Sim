@@ -177,7 +177,7 @@ test('replay helpers follow the match clock and interpolate',()=>{
 test('a self-play generation trains learned and built-in strategies through the shared trainer',async()=>{
  const game=trainingGame(2024),state=createEvolution(game.presets().slice(0,2),game)
  enableHall(state)
- assert.equal(matchesPerGeneration(state),48)
+ assert.equal(matchesPerGeneration(state),4*game.trials)
  const field=game.project.game,used=new Set()
  const play=job=>{
   for(const r of job.robots)used.add(r.learnedCrescendoPolicy?'learned':r.crescendoTuning?'tuned':'default')
@@ -186,7 +186,7 @@ test('a self-play generation trains learned and built-in strategies through the 
   return result
  }
  while(state.generation===0)await evaluateChallenger(state,play)
- assert.equal(state.matches,48);assert.equal(generationProgress(state),0)
+ assert.equal(state.matches,4*game.trials);assert.equal(generationProgress(state),0)
  assert.ok(used.has('learned')||used.has('default'))
- for(const {robot,policy,result} of state.entries){assert.ok(validCrescendoPolicy(policy));assert.equal(result.trials,12);assert.deepEqual(game.prepareRobot(robot),robot)}
+ for(const {robot,policy,result} of state.entries){assert.ok(validCrescendoPolicy(policy));assert.equal(result.trials,game.trials);assert.deepEqual(game.prepareRobot(robot),robot)}
 })

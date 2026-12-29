@@ -5,7 +5,7 @@ import {crescendoBoundaries,crescendoClock,crescendoPhase} from './crescendo-ui.
 import {crescendoReplay} from './crescendo-view.js'
 
 export const crescendoTraining={
- version:2024,name:'CRESCENDO',project:crescendo,trials:12,
+ version:2024,name:'CRESCENDO',project:crescendo,trials:36,confidence:1,mutation:8,hallRounds:60,hallWinRate:.55,
  actions:crescendoActions,featureCount:crescendoFeatures.length,
  policyKey:'learnedCrescendoPolicy',initialPolicy:newCrescendoPolicy,validPolicy:validCrescendoPolicy,upgradePolicy:policy=>policy,
  tuningKey:'crescendoTuning',tuningNames:['Amp focus','Defense','Ferry'],defaultTuning:[.5,.35,.5],
