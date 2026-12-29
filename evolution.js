@@ -87,7 +87,10 @@ export async function challengeHall(state,play){
 }
 
 function offspring(parent,donor,random,game){
- const {actions,featureCount,mutation=1}=game
+ const {actions,mutation=1,savedFeatureCount}=game
+ // A run saved with an earlier, shorter feature row keeps evolving in that layout.
+ const saved=[parent,donor].every(policy=>policy.weights.length===actions.length*savedFeatureCount)
+ const featureCount=saved?savedFeatureCount:game.featureCount
  const length=actions.length*featureCount
  if(parent.weights.length!==length)parent=game.upgradePolicy(parent)
  if(donor.weights.length!==length)donor=game.upgradePolicy(donor)
@@ -107,7 +110,7 @@ function propose(entry,donor,random,generation,game,imitate){
  if(!entry.tuning&&(!(entry.result?.trials>=6)||generation%4===0))return {tuning:'default'}
  if(!entry.tuning||generation%3===1){
   const parent=entry.tuning&&imitate?imitate(entry.robot,entry.tuning,random):
-   entry.tuning&&random()<.5?game.initialPolicy(random):entry.policy
+   entry.tuning&&random()<.5?game.initialPolicy(random,entry.policy.version):entry.policy
   return {policy:offspring(parent,donor.policy,random,game)}
  }
  // Evolve each built-in controller setting independently.

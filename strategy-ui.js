@@ -56,11 +56,11 @@ export function mountTraining(main,{version,api,esc,tryAtR1,save,library,queued}
     <h3>Group challenges</h3>
     <p data-tested></p>
     <p data-accepted></p>
-    <p>After individual trials, pairs and trios try changes together. Promising groups play extra matches to confirm the gain. Accepted groups play again to measure each change alone.</p>
+    <p>After individual trials, pairs and trios try changes together. Promising groups must then gain at least half a standard error on new seeds. Accepted groups play again to measure each change alone.</p>
    </div>
    <h3>Current strategies</h3>
-   <div class="result-table"><table><thead><tr><th>Robot</th><th>Promotions</th><th>Last challenger</th><th>Current strategy · decisions</th><th>Use strategy</th></tr></thead><tbody></tbody></table></div>
-   <p>Challengers face <span data-trials></span> paired trials across all stations. ${game.confidence?'Promotion requires an average gain larger than its measured match-to-match noise.':'Promotion requires a better margin in at least two thirds of them, a positive average gain and an equal or better win–loss record.'} Older runs finish their current generation under the three-trial format.</p>
+   <div class="result-table"><table><thead><tr><th>Robot</th><th>Promotions</th><th>Last individual challenger</th><th>Current strategy · decisions</th><th>Use strategy</th></tr></thead><tbody></tbody></table></div>
+   <p>Challengers face <span data-trials></span> paired trials across all stations. ${game.confidence?'Promotion requires an average gain of at least one standard error.':'Promotion requires a better margin in at least two thirds of them, a positive average gain and an equal or better win–loss record.'} Older runs finish their current generation under the three-trial format.</p>
    <p>Points show the challenger’s average change in alliance score margin. Learned strategies show decision frequencies. Adaptive strategies show controller settings.</p>
   </section>
   <section class="pad" data-setup hidden>

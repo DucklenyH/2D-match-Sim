@@ -23,9 +23,13 @@ import {reefTraining} from './reef-training.js'
 //                           with groups opt in to preserve older random streams.
 // hallRounds, hallWinRate   optional championship length and win share, default 12 and .625
 // actions, featureCount     policy weights are one row of features per action
+// savedFeatureCount         optional: row length of an earlier policy version. Runs saved with
+//                           it keep that layout, so they train exactly as they did before
 // policyKey, tuningKey      robot fields that hold a learned policy or adaptive settings
 // tuningNames, defaultTuning three 0-1 settings for the built-in controller
-// initialPolicy(random)     a usable starting policy, {episodes, weights, ...}
+// initialPolicy(random,version)
+//                           a usable starting policy, {episodes, weights, ...}. version is
+//                           that of the robot's current policy, for adapters with older runs
 // validPolicy, upgradePolicy
 // prepareRobot(robot)       a validated copy that keeps hardware and AUTO; throws if invalid
 // simulate(project, record, autoOnly, learning)

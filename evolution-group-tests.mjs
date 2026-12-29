@@ -32,6 +32,18 @@ test('two generations preserve 2026, 2025 and legacy checkpoint bytes',async()=>
  assert.equal(await fingerprint(2026,true),'ce8e290060aea48326b37bf3c27604cd142e4cfb8c8df1f8c4c0ff4f05c33343')
 })
 
+test('a saved 2024 run without groups keeps its v1 policies and original random stream',async()=>{
+ const game=trainingGame(2024)
+ const state=createEvolution(robots,{...game,groups:undefined,initialPolicy:random=>game.initialPolicy(random,1)})
+ while(state.generation<5)await evaluateChallenger(state,({seed,slot,robots})=>({
+  red:seed%19+Number(!!robots[slot][game.tuningKey]),
+  blue:seed%13+Number(!!robots[slot][game.policyKey]),
+  actions:game.actions.map((_,i)=>(seed+i)%7)
+ }))
+ assert.ok(state.entries.every(entry=>entry.policy.version===1))
+ assert.equal(createHash('sha256').update(JSON.stringify(state)).digest('hex'),'ea65d39df49298da8d47550931b3a8ef0778bc652a61374f4d3b8e79d83b0989')
+})
+
 const restore=value=>JSON.parse(JSON.stringify(value))
 const game=trainingGame(),field=game.project.game
 const play=job=>playTrial(job,field)

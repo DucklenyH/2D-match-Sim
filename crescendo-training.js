@@ -57,7 +57,7 @@ function groupProposal(members,random){
 
 export const crescendoTraining={
  version:2024,name:'CRESCENDO',project:crescendo,trials:36,confidence:1,mutation:8,hallRounds:60,hallWinRate:.55,
- actions:crescendoActions,featureCount:crescendoFeatures.length,
+ actions:crescendoActions,featureCount:crescendoFeatures.length,savedFeatureCount:30,
  policyKey:'learnedCrescendoPolicy',initialPolicy:newCrescendoPolicy,validPolicy:validCrescendoPolicy,upgradePolicy,imitate,
  groups:{perGeneration:4,trioShare:.25,complementary:.5},groupProposal,
  tuningKey:'crescendoTuning',tuningNames:['Amp focus','Defense','Ferry'],defaultTuning:[.5,.35,.5],

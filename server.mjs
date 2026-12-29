@@ -141,7 +141,8 @@ createServer(async(req,res)=>{
     }
     let body=''
     req.setEncoding('utf8')
-    for await(const part of req){body+=part;if(body.length>64000)throw Error('Project too large')}
+    // Six learned policies with AUTO paths take about 70 KB.
+    for await(const part of req){body+=part;if(body.length>256000)throw Error('Project too large')}
     const {project,count}=JSON.parse(body)
     if(req.url==='/auto'){
       const {frames,events,score}=(project.game.version===2025?simulateReef(project,true,true):project.game.version===2024?simulateCrescendo(project,true,true):simulateSeason(project,true,true))

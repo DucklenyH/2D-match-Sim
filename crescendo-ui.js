@@ -25,7 +25,7 @@ export function crescendoSelect(key,value){
 }
 // The three controller settings are edited as a group.
 export function crescendoController(robot){
- if(robot.learnedCrescendoPolicy)return '<p><b>Learned TELEOP policy</b> · '+robot.learnedCrescendoPolicy.episodes+' self-play matches. It chooses every activity in TELEOP. Hardware and AUTO remain editable.</p>'
+ if(robot.learnedCrescendoPolicy)return '<p><b>Learned TELEOP policy</b> · '+robot.learnedCrescendoPolicy.episodes+' self-play trials. It chooses every activity in TELEOP. Hardware and AUTO remain editable.</p>'
  const values=robot.crescendoTuning??[.5,.35,.5]
  return '<h3>Built-in TELEOP controller</h3><div class="grid">'+['Amp focus','Defense','Ferry'].map((name,i)=>
   '<label>'+name+' (0–1)<input required type="number" name="tuning'+i+'" min="0" max="1" step="any" value="'+values[i]+'"></label>').join('')+'</div>'

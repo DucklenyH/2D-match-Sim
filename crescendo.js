@@ -164,13 +164,14 @@ const defending=o=>o.act===MARK||o.act===CHOKE
 // of the usual landing spot raise risk linearly, regardless of their current plan.
 export function crescendoPartners(b,bots,floor,air){
  const s=b.side,aim=toWorld(passAim,s)
- const active=o=>!o.docked&&o.act!==CLIMB&&o.act!==TRAP&&o.action!=='Recovering'
+ const present=o=>!o.docked&&o.action!=='Recovering'
+ const active=o=>present(o)&&o.act!==CLIMB&&o.act!==TRAP
  const allies=bots.filter(o=>o.side===s&&o!==b&&active(o))
  const free=allies.filter(o=>!o.load&&!defending(o))
  const claimed=p=>free.some(o=>o.act===TIDY&&o.target===p)
  const loose=floor.filter(p=>(s?W-p.x:p.x)<wing&&!claimed(p))
  let stealRisk=0
- for(const o of bots)if(o.side!==s&&active(o)&&!o.load)stealRisk=Math.max(stealRisk,1-gap(o,aim)/6)
+ for(const o of bots)if(o.side!==s&&present(o)&&!o.load)stealRisk=Math.max(stealRisk,1-gap(o,aim)/6)
  return {
   incomingPasses:Math.min(1,air.filter(f=>f.side===s&&f.kind==='pass').length/2),
   freeReceivers:free.filter(o=>local(o)<wing+1.5&&o.act!==TIDY).length/2,
@@ -413,6 +414,8 @@ export function simulateCrescendo(project,record=true,autoOnly=false,learning=nu
    const partners=learned.version===2?crescendoPartners(b,bots,floor,air):null
    const adviser=partners&&learned.adviser
    const advised=adviser?adaptive(b,seen,allowed,adviser==='default'?undefined:adviser,partners)[0]:-1
+   // Slow climbers may leave before the learned policies' 40-second climb window.
+   if(advised>=0)allowed[advised]=true
    const choice=crescendoChoice(learned,features(b,seen,partners),allowed,b.act,learning?.random,advised)
    learning?.onDecision?.(b.i,choice)
    action=choice.action;b.next=t+(learned.version===1?2:learned.interval)

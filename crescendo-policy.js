@@ -45,12 +45,13 @@ const cycle={
  'Climb':{bias:-1.2,lastSeconds:4.6},
  'Trap':{bias:-1,lastSeconds:4.8}
 }
-export function newCrescendoPolicy(random=()=>.5){
+export function newCrescendoPolicy(random=()=>.5,version=2){
  // Keep the original draw order, even when seeding a whole roster.
  const weights=Array.from({length:crescendoPolicySize},(_,i)=>i%width<legacy?(random()-.5)*.04:0)
  crescendoActions.forEach((action,a)=>{
   for(const [name,value] of Object.entries({sameAction:.3,...cycle[action]}))weights[a*width+crescendoFeatures.indexOf(name)]+=value
  })
+ if(version===1)return {version:1,episodes:0,weights:weights.filter((_,i)=>i%width<legacy)}
  return {version:2,episodes:0,interval:2,adviser:null,weights}
 }
 
