@@ -89,7 +89,7 @@ const files=new Map([
  'referee.js','fuel.js','miss-daisy.png','robots.js','units.js','training.js','selfplay.json','season.js',
  'arena.js','compare.js','rebuilt.js','app.js','style.css','field.js','policy.js','learn.js','learn-worker.js',
  'chargedup.js','charged-lab.js','charged-planner.js','reefscape.js','reef-policy.js','reef-view.js',
- 'reef-planner.js','reef-lab.js','sim-run-ui.js','rebuilt-physics-wasm.js','rebuilt_physics.wasm',
+ 'reef-planner.js','reef-lab.js','reef-field.js','reef-tactics.js','reef-robots.js','reef-training.js','sim-run-ui.js','rebuilt-physics-wasm.js','rebuilt_physics.wasm',
  'navigation-wasm.js','navigation.wasm','robot-study-ui.js','robot-study-model.js',
  'online-ui.js','strategy-ui.js','training-games.js','rebuilt-training.js','match-cues.js','match-start.wav','auto-end.ogg','endgame.ogg'
 ].map(name=>['/'+name,name]))

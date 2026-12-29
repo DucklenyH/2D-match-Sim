@@ -44,7 +44,7 @@ export function assignDesign(station,design,version){
  if(design.role&&!design.teleopTuning)delete robot.teleopTuning
  if(design.role&&!design.policy)delete robot.policy
  if(design.role&&!design.learnedPolicy)delete robot.learnedPolicy
- if(design.role&&!design.learnedReefPolicy)delete robot.learnedReefPolicy
+ for(const key of ['learnedReefPolicy','reefTuning','coralIntake','autoRoutes'])if(design.role&&!design[key])delete robot[key]
  if(design.role&&!sameDesign(station,design,version))delete robot.orders
  const changes=[]
  if(version===2026){

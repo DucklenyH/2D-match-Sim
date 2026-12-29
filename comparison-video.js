@@ -3,7 +3,7 @@ import {draw} from './field.js'
 const width=1920,height=1080,fps=30
 const gold='#ffdb58',aqua='#55eddf',white='#f4f7ff',muted='#99aec6'
 const colors=['#ff6d78','#62b2ff']
-const generation=(panel,champion)=>panel.generation===0?panel.label:
+const generation=(panel,champion)=>panel.generation===0?panel.label??'Starting lineup':
  (panel.generation===champion?'Champion  /  ':'')+'Gen '+panel.generation
 
 async function headToHead(panels,season,api){

@@ -62,7 +62,7 @@ Saved robots and alliances are stored in the browser. Use the same browser and l
 
 ## Models and limitations
 
-Game models were developed from user-provided manuals and user-specified assumptions, without online season strategy data. See [2023 notes](CHARGEDUP.md), [2025 notes](REEFSCAPE.md), [2026 notes](REBUILT.md), and [training details](SELFPLAY.md).
+Game models were developed from user-provided manuals and user-specified assumptions. The 2025 model was also checked against the official manual, team updates and public playoff data; its notes list every source. See [2023 notes](CHARGEDUP.md), [2025 notes](REEFSCAPE.md), [2026 notes](REBUILT.md), and [training details](SELFPLAY.md).
 
 Physics, mechanisms, driver decisions, and referee judgments are approximations. Optimization results describe performance within these models, not guaranteed real-world performance or a global optimum. Manual PDFs and local manual extracts are not included.
 
