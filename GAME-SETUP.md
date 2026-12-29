@@ -1,6 +1,7 @@
 # Add a game and find strong strategies in this simulator
 
 Use Node 24 or later. Keep rules, assumptions and results in a guide like `CRESCENDO.md`.
+
 ## 1. Read the manual
 
 Record the season, revision, document digest and applicable updates.
@@ -13,6 +14,7 @@ Mark estimates and omitted rules explicitly. Never borrow a previous year's thre
 - Count supplies and preloads. List possession, robot size, movement and human player limits.
 - For each foul, note the trigger, protected party, duration, reset condition and award.
 - Specify when endgame status is judged, which awards stack and how shared structures score.
+
 ## 2. Prove the match engine works first
 
 Follow `crescendo.js`. Export a project with `game.version`, `seed` and six robots (red first).
@@ -32,6 +34,7 @@ Copy the test patterns in `crescendo-tests.mjs`. Add your suite to `package.json
 - Swap colours on matched lineups across seeds. Check for systematic station or update-order advantages.
 - Log robots trying to move without progress. Replay jams at walls, narrow gaps and contested pickups.
   Distinguish deliberate waiting from broken routes. Test recovery after the obstruction clears.
+
 ## 3. Build about ten robot presets
 
 Follow `crescendo-robots.js` (`crescendoRobots` and `crescendoLineup`).
@@ -40,6 +43,7 @@ Vary size, acceleration, pickup and aim times, range, accuracy, reliability, AUT
 Label every value sourced (give the reference) or estimated (give the reason and plausible range).
 With only a manual, treat invented performance as estimated. See `CRESCENDO.md` and `REEFSCAPE.md`.
 Check actual cycle times and success rates. Keep hardware and AUTO fixed when comparing TELEOP.
+
 ## 4. Give the controller meaningful choices
 
 List distinct scoring targets and timing choices, collection sources, legal steals, denial of supply,
@@ -51,6 +55,7 @@ Recheck legality at execution. If nothing is possible, wait or reposition and re
 Follow `crescendoChoice` in `crescendo-policy.js`. Keep action and feature order stable across saves.
 Include time, margin, distances, inventory, opponents and each partner's activity and load.
 Track incoming pieces, reserved targets and who is free to collect. Use only observable information.
+
 ## 5. Connect the game
 
 Use one numeric version throughout. Search for `2024` and `crescendo` to follow these branches.
@@ -77,6 +82,7 @@ Version the layout. Implement `imitate(robot,tuning,random)` to reproduce the bu
 Bind `simulate`. Call `learning?.onDecision?.(i,{action})` with the robot index and chosen action index.
 Provide `boundaries`, `teleopTick`, `phase(frame,tick)`, `clock(tick)` and `replay(frames,tick,mix,selected)`.
 Use 0.1-second replay ticks. Check the first playable TELEOP frame and final frame.
+
 ## 6. Check behaviour before a long run
 
 Run `npm test`. Force each action in a legal situation. Assert both the choice and its physical effect.
@@ -85,9 +91,12 @@ Check passes, pickups, scoring mix, fouls and climbs. Similar totals can hide lo
 In 2024 generic starting weights cut passes from 621 to 4 at generation 14.
 A preset named “ferry shooter” never ferried with its settings. Check behaviour, not names.
 Force one-, two- and three-robot changes against unchanged controls on paired seeds.
-Repeat with several partner types. Two ferriers gained about 11 points while one gained about zero.
-The same plan lost with different partners. Single-robot tests alone miss teamwork.
+Repeat with several partner types and several opponents, including the built-in controller and a past champion.
+In 2024 one ferrier gained about zero and two gained about 12, but only against opponents that never steal.
+The same pair lost by about 10 to opponents that took its passes, and won by 6 once their stealing was switched off.
+To explain a win or loss, switch off one mechanism at a time and replay the same seeds.
 Replay large gains. Fix wins from clipping, duplicate pieces, illegal contact or clock bugs before training.
+
 ## 7. Train and watch the run
 
 Start with `trials:36, confidence:1, mutation:8, hallRounds:60, hallWinRate:.55` as in 2024.
@@ -150,6 +159,7 @@ A dead server is a failure. Investigate stalled counts. Check the checkpoint bef
 `createTraining` in `strategy-training.mjs` requires the current ID. `null` means no prior run.
 To continue, GET the run ID and POST `{"action":"resume","id":"<current ID>","until":400}`. Monitor again.
 `until` enables parallel trials. Set `DRIVEBASE_TRAINING_WORKERS` before launch to limit workers.
+
 ## 8. Judge on unseen seeds
 
 Freeze the founder, champion and latest roster. POST `{action:'replay',id,generation}` for saved robots.
@@ -160,9 +170,20 @@ Give a 95% range of mean ± 1.96 × sample standard deviation of pair averages /
 For win share use the same calculation on each pair's fraction won. A margin range crossing zero is inconclusive.
 Vary estimated contact, accuracy and delay settings. Replay surprises such as defence always losing.
 Report gains that disappear under plausible changes as sensitive to the model.
+
 ## 9. Final checklist
 
 - [ ] Rules cited, estimates labelled, tests green, presets and replays round-trip.
 - [ ] Every action observed, teamwork tested, no unexplained wins or stuck robots.
 - [ ] Save the commit, settings, roster, match budget, seed lists, results and limitations.
 - [ ] Report the strongest strategies found in this simulator. Avoid claims about untested plans or real teams.
+
+Common mistakes
+
+- Training before the engine is checked. Evolution finds every loophole.
+- Testing a plan only against the weak starting strategy.
+- Trusting a robot's name or role instead of counting what it does.
+- Starting learned strategies from generic weights, which erases what the robot already did.
+- Quoting the gain that got a change accepted. It is biased upward. Measure again on new seeds.
+- Counting accepted changes, or comparing runs by generation when their matches per generation differ.
+- Reusing training seeds for the final comparison.
