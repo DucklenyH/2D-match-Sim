@@ -1,6 +1,11 @@
 import {reefChoices,reefRanges} from './reefscape.js'
 import {mountReefPlanner} from './reef-planner.js'
 import {reefLab} from './reef-lab.js'
+import {crescendoChoices,crescendoRanges} from './crescendo.js'
+import {crescendoRobots} from './crescendo-robots.js'
+import {crescendoReplay} from './crescendo-view.js'
+import {crescendoTraining} from './crescendo-training.js'
+import {crescendoClock,crescendoController,crescendoGroups,crescendoGuidance,crescendoHidden,crescendoInventory,crescendoLab,crescendoLabels,crescendoManual,crescendoPhase,crescendoSelect,crescendoStatus,crescendoSummary,readCrescendoController} from './crescendo-ui.js'
 import {chargedLab} from './charged-lab.js'
 import {mountChargedPlanner} from './charged-planner.js'
 import {replayFrame} from './motion.js'
@@ -59,6 +64,7 @@ async function initialize(){
 const rebuilt=()=>p.game.version===2026
 const chargedUp=()=>p.game.version===2023
 const reef=()=>p.game.version===2025
+const crescendo=()=>p.game.version===2024
 let directing=false
 let p=structuredClone(season),match=null,tick=0,selected=0,playing=false,speed=1,paths=true,page='Simulation',timer
 const matchCues=createMatchCues()
@@ -122,6 +128,9 @@ function field(){
  }else if(reef()){
   $('#score').insertAdjacentHTML('afterend','<div class="statusbar"></div><div class="inventory"></div>')
   main.insertAdjacentHTML('beforeend',reefSummary())
+ }else if(crescendo()){
+  $('#score').insertAdjacentHTML('afterend','<div class="statusbar"></div><div class="inventory"></div>')
+  main.insertAdjacentHTML('beforeend',crescendoSummary(match,metrics))
  }else if(chargedUp()){
   $('#score').insertAdjacentHTML('afterend','<div class="statusbar"></div><div class="inventory charged-inventory"></div>')
   main.insertAdjacentHTML('beforeend',chargedSummary())
@@ -155,7 +164,7 @@ function drawReplay(){
   const next=match.frames[tick+1]
   frame={...frame,bots:frame.bots.map((b,i)=>({...b,x:b.x+(next.bots[i].x-b.x)*mix,y:b.y+(next.bots[i].y-b.y)*mix,angle:b.angle+(next.bots[i].angle-b.angle)*mix}))}
  }
- draw($('canvas'),p.game,rebuilt()?replayFrame(match.frames,tick,mix,selected):frame,p.robots,paths)
+ draw($('canvas'),p.game,rebuilt()?replayFrame(match.frames,tick,mix,selected):crescendo()?crescendoReplay(match.frames,tick,mix):frame,p.robots,paths)
 }
 const strategyKinds=['AUTO','Collect','Shoot','Ferry','Defend','Travel','Align','Wait','Recover','Climb','Other']
 function strategyKind(frame,robot){
@@ -205,14 +214,18 @@ function paint(reset=true){
  if(reset)mix=0
  const g=p.game,f=match.frames[tick],last=match.frames.length-1
  drawReplay()
- const phase=rebuilt()?stages[f.phase]:(chargedUp()||reef())?tick<150?'Autonomous':tick<180?'Transition':tick<1530?tick>=(reef()?1330:1230)?'Endgame':'Teleop':'Final':tick===last?'Final':tick<g.auto*10?'Autonomous':tick<(g.auto+g.teleop)*10?'Teleop':'Endgame'
- const remaining=reef()?(tick<150?150:tick<180?180:tick<1530?1530:1560)-tick:rebuilt()?(tick<230||tick>=1630?(boundaries[f.phase+1]??1660):1630)-tick:last-tick
+ const phase=rebuilt()?stages[f.phase]:crescendo()?crescendoPhase(tick):(chargedUp()||reef())?tick<150?'Autonomous':tick<180?'Transition':tick<1530?tick>=(reef()?1330:1230)?'Endgame':'Teleop':'Final':tick===last?'Final':tick<g.auto*10?'Autonomous':tick<(g.auto+g.teleop)*10?'Teleop':'Endgame'
+ const remaining=crescendo()?crescendoClock(tick)*10:reef()?(tick<150?150:tick<180?180:tick<1530?1530:1560)-tick:rebuilt()?(tick<230||tick>=1630?(boundaries[f.phase+1]??1660):1630)-tick:last-tick
  if(rebuilt())$('.statusbar').innerHTML='<b class="red">Red HUB '+(f.active[0]?'active':'off')+'</b><span>'+ (f.phase===9?'Complete':Math.ceil((boundaries[f.phase+1]-tick)/10)+'s left in '+phase)+(f.phase===2?' · '+(f.first?'Blue':'Red')+' off first':'')+'</span><b class="blue">Blue HUB '+(f.active[1]?'active':'off')+'</b>'
  $('#score').innerHTML='<div class="red"><em></em>Red<span>'+f.score[0]+'</span></div><center>'+clock(Math.ceil(remaining/10))+'<small>'+phase+'</small></center><div class="blue"><span>'+f.score[1]+'</span>Blue<em></em></div>'
  if(rebuilt())$('.inventory').innerHTML='<strong><i></i>'+neutralCount(f)+' neutral FUEL</strong><span>4 BUMPs · 15°</span><span>4 TRENCHES · 22.25 in clearance</span>'
  if(reef()){
   $('.statusbar').innerHTML='<b>REEFSCAPE</b><span>15 s AUTO · 3 s transition · 2:15 TELEOP</span><b>'+phase+'</b>'
   $('.inventory').innerHTML='<strong>Live supply</strong><span>Red '+f.supply[0]+' CORAL</span><span>Blue '+f.supply[1]+' CORAL</span><span>'+f.pieces.filter(piece=>piece[2]==='Algae').length+' floor ALGAE</span>'
+ }
+ if(crescendo()){
+  $('.statusbar').innerHTML=crescendoStatus(f,tick)
+  $('.inventory').innerHTML=crescendoInventory(f)
  }
  if(chargedUp()){
   const phaseName=tick<150?'AUTO':tick<180?'TRANSITION':tick<1230?'TELEOP':tick<1530?'ENDGAME':'SCORING ASSESSMENT'
@@ -238,7 +251,7 @@ function paint(reset=true){
   $('.orders').innerHTML=btn('direct',directing?'Cancel':(tick===0?'8 s override ':'Drive ')+id(selected),'path',directing?'active':'')+(!directing&&(tick===0||tick>=230&&tick<1630)?btn('collect','Drive + intake','plus'):'')+(tick===0?btn('go:Robot Builder','Edit AUTO','path'):'')+'<span>'+(directing?'Click the field for an 8 s target':(r.orders?.length||0)+(r.orders?.length===1?' order':' orders')+' · 8 s each')+'</span>'+(r.orders?.length?btn('clear','Clear '+id(selected)):'')
   $('canvas').style.cursor=directing?'crosshair':'pointer'
  }
- $('#inspect').innerHTML='<h3>'+badge(selected)+esc(r.name)+'<div class="push"></div>'+btn('go:Robot Builder','Edit','chev')+'</h3>'+metrics({'Speed':display('speed',Math.abs(b.v)).toFixed(1)+' ft/s','Possession':reef()?(b.coral??0)+' CORAL · '+(b.algae??0)+' ALGAE':b.load+' / '+r.capacity,'Scored':b.scored,'Decision':b.intent||b.mode||r.role,...(rebuilt()?{'Why':b.reason||'Following the current TELEOP role','Collected':b.collected,...(b.transferred?{'Relayed':b.transferred}:{}),'Fouls':b.fouls,'Surface':b.surface}:{})})
+ $('#inspect').innerHTML='<h3>'+badge(selected)+esc(r.name)+'<div class="push"></div>'+btn('go:Robot Builder','Edit','chev')+'</h3>'+metrics({'Speed':display('speed',Math.abs(b.v)).toFixed(1)+' ft/s','Possession':reef()?(b.coral??0)+' CORAL · '+(b.algae??0)+' ALGAE':b.load+' / '+r.capacity,'Scored':b.scored,'Decision':b.intent||b.mode||r.role,...(crescendo()?{'Why':b.reason||'Following the match plan','Collected':b.collected,'Passed':b.passed,'Fouls':b.fouls}:{}),...(rebuilt()?{'Why':b.reason||'Following the current TELEOP role','Collected':b.collected,...(b.transferred?{'Relayed':b.transferred}:{}),'Fouls':b.fouls,'Surface':b.surface}:{})})
 }
 function metrics(data){return '<div class="metrics">'+Object.entries(data).map(([k,v])=>'<div><span>'+k+'</span><b>'+v+'</b></div>').join('')+'</div>'}
 function run(now){
@@ -255,16 +268,17 @@ function run(now){
    if(rebuilt())matchCues.advance(previous,tick)
    if(tick===match.frames.length-1){playing=false;mix=0}
    paint(false)
-  }else if((rebuilt()||chargedUp()||reef())&&now-(run.drawn||0)>33){drawReplay();run.drawn=now}
+  }else if((rebuilt()||chargedUp()||reef()||crescendo())&&now-(run.drawn||0)>33){drawReplay();run.drawn=now}
  }
  requestAnimationFrame(run)
 }
 requestAnimationFrame(run)
 const labels={maxLevel:'Highest CORAL level (1–4)',algaeTime:'ALGAE removal time (s)',netAccuracy:'NET scoring success (0–1)',humanAccuracy:'Human NET accuracy (0–1)',turret:'Rotating turret (12 FUEL/s max)',movingShotSpeed:'Moving shot limit (ft/s, 0 off)',name:'Robot name',capacity:'Capacity',accuracy:'Scoring success (0–1)',auto:'Run AUTO',role:'Strategy preference',route:'Preferred crossing',preload:'Preload one game piece',height:'Stowed height (in)',source:'First supply',autoClimb:'AUTO L1 attempt',autoReturn:'AUTO return lead (s)',level:'Final climb level (0 off)',dockTime:'Charge Station time (s)',dockChance:'Charge Station success (0–1)',returnAt:'Endgame return lead (s)',speed:'Top speed (ft/s)',acceleration:'Acceleration (ft/s²)',size:'Bumper width (in)',skill:'Driver speed factor',intake:'Intake cycle (s)',throughput:'Scoring cycles per second',alignment:'Alignment (s)',range:'Shot distance (ft)',guard:'Guard distance (ft)',failure:'Failure probability',recovery:'Recovery (s)',start:'Start distance (ft)',width:'Field length (ft)',blockSize:'Block side (ft)',protectedDepth:'Protected depth (ft)'}
-const unitKey=k=>!rebuilt()&&k==='height'?'fieldHeight':k
-const bounds=k=>reef()&&k==='preload'?[0,1,1]:reef()&&reefRanges[k]?reefRanges[k]:k==='movingShotSpeed'?[0,3]:chargedUp()&&k==='returnAt'?[1,30]:(rebuilt()?ranges[k]:null)||limits[k]
+const unitKey=k=>!rebuilt()&&!crescendo()&&k==='height'?'fieldHeight':k
+const bounds=k=>crescendo()&&k==='preload'?[0,1,1]:crescendo()&&crescendoRanges[k]?crescendoRanges[k]:reef()&&k==='preload'?[0,1,1]:reef()&&reefRanges[k]?reefRanges[k]:k==='movingShotSpeed'?[0,3]:chargedUp()&&k==='returnAt'?[1,30]:(rebuilt()?ranges[k]:null)||limits[k]
 function input(key,val){
- if(key==='autoPath'||key==='learnedReefPolicy')return ''
+ if(key==='autoPath'||key==='learnedReefPolicy'||crescendoHidden.includes(key))return ''
+ if(crescendo()&&crescendoChoices[key])return crescendoSelect(key,val)
  if(reef()&&reefChoices[key])return '<label>'+({coralLevel:'Preferred CORAL level',algaeGoal:'ALGAE goal',stationPreference:'Supply station',cage:'Cage height',humanPlan:'Human-player ALGAE plan',role:'Strategy preference'}[key]||key)+'<select name="'+key+'">'+reefChoices[key].map(x=>'<option '+(x===val?'selected':'')+'>'+x+'</option>').join('')+'</select></label>'
  if(rebuilt()&&choices[key])return '<label>'+(labels[key]||key)+'<select name="'+key+'">'+choices[key].map(x=>'<option '+(x===val?'selected':'')+'>'+x+'</option>').join('')+'</select></label>'
  if(chargedUp()&&key==='feedPlan')return '<label>Human player supply<select name="feedPlan">'+['Hold for handoff','Single station feed'].map(x=>'<option '+(x===val?'selected':'')+'>'+x+'</option>').join('')+'</select></label>'
@@ -273,7 +287,7 @@ function input(key,val){
  const [min,max,int]=limitsFor(unitKey(key),bounds(key))
  val=display(unitKey(key),val)
  const base='name="'+key+'" '
- return '<label>'+( (!rebuilt()&&key==='height'?'Field width (ft)':(reef()&&key==='dockTime'?'Cage climb time (s)':reef()&&key==='dockChance'?'Cage climb success (0–1)':labels[key]))||key.replace(/[A-Z]/g,l=>' '+l.toLowerCase()))+(key==='role'?'<select '+base+'>'+roles.map(r=>'<option '+(val===r?'selected':'')+'>'+r+'</option>').join('')+'</select>':typeof val==='boolean'?'<input '+base+'type="checkbox" '+(val?'checked':'')+'>':'<input required '+base+(min!=null?'type="number" min="'+min+'" max="'+max+'" step="'+(int||'any')+'"':'maxlength="36"')+' value="'+esc(val)+'">')+'</label>'
+ return '<label>'+(crescendo()&&crescendoLabels[key]?crescendoLabels[key]:(!rebuilt()&&!crescendo()&&key==='height'?'Field width (ft)':(reef()&&key==='dockTime'?'Cage climb time (s)':reef()&&key==='dockChance'?'Cage climb success (0–1)':labels[key]))||key.replace(/[A-Z]/g,l=>' '+l.toLowerCase()))+(key==='role'?'<select '+base+'>'+roles.map(r=>'<option '+(val===r?'selected':'')+'>'+r+'</option>').join('')+'</select>':typeof val==='boolean'?'<input '+base+'type="checkbox" '+(val?'checked':'')+'>':'<input required '+base+(min!=null?'type="number" min="'+min+'" max="'+max+'" step="'+(int||'any')+'"':'maxlength="36"')+' value="'+esc(val)+'">')+'</label>'
 }
 function humanPlayerSummary(){
  const humans=match.frames.at(-1)?.humans
@@ -310,7 +324,7 @@ function saveSearchBuild(robot,version=2026){
 }
 const allianceKey=(version=p.game.version)=>'drivebase.alliances.'+version
 function savedAlliances(version=p.game.version){
- return readSavedList(allianceKey(version),entry=>typeof entry?.name==='string'&&(version===2025?reefChoices.humanPlan:outpostPlans).includes(entry.plan)&&
+ return readSavedList(allianceKey(version),entry=>typeof entry?.name==='string'&&(version===2025?reefChoices.humanPlan:version===2024?['Standard']:outpostPlans).includes(entry.plan)&&
   Array.isArray(entry.robots)&&entry.robots.length===3&&entry.robots.every(robot=>robot===null||isNamedRobot(robot)))
   .map(entry=>({...entry,id:entry.id??'legacy:'+entry.name}))
 }
@@ -332,7 +346,7 @@ function designStats(r){
 }
 function robotBuilder(openIndex=-1,template=p.robots[selected],allianceSlot=null){
  const list=library(),version=p.game.version
- const alliances=[2025,2026].includes(version)?savedAlliances():[]
+ const alliances=[2024,2025,2026].includes(version)?savedAlliances():[]
  const alliance=allianceSlot?alliances[allianceSlot.index]:null
  const allianceRobot=alliance?.robots[allianceSlot.slot]
  const original=alliance?allianceRobot??{...games.find(g=>g.version===version).project.robots[allianceSlot.slot],name:''}:openIndex<0?template:list[openIndex]
@@ -341,8 +355,8 @@ function robotBuilder(openIndex=-1,template=p.robots[selected],allianceSlot=null
  heading(btn('lineups','Edit alliances','Alliance'))
  const groups=[
   ['Drivetrain',['size','height','speed','acceleration','skill']],
-  ['Intake and scoring',['throughput','accuracy',...(reef()?['intake','alignment','maxLevel','algaeTime','netAccuracy']:[]),...((chargedUp()||reef())?[]:['range']),'turret','movingShotSpeed']],
-  ['Climbing and reliability',['dockTime','dockChance','failure','recovery']],
+  ['Intake and scoring',['throughput','accuracy',...(reef()?['intake','alignment','maxLevel','algaeTime','netAccuracy']:crescendo()?crescendoGroups.scoring:[]),...((chargedUp()||reef()||crescendo())?[]:['range']),'turret','movingShotSpeed']],
+  ['Climbing and reliability',['dockTime','dockChance',...(crescendo()?crescendoGroups.climbing:[]),'failure','recovery']],
   ['Match strategy',strategyKeys(version)]
  ]
  if(rebuilt()){
@@ -353,8 +367,8 @@ function robotBuilder(openIndex=-1,template=p.robots[selected],allianceSlot=null
   model.throughput=Math.min(model.throughput,shotLimit(model))
  }
  const r=model
- const guidance=reef()?'REEFSCAPE robots align to individual branches, clear ALGAE, cycle through CORAL STATIONS, and time their cage climb. One CORAL and one ALGAE may be held at once. The alliance human-player plan is taken from its first robot. AUTO executes only your programmed commands.':rebuilt()?'Robots read FUEL supply, teammate activity and opposing shooters to choose their next job. The strategy preference guides those choices. Cycle fills capacity. Rapid targets six FUEL. Stockpile collects and stages for the next scoring window. Raid favors far-side FUEL. Defense tracks an opponent. Hybrid scores when active and defends when inactive. Relay launches FUEL from its current location toward the home zone. Longer shots lose accuracy. Turrets can shoot while driving. Intake is fixed at 0.05 s and auto-alignment at 0.1 s.':chargedUp()?'Robots collect one CONE or CUBE at a time outside the COMMUNITY and LOADING ZONE, carry it to a compatible GRID NODE, then score. Node preference, AUTO, mobility, and endgame Charge Station behavior are modeled for CHARGED UP.':'Cycle fills capacity. Rapid delivers one piece. Defense guards after AUTO. Adaptive defends when ahead by more than eight points.'
-  const policy=reef()&&r.learnedReefPolicy?'<p><b>Learned TELEOP policy</b> · '+r.learnedReefPolicy.episodes+' self-play matches. Decisions use time remaining, score, held pieces, REEF availability and teammate activity. AUTO remains your programmed route.</p>':rebuilt()?'<h3>TELEOP decisions</h3>'+(r.learnedPolicy?'<p><b>Learned policy active</b> · '+r.learnedPolicy.episodes+' training matches. It chooses fuel regions, shooting, defensive targets, and ferrying from live match conditions, and commits for about three seconds. Motion and aiming still use the simulator controllers. Hardware and AUTO remain editable.</p>':r.teleopTuning?'<p>Uses decision priorities tested in Simulation.</p>':'')+'<label class="adaptive"><input type="checkbox" name="adaptive" '+(r.policy?'checked':'')+'>Use a custom playbook by HUB activity and score</label><div class="grid modes">'+
+ const guidance=crescendo()?crescendoGuidance:reef()?'REEFSCAPE robots align to individual branches, clear ALGAE, cycle through CORAL STATIONS, and time their cage climb. One CORAL and one ALGAE may be held at once. The alliance human-player plan is taken from its first robot. AUTO executes only your programmed commands.':rebuilt()?'Robots read FUEL supply, teammate activity and opposing shooters to choose their next job. The strategy preference guides those choices. Cycle fills capacity. Rapid targets six FUEL. Stockpile collects and stages for the next scoring window. Raid favors far-side FUEL. Defense tracks an opponent. Hybrid scores when active and defends when inactive. Relay launches FUEL from its current location toward the home zone. Longer shots lose accuracy. Turrets can shoot while driving. Intake is fixed at 0.05 s and auto-alignment at 0.1 s.':chargedUp()?'Robots collect one CONE or CUBE at a time outside the COMMUNITY and LOADING ZONE, carry it to a compatible GRID NODE, then score. Node preference, AUTO, mobility, and endgame Charge Station behavior are modeled for CHARGED UP.':'Cycle fills capacity. Rapid delivers one piece. Defense guards after AUTO. Adaptive defends when ahead by more than eight points.'
+  const policy=crescendo()?crescendoController(r):reef()&&r.learnedReefPolicy?'<p><b>Learned TELEOP policy</b> · '+r.learnedReefPolicy.episodes+' self-play matches. Decisions use time remaining, score, held pieces, REEF availability and teammate activity. AUTO remains your programmed route.</p>':rebuilt()?'<h3>TELEOP decisions</h3>'+(r.learnedPolicy?'<p><b>Learned policy active</b> · '+r.learnedPolicy.episodes+' training matches. It chooses fuel regions, shooting, defensive targets, and ferrying from live match conditions, and commits for about three seconds. Motion and aiming still use the simulator controllers. Hardware and AUTO remain editable.</p>':r.teleopTuning?'<p>Uses decision priorities tested in Simulation.</p>':'')+'<label class="adaptive"><input type="checkbox" name="adaptive" '+(r.policy?'checked':'')+'>Use a custom playbook by HUB activity and score</label><div class="grid modes">'+
     ['Active · tied or ahead','Active · behind','Inactive · tied or ahead','Inactive · behind'].map((name,j)=>'<label>'+name+'<select name="mode'+j+'">'+choices.role.map(x=>'<option '+(x===(r.policy?.[j]||r.role)?'selected':'')+'>'+x+'</option>').join('')+'</select></label>').join('')+'</div>':''
  const options=list.map((r,i)=>'<div class="saved-robot-row"><button type="button" data-design="'+i+'" class="'+(openIndex===i?'active':'')+'">'+esc(r.name)+'</button><button type="button" class="remove-design" data-remove-design="'+i+'" aria-label="Delete '+esc(r.name)+'">×</button></div>').join('')
  const allianceOptions=alliances.map((entry,index)=>'<div class="alliance-design-group"><div class="saved-alliance-row"><b>'+esc(entry.name)+(entry.robots.every(Boolean)?'':' · Incomplete')+'</b><button type="button" class="rename-alliance" data-rename-alliance="'+index+'" aria-label="Rename '+esc(entry.name)+'" title="Rename alliance">'+icon('pencil')+'</button><button type="button" class="remove-design" data-remove-alliance="'+index+'" aria-label="Delete '+esc(entry.name)+'">×</button></div>'+entry.robots.map((robot,slot)=>
@@ -474,7 +488,7 @@ function robotBuilder(openIndex=-1,template=p.robots[selected],allianceSlot=null
  function read(){
   const r={...model}
   for(const k of Object.keys(model)){
-   if(k==='policy'||k==='autoPath'||k==='teleopTuning'||k==='learnedPolicy'||k==='learnedReefPolicy')continue
+   if(k==='policy'||k==='autoPath'||k==='teleopTuning'||k==='learnedPolicy'||k==='learnedReefPolicy'||crescendoHidden.includes(k))continue
    if(rebuilt()&&['capacity','intake','alignment','shotRange'].includes(k))continue
    const field=form.elements.namedItem(k)
    if(!field)continue
@@ -490,6 +504,7 @@ function robotBuilder(openIndex=-1,template=p.robots[selected],allianceSlot=null
   if(rebuilt()&&form.elements.adaptive.checked)r.policy=Array.from({length:4},(_,j)=>form.elements.namedItem('mode'+j).value)
   else delete r.policy
   if(!r.turret){delete r.turret;delete r.movingShotSpeed}
+  if(crescendo()&&form.elements.tuning0)r.crescendoTuning=readCrescendoController(form)
   if(planner){delete r.autoPath;if(planner.path)r.autoPath=planner.path}
   return r
  }
@@ -545,8 +560,8 @@ function robotBuilder(openIndex=-1,template=p.robots[selected],allianceSlot=null
 }
 function alliancePanel(){
  const list=library(),version=p.game.version
- const profiles=version===2026?Object.values(studyProfiles()):[]
- const alliances=[2025,2026].includes(version)?completeAlliances():[]
+ const profiles=version===2026?Object.values(studyProfiles()):version===2024?crescendoRobots:[]
+ const alliances=[2024,2025,2026].includes(version)?completeAlliances():[]
  const staged=[null,null]
  function savedLineupSelector(side){
   if(!alliances.length)return ''
@@ -649,7 +664,7 @@ function ensureSimRunPanel(){
   simRunPanel=createSimRunPanel({
    getCurrentProject:()=>p,
    getLibrary:version=>library(version),
-   getAlliances:version=>[2025,2026].includes(version)?completeAlliances(version):[],
+   getAlliances:version=>[2024,2025,2026].includes(version)?completeAlliances(version):[],
    onOpenProject:next=>load(next,'Field Simulator'),
    onNotify:alertText
   })
@@ -676,6 +691,8 @@ function renderLab(container){
   refreshMatchup=null
   if(project.game.version===2025){
    reefLab(labView,project,api,()=>library(2025),robot=>saveSearchBuild(robot,2025),(team,plan)=>saveSearchAlliance(team,plan,2025),next=>load(next,'Field Simulator'),()=>completeAlliances(2025))
+  }else if(project.game.version===2024){
+   crescendoLab(labView,{getLibrary:()=>library(2024),save:robot=>saveSearchBuild(robot,2024),saveAlliance:team=>saveSearchAlliance(team,'Standard',2024),tryAtR1,describe:crescendoTraining.describe,esc,notify:alertText})
   }else if(!isRebuilt){
    chargedLab(labView,project,api,()=>library(2023),robot=>{const list=library(2023);let name=robot.name+' optimized',n=1;while(list.some(r=>r.name===name))name=robot.name.slice(0,20)+' optimized '+n++;localStorage.setItem(libraryKey(2023),JSON.stringify(saveDesign(list,{...robot,name},2023)))},next=>load(next,'Field Simulator'))
   }else{
@@ -791,6 +808,7 @@ function render(next=page){
  }
  if(page==='Field Simulator')return openField()
  if(page==='Manual 2023')return manualCharged()
+ if(page==='Manual 2024'){heading();main.insertAdjacentHTML('beforeend',crescendoManual(metrics));return}
  if(page==='Manual 2025')return manualReef()
  if(page==='Robot Builder')return robotBuilder()
  if(page==='Simulation')return lab()

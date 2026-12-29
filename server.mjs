@@ -1,4 +1,5 @@
 import {simulateReef} from './reefscape.js'
+import {simulateCrescendo} from './crescendo.js'
 import {createLiveSeason,simulateSeason} from './match2026.js'
 import {createOnlineRooms} from './online-rooms.mjs'
 import {createTraining} from './strategy-training.mjs'
@@ -89,6 +90,7 @@ const files=new Map([
  'referee.js','fuel.js','miss-daisy.png','robots.js','units.js','training.js','selfplay.json','season.js',
  'arena.js','compare.js','rebuilt.js','app.js','style.css','field.js','policy.js','learn.js','learn-worker.js',
  'chargedup.js','charged-lab.js','charged-planner.js','reefscape.js','reef-policy.js','reef-view.js',
+ 'crescendo.js','crescendo-policy.js','crescendo-robots.js','crescendo-training.js','crescendo-view.js','crescendo-ui.js',
  'reef-planner.js','reef-lab.js','sim-run-ui.js','rebuilt-physics-wasm.js','rebuilt_physics.wasm',
  'navigation-wasm.js','navigation.wasm','robot-study-ui.js','robot-study-model.js',
  'online-ui.js','strategy-ui.js','training-games.js','rebuilt-training.js','match-cues.js','match-start.wav','auto-end.ogg','endgame.ogg'
@@ -142,7 +144,7 @@ createServer(async(req,res)=>{
     for await(const part of req){body+=part;if(body.length>64000)throw Error('Project too large')}
     const {project,count}=JSON.parse(body)
     if(req.url==='/auto'){
-      const {frames,events,score}=(project.game.version===2025?simulateReef(project,true,true):simulateSeason(project,true,true))
+      const {frames,events,score}=(project.game.version===2025?simulateReef(project,true,true):project.game.version===2024?simulateCrescendo(project,true,true):simulateSeason(project,true,true))
       return res.end(JSON.stringify({frames,events,score}))
     }
     if(req.url==='/match')return res.end(JSON.stringify(simulate(project)))

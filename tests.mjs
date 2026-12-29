@@ -5,13 +5,13 @@ import {batch,summarize} from './lab.ts'
 const project=()=>structuredClone(defaults)
 test('game catalog exposes installed FRC years and returns isolated setups',async()=>{
  const {games,gameProject}=await import('./games.js')
- assert.deepEqual(games.map(game=>game.year),[2023,2025,2026])
+ assert.deepEqual(games.map(game=>game.year),[2023,2024,2025,2026])
  const a=gameProject(2026),b=gameProject(2026)
  a.robots[0].capacity=1
  assert.notEqual(a.robots[0].capacity,b.robots[0].capacity)
  assert.notEqual(a.robots[0].capacity,games.find(game=>game.version===2026).project.robots[0].capacity)
  assert.equal(gameProject(2025).game.version,2025)
- assert.throws(()=>gameProject(2024),/not been added/)
+ assert.throws(()=>gameProject(2022),/not been added/)
 })
 test('replay and headless match agree',()=>{
   const a=simulate(defaults),b=simulate(defaults,false)

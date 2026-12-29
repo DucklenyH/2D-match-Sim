@@ -74,7 +74,7 @@ export function mountTraining(main,{version,api,esc,tryAtR1,save,library,queued}
  const setup=q('[data-setup]')
  const start=q('[data-action=start]')
  const toggle=q('[data-action=toggle]')
- const selected=()=>Array.from(setup.querySelectorAll('input:checked'),input=>choices[input.value])
+ const selected=()=>Array.from(setup.querySelectorAll('.grid input:checked'),input=>choices[input.value])
  let run,editing=false,busy=false,timer,revision=0
  function count(){
   const n=selected().length

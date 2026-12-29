@@ -1,4 +1,5 @@
 import {drawReef} from './reef-view.js'
+import {drawCrescendo,drawCrescendoFlight,drawNote} from './crescendo-view.js'
 import {arena,airborne,overhead} from './arena.js'
 export function draw(canvas,g,frame,robots,paths){
  const w=g.width*100,h=g.height*100
@@ -18,6 +19,7 @@ export function draw(canvas,g,frame,robots,paths){
  }
  if(g.version===2026)arena(c,frame,robots,paths)
  else if(g.version===2025)drawReef(c,frame,robots,paths)
+ else if(g.version===2024)drawCrescendo(c,frame,robots,paths)
  else if(g.version===2023){
   const top=252,cy=527,gd=143
   rect(0,0,w,h,'#42464a')
@@ -131,7 +133,7 @@ export function draw(canvas,g,frame,robots,paths){
    dot(0,0,79,null,'#fff19b',5)
   }
   const col=i<3?'#ed374b':'#2878ed',light=i<3?'#ff929d':'#8ac3ff'
-  if(g.version===2023||g.version===2025)c.rotate(b.angle||0)
+  if(g.version>=2023&&g.version<=2025)c.rotate(b.angle||0)
   if(g.version===2026){
    if(b.z){const scale=1+b.z*.55;c.scale(scale,scale);rect(-45,-46+b.z*65,102,108,'#07122690',null,0,10)}
    c.rotate(b.angle)
@@ -141,7 +143,7 @@ export function draw(canvas,g,frame,robots,paths){
   rect(-50,-50,100,100,col,light,3,11)
   for(const j of [-1,1])for(const k of [-1,1])rect(j*30-13,k*43-7,26,14,'#131f2b','#8290a1',2,3)
   rect(-39,-34,78,68,'#141d2ba0',null,0,6)
-  if(g.version===2023||g.version===2025){
+  if(g.version>=2023&&g.version<=2025){
    rect(-43,-43,13,86,'#152328','#80918a',2,4);rect(30,-43,13,86,'#152328','#80918a',2,4)
    for(const y of [-30,-10,10,30]){dot(-36,y,4,'#b1c0b6');dot(36,y,4,'#b1c0b6')}
    rect(-29,-26,58,52,'#c3ccc0','#e4ead9',2,7)
@@ -165,10 +167,12 @@ export function draw(canvas,g,frame,robots,paths){
   c.fillText((i<3?'R':'B')+(i%3+1),0,g.version===2026?3:15)
   if(g.version===2026){c.font='bold 23px Arial';c.fillStyle='#ffe978';c.fillText(b.level?'L'+b.level:b.autoUp?'L1':b.load,0,28)}
   else if(g.version===2025&&b.load){if(b.loadType==='Algae')dot(0,28,16,'#50d6ab','#b3ffe6');else rect(-15,23,30,10,'#f4f0dc','#bbb9ab')}
+  else if(g.version===2024){if(b.load)drawNote(c,0,31,11)}
   else if(g.version===2023&&b.load){if(b.loadType==='Cube')rect(-12,21,24,18,'#9450c9','#e8caff',2,5);else{c.beginPath();c.moveTo(0,18);c.lineTo(-13,39);c.lineTo(13,39);c.closePath();c.fillStyle='#e0c72d';c.fill();c.strokeStyle='#fff29b';c.stroke()}}
   else for(let j=0;j<Math.min(6,b.load);j++)dot((j-(Math.min(6,b.load)-1)/2)*12,28,5,'#ffc446')
   c.restore()
  })
  if(g.version===2026){overhead(c);airborne(c,frame)}
+ if(g.version===2024)drawCrescendoFlight(c,frame)
  rect(2,2,w-4,h-4,null,'#afbbc990',4,8)
 }

@@ -1,6 +1,6 @@
 // Public units. Keep SI inside the simulator so older seeds remain reproducible.
 export const units={
- size:'in',height:'in',speed:'ft/s',movingShotSpeed:'ft/s',acceleration:'ft/s²',
+ size:'in',height:'in',speed:'ft/s',movingShotSpeed:'ft/s',movingShot:'ft/s',acceleration:'ft/s²',
  width:'ft',fieldHeight:'ft',start:'ft',protectedDepth:'ft',blockSize:'ft',
  range:'ft',shotRange:'ft',guard:'ft',x:'ft',y:'ft'
 }

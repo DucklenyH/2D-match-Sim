@@ -1,14 +1,15 @@
 import {reefStrategy} from './reefscape.js'
+import {crescendoHardware,crescendoStrategy} from './crescendo.js'
 export function designKeys(version){
  return ['name','size',...(version===2026?['height','storageLimit','shotRange']:[]),'speed','acceleration','skill',
-  'capacity','intake','throughput','accuracy','alignment',...(version===2025?['maxLevel','algaeTime','netAccuracy']:[]),...(version===1?['range']:[]),
+  'capacity','intake','throughput','accuracy','alignment',...(version===2025?['maxLevel','algaeTime','netAccuracy']:[]),...(version===2024?crescendoHardware:[]),...(version===1?['range']:[]),
   'dockTime','dockChance','failure','recovery']
 }
 export function designOf(robot,version){
  return Object.fromEntries(designKeys(version).filter(key=>robot[key]!==undefined).map(key=>[key,robot[key]]))
 }
 export function strategyKeys(version){
- return version===2025?reefStrategy:version===2026?['role','source','route','preload','auto','autoClimb','autoReturn','level','returnAt']:
+ return version===2025?reefStrategy:version===2024?crescendoStrategy:version===2026?['role','source','route','preload','auto','autoClimb','autoReturn','level','returnAt']:
   version===2023?['role','auto','autoPath','preload','dock','returnAt','preloadType','nodePreference','feedPlan','dropToHybrid']:['role','auto','dock','returnAt','guard']
 }
 export function presetOf(r,version){
@@ -45,6 +46,8 @@ export function assignDesign(station,design,version){
  if(design.role&&!design.policy)delete robot.policy
  if(design.role&&!design.learnedPolicy)delete robot.learnedPolicy
  if(design.role&&!design.learnedReefPolicy)delete robot.learnedReefPolicy
+ if(design.role&&!design.learnedCrescendoPolicy)delete robot.learnedCrescendoPolicy
+ if(design.role&&!design.crescendoTuning)delete robot.crescendoTuning
  if(design.role&&!sameDesign(station,design,version))delete robot.orders
  const changes=[]
  if(version===2026){
