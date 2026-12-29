@@ -3,13 +3,31 @@
 export const crescendoActions=['Collect source','Clean up wing','Collect centre','Steal notes','Speaker','Amplified speaker','Amp','Ferry','Defend scorer','Defend source','Climb','Trap']
 export const crescendoFeatures=['bias','homeX','homeY','timeLeft','lastSeconds','scoreMargin','ownBank','ownAmplified','otherAmplified','otherBank',
  'wingNotes','centreNotes','farNotes','nearestWingNote','nearestCentreNote','nearestFarNote','sourceNear','alliesLoaded','alliesStaged','alliesAmping',
- 'alliesDefending','alliesFerrying','alliesReceiving','enemiesLoaded','enemiesStaged','nearestEnemy','shotRange','speakerNear','alliesClimbing','sameAction']
-const width=crescendoFeatures.length
+ 'alliesDefending','alliesFerrying','alliesReceiving','enemiesLoaded','enemiesStaged','nearestEnemy','shotRange','speakerNear','alliesClimbing','sameAction',
+ 'incomingPasses','freeReceivers','alliesCollectingWing','unclaimedWing','stealRisk','alliesShooting','alliesStealing','builtInChoice']
+const width=crescendoFeatures.length,same=crescendoFeatures.indexOf('sameAction'),legacy=same+1
 export const crescendoPolicySize=crescendoActions.length*width
 
 export function validCrescendoPolicy(policy){
- return policy?.version===1&&Number.isInteger(policy.episodes)&&policy.episodes>=0&&Array.isArray(policy.weights)&&
-  policy.weights.length===crescendoPolicySize&&policy.weights.every(w=>Number.isFinite(w)&&Math.abs(w)<=20)
+ if(policy?.version===2){
+  const {adviser,interval}=policy
+  if(adviser!==null&&adviser!=='default'&&!(Array.isArray(adviser)&&adviser.length===3&&adviser.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))return false
+  if(interval!==(adviser===null?2:.5))return false
+ }else if(policy?.version!==1)return false
+ return Number.isInteger(policy.episodes)&&policy.episodes>=0&&Array.isArray(policy.weights)&&
+  policy.weights.length===crescendoActions.length*(policy.version===1?legacy:width)&&policy.weights.every(w=>Number.isFinite(w)&&Math.abs(w)<=20)
+}
+
+export function upgradePolicy(policy){
+ if(policy.version===2)return structuredClone(policy)
+ const weights=crescendoActions.flatMap((_,a)=>policy.weights.slice(a*legacy,(a+1)*legacy).concat(Array(width-legacy).fill(0)))
+ return {...policy,version:2,interval:2,adviser:null,weights}
+}
+
+export function imitate(robot,tuning,random=()=>.5){
+ // The adviser reads role and hardware from the robot in the match.
+ const weights=Array.from({length:crescendoPolicySize},(_,i)=>i%width===width-1?1:(random()-.5)*.002)
+ return {version:2,episodes:0,interval:.5,adviser:structuredClone(tuning),weights}
 }
 
 // A usable scoring cycle: fill the AMP, stage, shoot while amplified, then climb.
@@ -28,23 +46,28 @@ const cycle={
  'Trap':{bias:-1,lastSeconds:4.8}
 }
 export function newCrescendoPolicy(random=()=>.5){
- const weights=Array.from({length:crescendoPolicySize},()=>(random()-.5)*.04)
+ // Keep the original draw order, even when seeding a whole roster.
+ const weights=Array.from({length:crescendoPolicySize},(_,i)=>i%width<legacy?(random()-.5)*.04:0)
  crescendoActions.forEach((action,a)=>{
   for(const [name,value] of Object.entries({sameAction:.3,...cycle[action]}))weights[a*width+crescendoFeatures.indexOf(name)]+=value
  })
- return {version:1,episodes:0,weights}
+ return {version:2,episodes:0,interval:2,adviser:null,weights}
 }
 
-// features holds every value except the last one, which depends on the action itself.
-export function crescendoChoice(policy,features,allowed,previous=-1,random){
+// sameAction and builtInChoice are one-hot per action. Sum v1 terms in their original order.
+export function crescendoChoice(policy,features,allowed,previous=-1,random,advised=-1){
  let action=-1,best=-Infinity
- const {weights}=policy,scores=random?[]:null
+ const {weights}=policy,scores=random?[]:null,stride=policy.version===1?legacy:width
  for(let a=0;a<crescendoActions.length;a++){
   let score=-Infinity
   if(allowed[a]){
-   const row=a*width
-   score=a===previous?weights[row+width-1]:0
-   for(let k=0;k<width-1;k++)score+=features[k]*weights[row+k]
+   const row=a*stride
+   score=a===previous?weights[row+same]:0
+   for(let k=0;k<same;k++)score+=features[k]*weights[row+k]
+   if(policy.version===2){
+    for(let k=legacy;k<width-1;k++)score+=features[k]*weights[row+k]
+    if(a===advised)score+=weights[row+width-1]
+   }
    if(score>best){best=score;action=a}
   }
   scores?.push(score)

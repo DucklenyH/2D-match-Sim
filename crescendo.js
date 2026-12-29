@@ -11,7 +11,7 @@ const {speaker,amp,podium,stage,spikes,centres}=crescendoField
 export const crescendoTiming={auto:15,teleopStart:18,teleopEnd:153,end:158}
 export const crescendoPoints={leave:2,autoAmp:2,autoSpeaker:5,amp:1,speaker:2,amplified:5,park:1,onstage:3,spotlit:4,harmony:2,trap:5,foul:2,techFoul:5}
 export const crescendoNotes={total:107,source:45}
-export const crescendoChoices={role:['Balanced','Shooter','Amp cycler','Feeder','Thief','Defense'],
+export const crescendoChoices={role:['Balanced','Shooter','Amp cycler','Feeder','Thief','Defense','Ferry shooter'],
  autoPlan:['Adaptive','Near notes','Centre race','Preload only'],endgame:['None','Climb','Trap']}
 export const crescendoRanges={size:[.6,1],height:[.4,1.22],speed:[.5,6],acceleration:[.5,10],skill:[.1,1],intake:[.05,3],sourceTime:[.2,5],
  throughput:[.2,10],accuracy:[0,1],alignment:[.05,4],shotRange:[1.4,7.5],movingShot:[0,4],ampTime:[0,5],ampAccuracy:[0,1],passAccuracy:[0,1],
@@ -156,6 +156,30 @@ function stream(seed){
 const [SOURCE,TIDY,CENTRE,STEAL,SPEAK,AMPED,AMP,FERRY,MARK,CHOKE,CLIMB,TRAP]=crescendoActions.map((_,i)=>i)
 const regionAction=[TIDY,CENTRE,STEAL]
 const regionOf=x=>x<wing?0:x<=W-wing?1:2
+const passAim={x:1.7,y:6.55}
+const local=b=>b.side?W-b.x:b.x
+const defending=o=>o.act===MARK||o.act===CHOKE
+
+// Partner counts are halves, loose NOTES quarters. Empty opponents within 6 m
+// of the usual landing spot raise risk linearly, regardless of their current plan.
+export function crescendoPartners(b,bots,floor,air){
+ const s=b.side,aim=toWorld(passAim,s)
+ const active=o=>!o.docked&&o.act!==CLIMB&&o.act!==TRAP&&o.action!=='Recovering'
+ const allies=bots.filter(o=>o.side===s&&o!==b&&active(o))
+ const free=allies.filter(o=>!o.load&&!defending(o))
+ const claimed=p=>free.some(o=>o.act===TIDY&&o.target===p)
+ const loose=floor.filter(p=>(s?W-p.x:p.x)<wing&&!claimed(p))
+ let stealRisk=0
+ for(const o of bots)if(o.side!==s&&active(o)&&!o.load)stealRisk=Math.max(stealRisk,1-gap(o,aim)/6)
+ return {
+  incomingPasses:Math.min(1,air.filter(f=>f.side===s&&f.kind==='pass').length/2),
+  freeReceivers:free.filter(o=>local(o)<wing+1.5&&o.act!==TIDY).length/2,
+  alliesCollectingWing:free.filter(o=>o.act===TIDY&&floor.includes(o.target)).length/2,
+  unclaimedWing:Math.min(1,loose.length/4),stealRisk,
+  alliesShooting:allies.filter(o=>o.load&&(o.act===SPEAK||o.act===AMPED)).length/2,
+  alliesStealing:free.filter(o=>o.act===STEAL).length/2
+ }
+}
 
 export function crescendoResults(state,score){
  return [0,1].map(s=>({total:score[s],...state.points[s],notes:{...state.scored[s]},amplifications:state.amplifications[s],
@@ -188,7 +212,6 @@ export function simulateCrescendo(project,record=true,autoOnly=false,learning=nu
    shot:random(2),luck:random(3),fails:repair()<r.failure?teleopStart+repair()*120:Infinity}
  })
  const pair=[...Array(36)].map(()=>({touching:false,since:0,quiet:0,called:-99}))
- const local=b=>b.side?W-b.x:b.x
  const cruise=r=>Math.max(.3,r.speed*r.skill)
  const emit=(i,msg)=>{if(record)events.push({i,msg,tick:Math.round(t*10)})}
  const amplified=s=>t<state.ampUntil[s]&&state.ampCount[s]<4
@@ -298,8 +321,7 @@ export function simulateCrescendo(project,record=true,autoOnly=false,learning=nu
   return [free&&supply[b.side]>0,free&&!!seen.best[0],free&&!!seen.best[1],free&&!!seen.best[2],!free,!free,!free&&r.ampTime>0,
    !free&&r.passAccuracy>0&&local(b)>wing+.4,free,free&&!allies.some(o=>o.act===CHOKE),left<40,left<40&&!free&&canTrap(b)]
  }
- const defending=o=>o.act===MARK||o.act===CHOKE
- function features(b,seen){
+ function features(b,seen,partners){
   const s=b.side,allies=bots.filter(o=>o.side===s&&o!==b),enemies=bots.filter(o=>o.side!==s),left=teleopEnd-t
   const near=d=>1-Math.min(1,d/10),share=list=>list.length/2
   return [1,local(b)/W,b.y/H,left/135,Math.max(0,1-left/25),clamp((score[s]-score[1-s])/50,-1,1),state.bank[s]/2,+amplified(s),+amplified(1-s),state.bank[1-s]/2,
@@ -307,11 +329,14 @@ export function simulateCrescendo(project,record=true,autoOnly=false,learning=nu
    share(allies.filter(o=>o.load)),share(allies.filter(o=>o.staged)),share(allies.filter(o=>o.act===AMP)),share(allies.filter(defending)),
    share(allies.filter(o=>o.act===FERRY)),share(allies.filter(o=>!defending(o)&&!o.docked&&local(o)<wing)),
    enemies.filter(o=>o.load).length/3,enemies.filter(o=>o.staged).length/3,near(Math.min(...enemies.map(o=>gap(o,b)))),robots[b.i].shotRange/7.5,
-   near(span(local(b),b.y-speaker.y)),share(allies.filter(o=>o.chain>=0))]
+   near(span(local(b),b.y-speaker.y)),share(allies.filter(o=>o.chain>=0)),
+   // Reserve the original sameAction column. crescendoChoice fills both action-specific inputs.
+   0,...(partners?[partners.incomingPasses,partners.freeReceivers,partners.alliesCollectingWing,partners.unclaimedWing,
+    partners.stealRisk,partners.alliesShooting,partners.alliesStealing]:[])]
  }
  // Built-in controller: compare expected points per second for each legal activity.
- function adaptive(b,seen,allowed){
-  const r=robots[b.i],s=b.side,left=teleopEnd-t,[ampFocus,defence,ferry]=r.crescendoTuning??[.5,.35,.5]
+ function adaptive(b,seen,allowed,tuning,partners){
+  const r=robots[b.i],s=b.side,left=teleopEnd-t,[ampFocus,defence,ferry]=tuning??[.5,.35,.5]
   const allies=bots.filter(o=>o!==b&&o.side===s)
   const chain=chains[0].approach,toChain=seconds(b,toWorld(chain,s))
   const trapping=r.endgame==='Trap'&&r.trapChance>0
@@ -340,7 +365,13 @@ export function simulateCrescendo(project,record=true,autoOnly=false,learning=nu
     const receivers=allies.filter(o=>!defending(o)&&!o.docked&&o.act!==FERRY&&local(o)<W-wing).length
     const at=ferrySpot(b),time=seconds(b,at)+r.alignment+.4+gap(at,sourceSpot(b))/cruise(r)
     const backlog=seen.count[0]<3?1:.3
-    if(left>14)options.push([FERRY,(receivers?4*ferry:.3)*r.passAccuracy*backlog/time*.5*roles[2],'Pass over the field so partners make shorter trips'])
+    let preference=roles[2]
+    if(r.role==='Ferry shooter'){
+     // 1678's dedicated ferry shot maps make passing a primary option when a partner can use it.
+     const {freeReceivers,incomingPasses,stealRisk}=partners??crescendoPartners(b,bots,floor,air)
+     preference=freeReceivers&&seen.count[0]+2*incomingPasses<2?3*(1-stealRisk):0
+    }
+    if(left>14&&preference)options.push([FERRY,(receivers?4*ferry:.3)*r.passAccuracy*backlog/time*.5*preference,'Pass over the field so partners make shorter trips'])
    }
    const choice=bestOf(options)
    if(choice[0]===AMPED&&t-b.waiting>7&&b.staged)choice[0]=SPEAK
@@ -379,10 +410,13 @@ export function simulateCrescendo(project,record=true,autoOnly=false,learning=nu
   const learned=r.learnedCrescendoPolicy
   let action,why
   if(learned){
-   const choice=crescendoChoice(learned,features(b,seen),allowed,b.act,learning?.random)
+   const partners=learned.version===2?crescendoPartners(b,bots,floor,air):null
+   const adviser=partners&&learned.adviser
+   const advised=adviser?adaptive(b,seen,allowed,adviser==='default'?undefined:adviser,partners)[0]:-1
+   const choice=crescendoChoice(learned,features(b,seen,partners),allowed,b.act,learning?.random,advised)
    learning?.onDecision?.(b.i,choice)
-   action=choice.action;b.next=t+2
-  }else{[action,why]=adaptive(b,seen,allowed);b.next=t+.5}
+   action=choice.action;b.next=t+(learned.version===1?2:learned.interval)
+  }else{[action,why]=adaptive(b,seen,allowed,r.crescendoTuning);b.next=t+.5}
   if(action!==b.act){
    b.elapsed=0;b.staged=false;b.waiting=t;b.route=null;b.spot=null;b.target=null;b.mark=-1;b.chain=-1;b.lane=-1
   }
@@ -575,7 +609,7 @@ export function simulateCrescendo(project,record=true,autoOnly=false,learning=nu
     const rolling=local(b)<=W-wing-b.r-.05
     if(!drive(b,b.spot,'Driving to pass',rolling?{limit:r.movingShot||1.2}:{finalSpeed:1})&&!rolling){b.elapsed=0;return}
     b.elapsed+=dt;show(b,'Passing')
-    const aim=toWorld({x:1.7,y:6.55},s)
+    const aim=toWorld(passAim,s)
     b.face=Math.atan2(aim.y-b.y,aim.x-b.x)
     if(b.elapsed<r.alignment+.25||local(b)>W-wing-b.r)return
     const spread=.35+(1-r.passAccuracy)*3.2,angle=b.shot()*2*Math.PI,far=Math.sqrt(b.shot())*spread
