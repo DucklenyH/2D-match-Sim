@@ -303,6 +303,29 @@ version. Avoid replay-only work in headless mode. Share immutable field geometry
 and cache dynamic calculations only while all their inputs are unchanged.
 Profile before porting anything to Rust. Keep training acceptance rules versioned.
 
+### Do short test runs before the big one
+
+A wrong field or rule makes every generation worthless, and a long run will happily learn to exploit it.
+Finish these steps before any run of 200 generations or more. Use a separate results folder for test runs.
+
+1. **Watch a few matches.** Play 5 to 10 recorded matches from both colors, with varied plans and seeds. In the
+   viewer, check these against the manual, not against your own code:
+   - Every field element is in the right place, at the right size, on the right alliance's side. Compare the
+     drawing with the manual's top view again, because later fixes can move things.
+   - Robots start legally, drive around solid objects, and pick up and score where the real mechanism could.
+   - Staged pieces, piece supply, human player deliveries, protected zones, period changes and endgame work.
+   - Points, bonuses and fouls match a hand count of at least one full match.
+2. **Force the rare cases.** Trigger each scoring action, bonus, foul and endgame result once for each color.
+   A short run may never reach them by itself.
+3. **Run a small batch.** Play about 40 matches. Look for stuck robots, unused actions, scores far from your
+   worksheet, and a red or blue advantage when the same alliances swap sides on the same seeds.
+4. **Train 5 to 10 generations.** Check that the count advances, the checkpoint saves and reloads, pausing and resuming works,
+   and only legal alliances play. Replay a few accepted changes and confirm the gain comes from play that would be legal and
+   possible on a real field. So few generations say nothing about which strategy is best.
+
+Fix what you find and repeat the steps it affects. Then start the long run fresh, not from the test run's
+checkpoint. If you later find a field or rule error, stop: results from before the fix are invalid.
+
 ## 8. Train and watch the run
 
 Start with `trials:36, confidence:1, mutation:8, hallRounds:60, hallWinRate:.55` and 200 to 400 generations.
@@ -330,7 +353,8 @@ $env:DRIVEBASE_SIMULATION_RESULTS_DIR = Join-Path $PWD 'simulation-results/trial
 node server.mjs
 ```
 
-Start from a second terminal in the same directory. Replace 2026 with your version. Try a short target first.
+Start from a second terminal in the same directory. Replace 2026 with your version. Use a short target for the test run in
+section 7, then a new folder and the full target.
 
 ```powershell
 @'
@@ -385,6 +409,7 @@ depends on. Say how it changed during training. Call it the strongest strategy f
 the best possible one. List what you could not check.
 
 - [ ] The simulator's field matches the manual's top view for both alliances.
+- [ ] Short test runs were watched and checked before the long run. List what they found.
 - [ ] Rules cited, estimates labelled with low, middle and high values, sources dated.
 - [ ] Every trained, tested and reported alliance follows the draft rule. The third robot really is weaker.
 - [ ] Every limit on an elite robot has a rule or physics reason.
