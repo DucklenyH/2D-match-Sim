@@ -6,6 +6,10 @@ import {crescendoTraining} from './crescendo-training.js'
 //
 // version, name, project    game key, display name and a valid six-robot project
 // trials                    paired trials per challenger, a multiple of 6
+// confidence                optional: promote when the average gain exceeds this many standard
+//                           errors, instead of requiring two thirds of trials to improve
+// mutation                  optional multiplier on mutation size, default 1
+// hallRounds, hallWinRate   optional championship length and win share, default 12 and .625
 // actions, featureCount     policy weights are one row of features per action
 // policyKey, tuningKey      robot fields that hold a learned policy or adaptive settings
 // tuningNames, defaultTuning three 0-1 settings for the built-in controller

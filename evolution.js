@@ -29,14 +29,15 @@ export function createEvolution(robots,game=trainingGame()){
   delete robot.orders
   return {robot,policy,wins:0,tuning:learned?undefined:source[game.tuningKey]??'default'}
  })
- return {version:game.version,trials:game.trials,matches:0,generation:0,generationStart:0,entries,last:null,challenge:null}
+ return {version:game.version,trials:game.trials,confidence:game.confidence,matches:0,generation:0,generationStart:0,entries,last:null,challenge:null}
 }
 
 // Archive the complete lineup. Mixing the best individual results can lose
 // complementary roles that made those robots effective together.
 export function enableHall(state,founders=state.entries.map(entry=>strategyRobot(entry,entry,gameOf(state))),source=null){
  const first={generation:0,robots:structuredClone(founders)}
- state.hall={members:[first],source,checks:0,matches:0,promotions:[],last:null}
+ const {hallRounds:rounds=12,hallWinRate:winRate=.625}=gameOf(state)
+ state.hall={members:[first],source,rounds,winRate,checks:0,matches:0,promotions:[],last:null}
 }
 
 export async function challengeHall(state,play){
@@ -52,7 +53,7 @@ export async function challengeHall(state,play){
  }
  // Matched hardware, both colors, fresh seeds. Ensure every design plays.
  const jobs=[]
- const rounds=Math.max(12,Math.ceil(robots.length/3))
+ const rounds=Math.max(hall.rounds??12,Math.ceil(robots.length/3))
  for(let round=0;round<rounds;round++){
   const ids=[0,1,2].map(i=>order[(round*3+i)%order.length])
   const team=ids.map(id=>robots[id])
@@ -68,7 +69,7 @@ export async function challengeHall(state,play){
   losses+=Number(margin<0)
   total+=margin
  })
- const promoted=wins>=Math.ceil(jobs.length*.625)&&total>0
+ const promoted=wins>=Math.ceil(jobs.length*(hall.winRate??.625))&&total>0
  hall.checks++
  hall.matches+=jobs.length
  hall.last={generation,opponent:incumbent.generation,wins,losses,games:jobs.length,margin:total/jobs.length,promoted}
@@ -81,10 +82,10 @@ export async function challengeHall(state,play){
  }
 }
 
-function offspring(parent,donor,random,{actions,featureCount}){
+function offspring(parent,donor,random,{actions,featureCount,mutation=1}){
  // Cross over one complete action's feature weights, then perturb sparse coefficients.
  const start=random()<.35?Math.floor(random()*actions.length)*featureCount:-featureCount
- const scale=random()<.2 ? .25 : .045
+ const scale=(random()<.2 ? .25 : .045)*mutation
  const weights=parent.weights.map((weight,i)=>{
   if(i>=start&&i<start+featureCount)weight=donor.weights[i]
   if(random()<.08)weight+=(random()+random()-1)*scale
@@ -186,9 +187,14 @@ function recordTrial(state,{slot,trial,trials,index,proposal,challenger,challeng
  // Require repeatable gains across stations, even if one trial had a huge margin.
  challenge.points+=Math.sign(margin)-Math.sign(challenge.baseline)
  challenge.margin+=margin-challenge.baseline
+ challenge.squares=(challenge.squares??0)+(margin-challenge.baseline)**2
  challenge.improved=(challenge.improved??0)+Number(margin>challenge.baseline)
  if(trial===trials-1){
-  const promoted=trials===3?(challenge.points||challenge.margin)>0:
+  const mean=challenge.margin/trials
+  const error=Math.sqrt(Math.max(0,challenge.squares/trials-mean*mean)/(trials-1))
+  // Large schedules compare the average gain with its own noise. A fixed share of
+  // improved trials would reject modest real gains more often as trials increase.
+  const promoted=state.confidence?mean>0&&mean>=state.confidence*error:trials===3?(challenge.points||challenge.margin)>0:
    challenge.points>=0&&challenge.margin>0&&challenge.improved>=Math.ceil(trials*2/3)
   entry.result={promoted,margin:challenge.margin/trials,trials,
    improved:trials>3?challenge.improved:undefined,
