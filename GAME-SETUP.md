@@ -111,6 +111,8 @@ Require positive mean margin gain of at least one standard error (SE). Mutation 
 Noise can clear this threshold. Accepted changes count decisions, not progress against a fixed opponent.
 
 Set `groups:{perGeneration:4,trioShare:.25,complementary:.5}` for four pair or trio proposals.
+In 2024 groups cost 45% more matches per generation and lost to a no-groups run with equal matches.
+Treat them as an experiment: run the same match budget with `perGeneration:0` as a control.
 Groups default off, need at least six robots and leave old saved runs unchanged.
 If you later add features, set `savedFeatureCount` so runs saved with the old row length still train as before.
 For complementary plans implement `groupProposal(members,random)`. Each member is `{robot,strategy}`.

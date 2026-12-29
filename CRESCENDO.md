@@ -60,7 +60,7 @@ Every preset is an approximation named after the robot that inspired it. Only th
 ## Implementation
 
 - `crescendo.js`: field data, validation, routes, AUTO programs, the seeded 0.05 s simulation and scoring. Frames are saved every 0.1 s.
-- `crescendo-policy.js`: 12 activities scored from 30 features. Impossible activities are masked.
+- `crescendo-policy.js`: 12 activities scored from 38 features, including what partners are doing, passes in the air, steal risk and the built-in controller's own choice. Earlier 30-feature policies still load and play the same. Impossible activities are masked.
 - `crescendo-robots.js`: presets and the default lineup, which follows the Einstein finals with 2056 in place of 294.
 - `crescendo-training.js`, `crescendo-view.js`, `crescendo-ui.js`: training adapter, field drawing and page text.
 
@@ -81,11 +81,15 @@ Each row changes one alliance's starting policy and plays 120 matches against th
 | One full-time defender | −30, or −16 against a ferrying alliance |
 | Two full-time defenders | −59 |
 
+The ferrying rows only hold against the starting policy, which never steals. With 700 seed pairs one ferrier gained nothing clear (−1.3 to +2.1) and two gained +11.6 ± 2.1. The same kind of pair lost to the built-in controller by 9.6 ± 2.5, because it stole about 10 passes per match. With that stealing switched off, the pair won by 6.1 ± 3.0.
+
+The 1678-style robot now has a `Ferry shooter` role, because its published code has separate ferry shot maps. It passes when an empty partner is near home and no thief is close: about 2.2 times per match, up from .04. This scores 2.5 ± 2.0 points worse in mixed lineups. It was kept because it matches the source, not because it wins.
+
 No single plan dominates. A full-time defender lowers opposing TELEOP points by roughly 15 to 20%, close to the delays annotated in the finals, but costs more by not scoring. In the first Einstein final, the winning alliance's defender scored no TELEOP points, so the model probably undervalues defense.
 
-## Training result
+## First training run: one robot at a time
 
-One run used all ten presets, 36 paired trials per challenger, Hall of Fame on and 400 generations: 288,000 training matches plus 4,800 championship matches. Results below use fresh seeds, identical hardware and both colors, with 1,400 matches per row. The ± values are 95% intervals.
+This run used the earlier trainer, the 1678-style robot as `Balanced`, and all ten presets, 36 paired trials per challenger, Hall of Fame on and 400 generations: 288,000 training matches plus 4,800 championship matches. Results below use fresh seeds, identical hardware and both colors, with 1,400 matches per row. The ± values are 95% intervals.
 
 | Matchup | W–L–T | Average margin |
 | --- | --- | --- |
@@ -96,6 +100,54 @@ One run used all ten presets, 36 paired trials per challenger, Hall of Fame on a
 The gain is real but small. Championships were won at generations 10 and 310. Two presets ended with a learned policy (1323-style feeder and 321-style defender), two kept the built-in controller, and six changed its settings. Both learned policies collect from the SOURCE and score; they almost never defend, steal or ferry.
 
 A change is accepted when its average gain is at least one standard error, so some accepted changes are luck. The count of accepted changes is not a measure of progress; the championship and the table above are.
+
+## Second training run: group challenges and a control
+
+Two things changed. A robot moving to a learned strategy now starts by playing exactly like the built-in controller, instead of from generic weights. The trainer can also change two or three robots together (see `training-games.js`). To separate the two, a control run used the same code and the same total matches with group challenges off.
+
+| Run | Generations | Training matches | Matches per generation | Titles won at |
+| --- | --- | --- | --- | --- |
+| First run | 400 | 288,000 | 720 | 10, 310 |
+| Group challenges | 200 | 209,088 | 1,045 on average | 10, 20, 60, 170 |
+| Control, no groups | 290 | 208,800 | 720 | 30, 140, 160, 220, 290 |
+
+Championship matches are extra: 4,800, 2,400 and 3,480. Results below use new seeds, identical hardware and both colors, with 95% intervals. Rows marked * use 1,000 seed pairs, the others 700. "Start" is the new starting lineup.
+
+| Matchup | W–L–T | Average margin |
+| --- | --- | --- |
+| Group generation 200 vs start | 968–402–30 | +13.1 ± 1.4 |
+| Group generation 200 vs old champion (310) | 822–551–27 | +6.9 ± 1.3 |
+| Group generation 200 vs old generation 400 | 803–565–32 | +5.6 ± 1.3 |
+| Group champion (170) vs start | 1001–373–26 | +13.1 ± 1.3 |
+| Group champion (170) vs old champion (310) | 844–526–30 | +6.7 ± 1.2 |
+| Group champion (170) vs old generation 400 | 839–538–23 | +6.5 ± 1.2 |
+| Group generation 200 vs its champion | 660–716–24 | 0.0 ± 1.0 |
+| Control generation 290 vs start * | 1514–461–25 | +19.4 ± 1.4 |
+| Control generation 290 vs old champion (310) * | 1334–637–29 | +14.4 ± 1.3 |
+| **Group generation 200 vs control, equal matches** * | 743–1222–35 | **−10.1 ± 1.3** |
+| Group generation 200 vs control generation 200 | 582–801–17 | −5.3 ± 1.4 |
+| Group generation 100 vs control generation 100 | 710–661–29 | +0.6 ± 1.2 |
+
+Both new runs beat the first one with fewer matches, so starting from the robot's own play is the likely reason. Partner inputs and the 1678 role also changed, and were not tested separately. **Group challenges did not help.** Each kind of run was done once, so part of the gap between them may be luck.
+
+**No teamwork strategy appeared.** 800 groups were tested, 59 passed the first check and 21 were kept. Tested again part by part, none gained measurably more together than the sum of its parts. In 13 of the 21, at least one member's change had no effect at all. The largest gain (+16 ± 11 at generation 4) came from the defender giving up defense to score, worth +20 ± 11 alone. Only 3 of 423 planned combinations were kept, against 18 of 377 random ones.
+
+**Ferrying came back only slightly.** Passes per alliance were about 6 at the start, 0.2 for the old champion, 0.5 at old generation 400, 1.0 at group generation 200, 0.2 for the group champion and 0.6 for the control. Switching ferrying off in group generation 200 cost only 0.8 ± 0.7. In the control, passing lasted to generation 100 (6.8 per alliance) and then died out, so it was no longer lost through a bad conversion.
+
+Per robot and match, from match results:
+
+| Robot | Passes: start → group 200 | Steals | Defense time, s | AMP time, s |
+| --- | --- | --- | --- | --- |
+| 254-style turret | 0 → 0 | .22 → .33 | 0 → 0 | 5.4 → .2 |
+| 1690-style cycler | 0 → 0 | .25 → .39 | 0 → 0 | 6.1 → 5.9 |
+| 1678-style ferry shooter | 2.7 → 0 | .23 → .35 | 0 → 0 | 5.0 → 5.5 |
+| 1323-style feeder | 17.5 → 1.9 | .15 → .69 | 0 → 15.4 | 1.5 → 4.8 |
+| 2910-style moving shot | 0 → 0 | .24 → .36 | 0 → .1 | 5.5 → 5.3 |
+| 2056-style low rider | 0 → 1.2 | .25 → .20 | 0 → 1.3 | 5.5 → 4.7 |
+| 4522-style amp cycler | 0 → 0 | .18 → .42 | 0 → 8.5 | 5.3 → 4.5 |
+| 1477-style harmony | 0 → 0 | .19 → .34 | 0 → 0 | 6.1 → 6.1 |
+| 321-style defender | 0 → 0 | .09 → .29 | 108.5 → .1 | 1.5 → 7.1 |
+| Average | 0 → 0 | .13 → .28 | 1.6 → 1.2 | 7.1 → 7.2 |
 
 ## Limits
 
