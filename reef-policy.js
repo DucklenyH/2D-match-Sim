@@ -62,7 +62,7 @@ export function validReefPolicy(policy){
   policy.weights.length===shape[0]*shape[1]&&policy.weights.every(w=>Number.isFinite(w)&&Math.abs(w)<=limit)
 }
 // `near` optionally replaces the version 2 `targetNear` feature with a value per action.
-export function reefChoice(policy,features,mask,random,near){
+export function reefChoice(policy,features,mask,random,near,actionOnly=false){
  const [actions,width]=shapes[policy.version],slot=near?reefPlayFeatures.indexOf('targetNear'):-1,scores=Array(actions)
  let max=-Infinity,action=-1
  for(let a=0;a<actions;a++){
@@ -73,6 +73,7 @@ export function reefChoice(policy,features,mask,random,near){
   if(n>max){max=n;action=a}
  }
  if(!Number.isFinite(max))return null
+ if(actionOnly&&!random)return {action}
  let sum=0
  const probabilities=scores.map(s=>{const e=Number.isFinite(s)?Math.exp(s-max):0;sum+=e;return e}).map(n=>n/sum)
  if(random){let draw=random();for(let i=0;i<actions;i++){draw-=probabilities[i];if(draw<=0){action=i;break}}}

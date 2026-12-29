@@ -6,36 +6,87 @@ import {randomUUID} from 'node:crypto'
 import {trainingGame} from './training-games.js'
 import {challengeHall,createEvolution,enableHall,evaluateChallenger,generationProgress,matchesPerGeneration,playTrial,stepEvolution,strategyRobot} from './evolution.js'
 import {availableParallelism} from 'node:os'
-import {once} from 'node:events'
+
+// Keep each promise paired with its job even when workers finish out of order.
+export function trialDispatcher(pool,onFailure=()=>{}){
+ if(!pool.length)throw Error('Training needs at least one worker')
+ const idle=[...pool],pending=[],busy=new Map()
+ let closed=false
+ const exits=pool.map((worker,index)=>new Promise(resolve=>{
+  worker.on('message',result=>{
+   const task=busy.get(worker)
+   if(!task)return
+   busy.delete(worker)
+   task.resolve(result)
+   if(pending.length)dispatch(worker,pending.shift())
+   else idle.push(worker)
+  })
+  worker.on('error',error=>fail(error))
+  worker.once('exit',code=>{
+   resolve()
+   if(!closed)fail(Error('Trial worker '+index+' exited unexpectedly (code '+code+')'))
+  })
+ }))
+ function dispatch(worker,task){
+  busy.set(worker,task)
+  try{worker.postMessage(task.job)}catch(error){fail(error)}
+ }
+ function play(job){
+  return new Promise((resolve,reject)=>{
+   if(closed)return reject(Error('Training stopped'))
+   const task={job,resolve,reject}
+   if(idle.length)dispatch(idle.pop(),task)
+   else pending.push(task)
+  })
+ }
+ function close(reason=Error('Training stopped')){
+  if(!closed){
+   closed=true
+   for(const task of [...pending,...busy.values()])task.reject(reason)
+   pending.length=0
+   busy.clear()
+   // A synchronous match finishes before its worker receives this message.
+   for(const worker of pool)worker.postMessage('stop')
+  }
+  return Promise.all(exits)
+ }
+ function fail(error){
+  if(closed)return
+  close(error)
+  onFailure(error)
+ }
+ play.close=close
+ return play
+}
 
 if(!isMainThread&&workerData.trial){
- parentPort.on('message',job=>parentPort.postMessage(playTrial(job,trainingGame(workerData.version).project.game)))
+ parentPort.on('message',job=>{
+  if(job==='stop')return parentPort.close()
+  parentPort.postMessage(playTrial(job,trainingGame(workerData.version).project.game))
+ })
 }else if(!isMainThread){
  const {state,parallel}=workerData,field=trainingGame(state.version).project.game
+ let stopping=false
  const pool=parallel?Array.from({length:Number(process.env.DRIVEBASE_TRAINING_WORKERS)||Math.min(12,availableParallelism())},()=>
   new Worker(new URL(import.meta.url),{workerData:{trial:true,version:state.version}})):[]
+ const play=parallel?trialDispatcher(pool,stop):job=>playTrial(job,field)
+ async function stop(error){
+  if(stopping)return
+  stopping=true
+  if(error)parentPort.postMessage({trainingError:error.stack||String(error)})
+  if(parallel)await play.close()
+  parentPort.close()
+ }
  // Wait for acknowledgement so a busy server never queues snapshots indefinitely.
- parentPort.on('message',async()=>{
-  if(parallel){
-   const queues=pool.map(()=>Promise.resolve())
-   let next=0
-   const play=job=>{
-    const index=next++%pool.length
-    queues[index]=queues[index].then(async()=>{
-     const worker=pool[index]
-     worker.postMessage(job)
-     const [result]=await once(worker,'message')
-     return result
-    })
-    return queues[index]
-   }
-   await evaluateChallenger(state,play)
+ parentPort.on('message',async command=>{
+  if(command==='stop')return stop()
+  if(stopping)return
+  try{
+   if(parallel)await evaluateChallenger(state,play)
+   else stepEvolution(state,field)
    if(!generationProgress(state))await challengeHall(state,play)
-  }else{
-   stepEvolution(state,field)
-   if(!generationProgress(state))await challengeHall(state,job=>playTrial(job,field))
-  }
-  parentPort.postMessage(state)
+   if(!stopping)parentPort.postMessage(state)
+  }catch(error){await stop(error)}
  })
 }
 
@@ -47,7 +98,7 @@ function roster(robots,game){
 export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR||fileURLToPath(new URL('./simulation-results/',import.meta.url)),game=trainingGame()){
  // REBUILT keeps its original filename so earlier runs still open.
  const file=join(root,game.version===2026?'strategy-training.json':'strategy-training-'+game.version+'.json')
- let run=null,worker=null,error='',savedAt=0
+ let run=null,worker=null,error='',savedAt=0,draining=null
  const folder=()=>join(root,'strategy-replays',run.id)
  function generations(){
   if(!run)return []
@@ -84,11 +135,21 @@ export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR
   renameSync(file+'.tmp',file)
   savedAt=now
  }
- function pause(){
+ function stopWorker(){
   const active=worker
+  if(!active)return
   worker=null
-  active?.terminate()
+  draining=new Promise(resolve=>active.once('exit',code=>{
+   if(code&&!error)error='Training worker failed during shutdown (code '+code+').'
+   draining=null
+   resolve()
+  }))
+  active.postMessage('stop')
+ }
+ function pause(){
+  stopWorker()
   save(run)
+  return draining
  }
  function start(until){
   if(until!==undefined&&(!Number.isSafeInteger(until)||until<=run.state.generation))throw Error('Choose a later generation.')
@@ -97,6 +158,11 @@ export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR
   error=''
   active.on('message',state=>{
    if(worker!==active)return
+   if(state.trainingError){
+    error=state.trainingError
+    stopWorker()
+    return
+   }
    const completed=state.generation!==run.state.generation
    run.state=state
    try{
@@ -106,19 +172,21 @@ export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR
     active.postMessage('next')
    }catch(e){
     error=e.message
-    worker=null
-    active.terminate()
+    stopWorker()
    }
   })
   active.on('error',e=>{
-   if(worker!==active)return
-   worker=null
-   error=e.message
+   if(worker!==active){
+    if(draining&&!error)error=e.stack||e.message
+    return
+   }
+   error=e.stack||e.message
+   stopWorker()
   })
-  active.on('exit',()=>{
+  active.on('exit',code=>{
    if(worker!==active)return
    worker=null
-   error='Training worker stopped unexpectedly.'
+   error='Training worker stopped unexpectedly (code '+code+').'
   })
   active.postMessage('next')
  }
@@ -132,6 +200,8 @@ export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR
     if(body.length>1024*1024)throw Error('Training roster too large')
    }
    const {action,id,robots,generation,until,hallOfFame,founderGeneration}=JSON.parse(body)
+   // A generation target can be reached while another request is arriving.
+   if(draining)await draining
    if(id!==(run?.id??null))throw Error('Training changed in another tab. Refresh to see the current run.')
    if(action==='replay'){
     if(!generations().includes(generation))throw Error('Generation unavailable. Refresh the training list.')
@@ -160,10 +230,11 @@ export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR
     save(next)
     run=next
     start(until)
-   }else if(action==='pause'&&worker)pause()
+   }else if(action==='pause'&&worker)await pause()
    else if(action==='resume'&&run&&!worker)start(until)
    else throw Error('Training status changed. Refresh and try again.')
   }else if(req.method!=='GET')throw Error('Unsupported training request')
+  if(draining)await draining
   if(!run)return {id:null,error}
   const {matches,generation,last,entries,hall,groups}=run.state
   return {

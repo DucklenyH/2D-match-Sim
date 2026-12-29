@@ -289,6 +289,20 @@ Compare the first imitated policy with its built-in parent on matched seeds. The
 because a learned start built from generic weights can silently lose skills such as passing.
 Replay large gains. Fix wins from clipping, duplicate pieces, illegal contact or clock bugs before training.
 
+### Check performance before a long run
+
+Use [the offline benchmark](perf/README.md) for a new game. Include both colors,
+a fixed policy lineup and a representative built-in lineup. Measure warmed matches
+per second on one thread and across the available cores on an idle machine.
+Measure the real paired workload separately, including worker startup, queues,
+serialization and checkpoint writes. Record the Node version and active Wasm modules.
+
+Keep the same time steps, physics, random draws, decision order and tie-breaking.
+Check full outputs, replays and legacy checkpoint continuation against the previous
+version. Avoid replay-only work in headless mode. Share immutable field geometry,
+and cache dynamic calculations only while all their inputs are unchanged.
+Profile before porting anything to Rust. Keep training acceptance rules versioned.
+
 ## 8. Train and watch the run
 
 Start with `trials:36, confidence:1, mutation:8, hallRounds:60, hallWinRate:.55` and 200 to 400 generations.

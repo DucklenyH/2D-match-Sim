@@ -8,7 +8,7 @@ import {season} from './season.js'
 import {games} from './games.js'
 import {createServer} from 'node:http'
 import {Worker} from 'node:worker_threads'
-import {cpus} from 'node:os'
+import {availableParallelism} from 'node:os'
 import {readFileSync} from 'node:fs'
 import {extname} from 'node:path'
 import {simulate,defaults,limits,roles} from './engine.ts'
@@ -44,7 +44,9 @@ function startBatchWorker(){
  }
  spawn();return slot
 }
-const batchPoolSize=Math.max(1,Math.min(4,cpus().length-1))
+const requestedBatchWorkers=Number(process.env.DRIVEBASE_BATCH_WORKERS)
+const batchPoolSize=Number.isSafeInteger(requestedBatchWorkers)&&requestedBatchWorkers>0
+ ?Math.min(requestedBatchWorkers,availableParallelism()):Math.max(1,Math.min(4,availableParallelism()-1))
 for(let i=0;i<batchPoolSize;i++)batchPool.push(startBatchWorker())
 function simulateMatch(project,seed){
  return new Promise((resolve,reject)=>{

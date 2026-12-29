@@ -276,33 +276,34 @@ function createMatch(p,{record=false,learning=null,aiSlots=[0,1,2,3,4,5]}={}){
  }
  function learnedDecision(i,n,on){
   const b=bots[i],r=config[i],s=b.side,own=observed.supply[s]
-  const allies=observed.robots.filter((o,j)=>o.side===s&&j!==i),enemies=observed.robots.filter(o=>o.side!==s)
-  const load=b.load/r.capacity
   const {regionCounts,nearest}=fuel.floor?fuel.floor.regions(b,zone):observeRegions(b)
-  const proximity=nearest.map(value=>1-Math.min(1,value/Math.hypot(W,H)))
-  const scoring=enemies.filter(o=>o.scoring)
-  const nearestEnemy=enemies.reduce((best,enemy)=>{
-   const d=distance(enemy.x-b.x,enemy.y-b.y)
-   return d<best.distance?{enemy,distance:d}:best
-  },{enemy:null,distance:Infinity}).enemy
-  const scoringTarget=scoring.reduce((best,enemy)=>{
-   const value=enemy.points/100+enemy.load/160-distance(enemy.x-b.x,enemy.y-b.y)/W
-   return value>best.value?{enemy,value}:best
-  },{enemy:null,value:-Infinity}).enemy
-  const features=[1,load,+on,+active(n,1-s,first),(boundaries[n+1]-tick)/300,(1630-tick)/1400,
-   Math.max(-1,Math.min(1,(score[s]-score[1-s])/150)),wallX(s,b.x)/W,wallY(s,b.y)/H,b.v/6,
-   Math.min(1,own.home/100),Math.min(1,own.neutral/200),Math.min(1,own.far/100),
-   allies.filter(o=>o.scoring).length/2,scoring.length/3,
-   allies.filter(o=>['Intaking','Loading'].includes(o.action)).length/2,allies.filter(o=>o.mode==='Defense'||o.mark>=0).length/2,
-   allies.filter(o=>o.mode==='Relay'||o.action==='Feeding').length/2,allies.reduce((v,o)=>v+o.load,0)/200,
-   Math.min(...enemies.map(o=>distance(o.x-b.x,o.y-b.y)))/W,+hasTurret(r),r.capacity/100,r.throughput/30,
-   load*on,load*!on,Math.min(1,own.home/100)*on,Math.min(1,own.neutral/200)*!on,b.slot/2,
-   ...policyActions.map((_,a)=>+(b.learnedAction===a)),...proximity]
+  const canDefend=!on&&observed.robots.some(o=>o.side!==s&&o.scoring)
   const space=b.load<r.capacity
-  const allowed=[space&&regionCounts[0]>0,b.load>0,Boolean(scoringTarget)&&!on,!on,b.load>0,space&&regionCounts[1]>0,space&&regionCounts[2]>0]
+  const allowed=[space&&regionCounts[0]>0,b.load>0,canDefend,!on,b.load>0,space&&regionCounts[1]>0,space&&regionCounts[2]>0]
   if(!allowed.some(Boolean))allowed[1]=true
   if(b.learnedAction===undefined||!allowed[b.learnedAction]||b.lastPhase!==n||tick>=b.nextDecision){
-   const choice=policyChoice(r.learnedPolicy,features,allowed,learning?.random)
+   const allies=observed.robots.filter((o,j)=>o.side===s&&j!==i),enemies=observed.robots.filter(o=>o.side!==s)
+   const load=b.load/r.capacity
+   const proximity=nearest.map(value=>1-Math.min(1,value/Math.hypot(W,H)))
+   const scoring=enemies.filter(o=>o.scoring)
+   const nearestEnemy=enemies.reduce((best,enemy)=>{
+    const d=distance(enemy.x-b.x,enemy.y-b.y)
+    return d<best.distance?{enemy,distance:d}:best
+   },{enemy:null,distance:Infinity}).enemy
+   const scoringTarget=scoring.reduce((best,enemy)=>{
+    const value=enemy.points/100+enemy.load/160-distance(enemy.x-b.x,enemy.y-b.y)/W
+    return value>best.value?{enemy,value}:best
+   },{enemy:null,value:-Infinity}).enemy
+   const features=[1,load,+on,+active(n,1-s,first),(boundaries[n+1]-tick)/300,(1630-tick)/1400,
+    Math.max(-1,Math.min(1,(score[s]-score[1-s])/150)),wallX(s,b.x)/W,wallY(s,b.y)/H,b.v/6,
+    Math.min(1,own.home/100),Math.min(1,own.neutral/200),Math.min(1,own.far/100),
+    allies.filter(o=>o.scoring).length/2,scoring.length/3,
+    allies.filter(o=>['Intaking','Loading'].includes(o.action)).length/2,allies.filter(o=>o.mode==='Defense'||o.mark>=0).length/2,
+    allies.filter(o=>o.mode==='Relay'||o.action==='Feeding').length/2,allies.reduce((v,o)=>v+o.load,0)/200,
+    Math.min(...enemies.map(o=>distance(o.x-b.x,o.y-b.y)))/W,+hasTurret(r),r.capacity/100,r.throughput/30,
+    load*on,load*!on,Math.min(1,own.home/100)*on,Math.min(1,own.neutral/200)*!on,b.slot/2,
+    ...policyActions.map((_,a)=>+(b.learnedAction===a)),...proximity]
+   const choice=policyChoice(r.learnedPolicy,features,allowed,learning?.random,learning?.actionOnly)
    learning?.onDecision?.(i,{features, ...choice})
    const changed=b.learnedAction!==choice.action
    b.learnedAction=choice.action;b.nextDecision=tick+30;b.lastPhase=n

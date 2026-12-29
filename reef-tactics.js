@@ -51,13 +51,18 @@ export function createTactics({robots,bots,state,pieces,supply}){
   const best=(name,list)=>{let task=null,cost=Infinity;for(const [c,n] of list)if(n<cost){cost=n;task=c}set(name,task,cost)}
 
   if(b.coral){
-   const groups=[[4],[3,2],[1]]
+   // The same physical branch can be considered at several scoring levels.
+   const costs=[],groups=[[4],[3,2],[1]]
    groups.forEach((levels,k)=>{
     let task=null,rate=0
     for(let branch=0;branch<12;branch++){
      const open=levels.filter(level=>available(s,{level,branch},r)&&(level===1||!claimed(c=>c.action==='score'&&c.level===level&&c.branch===branch)))
      if(!open.length)continue
-     const target=world({action:'score',branch},r,i,s),cost=travel(b,target,r)+crowd(target)+r.alignment+1/r.throughput
+     if(costs[branch]===undefined){
+      const target=world({action:'score',branch},r,i,s)
+      costs[branch]=travel(b,target,r)+crowd(target)+r.alignment+1/r.throughput
+     }
+     const cost=costs[branch]
      const level=open[0],value=[2,3,4,5][level-1]/(cost+2)
      if(value>rate){rate=value;task={action:'score',level,branch,cost}}
     }
@@ -154,10 +159,9 @@ export function createTactics({robots,bots,state,pieces,supply}){
 
  function playbook(i,t,learning){
   const b=bots[i],r=robots[i],choices=options(i,t)
-  const values=near(choices)
   let decision
   if(r.learnedReefPolicy?.version===2){
-   decision=reefChoice(r.learnedReefPolicy,features(i,t),choices.map(Boolean),learning?.side===b.side?learning.random:null,values)
+   decision=reefChoice(r.learnedReefPolicy,features(i,t),choices.map(Boolean),learning?.side===b.side?learning.random:null,near(choices),learning?.actionOnly)
   }else{
    const action=adaptive(i,t,choices)
    decision=action<0?null:{action}
@@ -176,7 +180,7 @@ export function createTactics({robots,bots,state,pieces,supply}){
    const partners=bots.filter((o,j)=>o.side===s&&j!==i),ownFloor=pieces.filter(onSide),algaeAvailable=state.reefAlgae[s].filter(Boolean).length,remaining=153-t
    const seen=[1,t/153,Math.tanh((state.score[s]-state.score[1-s])/40),algaeAvailable/6,state.nodes[s].slice(1).flat().filter(n=>!n).length/36,b.coral,b.algae,Math.max(0,1-remaining/40),partners.filter(o=>o.task?.action==='algae').length/2,partners.filter(o=>o.task?.action==='score').length/2,local.x/barge.x]
    const mask=[!b.algae&&(!!b.coral||supply[s]>0||ownFloor.some(p=>p.type==='Coral')),!b.coral&&!b.algae&&(algaeAvailable>0||ownFloor.some(p=>p.type==='Algae')),!!b.algae,!!b.algae,!b.coral&&!b.algae&&!partners.some(o=>o.task?.action==='defend'),remaining<40]
-   const decision=reefChoice(r.learnedReefPolicy,seen,mask,learning?.side===s?learning.random:null)
+   const decision=reefChoice(r.learnedReefPolicy,seen,mask,learning?.side===s?learning.random:null,undefined,learning?.actionOnly)
    if(decision){learning?.onDecision?.(i,decision);b.policyDecision=reefActions[decision.action];if(decision.action===5)return {action:'climb'};r.cage='None';r.role=decision.action===0?'Coral specialist':decision.action===4?'Defense':'Algae specialist';if(decision.action===2||decision.action===3)r.algaeGoal=decision.action===2?'Processor':'Net'}
   }
   const distanceCost=c=>distance(b,world(c,r,i,s))

@@ -210,6 +210,7 @@ export function playTrial({robots,seed,slot,slots},field){
  const counts=()=>game.actions.map(()=>0)
  const actions=slots?slots.map(counts):counts()
  const [red,blue]=game.simulate({...game.project,game:field,robots,seed},false,false,{
+  actionOnly:true,
   onDecision(i,{action}){
    if(slots){
     const member=slots.indexOf(i)

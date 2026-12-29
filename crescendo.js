@@ -87,7 +87,8 @@ function graph(size,height){
   const d=cost[i*n+k]+cost[k*n+j]
   if(d<cost[i*n+j]-1e-9){cost[i*n+j]=d;next[i*n+j]=next[i*n+k]}
  }
- const value={solids,nodes,cost,next}
+ // Scratch space belongs to this synchronous graph search. Paths only retain nodes.
+ const value={solids,nodes,cost,next,targets:new Int16Array(n),distances:new Float64Array(n)}
  graphs.set(key,value)
  return value
 }
@@ -102,17 +103,24 @@ function visible(a,b,solids){
  return true
 }
 export function crescendoRoute(start,end,size,height=0){
- const {solids,nodes,cost,next}=graph(size,height)
+ const {solids,nodes,cost,next,targets,distances}=graph(size,height)
  if(visible(start,end,solids))return [end]
- const from=[],to=[],n=nodes.length
- nodes.forEach((p,i)=>{
-  if(visible(start,p,solids))from.push([i,gap(start,p)])
-  if(visible(p,end,solids)||visible(end,p,solids))to.push([i,gap(p,end)])
- })
+ const n=nodes.length
+ let count=0
+ for(let j=0;j<n;j++){
+  const p=nodes[j]
+  if(visible(p,end,solids)||visible(end,p,solids)){
+   targets[count]=j;distances[count++]=gap(p,end)
+  }
+ }
  let best=Infinity,a=-1,b=-1
- for(const [i,di] of from)for(const [j,dj] of to){
-  const d=di+cost[i*n+j]+dj
-  if(d<best){best=d;a=i;b=j}
+ for(let i=0;i<n;i++){
+  if(!visible(start,nodes[i],solids))continue
+  const di=gap(start,nodes[i])
+  for(let k=0;k<count;k++){
+   const j=targets[k],d=di+cost[i*n+j]+distances[k]
+   if(d<best){best=d;a=i;b=j}
+  }
  }
  if(a<0)return [end]
  const path=[nodes[a]]

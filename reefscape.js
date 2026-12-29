@@ -90,7 +90,7 @@ export function simulateReef(project,record=true,autoOnly=false,learning=null){
    c.action==='floor'?(c.raid?'Take rival ALGAE':'Collect floor '+(c.piece?.type==='Algae'?'ALGAE':'CORAL')):c.action==='defend'?'Defend '+robots[c.opponent].name:c.action==='block'?'Block rival CORAL STATION':c.action==='net'?'Shoot ALGAE into NET':c.action==='processor'?'Deliver ALGAE to PROCESSOR':c.action==='climb'?(r.cage==='None'?'Park':'Climb '+r.cage.toLowerCase()+' CAGE'):c.action==='hold'?'Wait for a job':c.action
  }
  function complete(b,auto){b.task=null;b.elapsed=0;if(auto)b.cmd++}
- function constrain(b,r){const rad=r.size/2; b.x=clamp(b.x,rad+.02,f.width-rad-.02);b.y=clamp(b.y,rad+.02,f.height-rad-.02);for(const o of reefSolids()){const dx=b.x-o.x,dy=b.y-o.y,d=Math.hypot(dx,dy),min=o.r+rad;if(d<min){b.x=o.x+dx/(d||1)*min;b.y=o.y+dy/(d||1)*min;const into=(b.vx*dx+b.vy*dy)/(d||1);if(into<0){b.vx-=dx/(d||1)*into;b.vy-=dy/(d||1)*into}}}const x=Math.min(b.x,f.width-b.x),y=Math.min(b.y,f.height-b.y),gap=1.6+r.size*.71-x-y;if(gap>0){b.x+=(b.x<f.width/2?1:-1)*gap/2;b.y+=(b.y<f.height/2?1:-1)*gap/2}}
+ function constrain(b,r){const rad=r.size/2; b.x=clamp(b.x,rad+.02,f.width-rad-.02);b.y=clamp(b.y,rad+.02,f.height-rad-.02);for(const o of reefSolids()){const dx=b.x-o.x,dy=b.y-o.y,min=o.r+rad;if(Math.abs(dx)>=min||Math.abs(dy)>=min)continue;const d=Math.hypot(dx,dy);if(d<min){b.x=o.x+dx/(d||1)*min;b.y=o.y+dy/(d||1)*min;const into=(b.vx*dx+b.vy*dy)/(d||1);if(into<0){b.vx-=dx/(d||1)*into;b.vy-=dy/(d||1)*into}}}const x=Math.min(b.x,f.width-b.x),y=Math.min(b.y,f.height-b.y),gap=1.6+r.size*.71-x-y;if(gap>0){b.x+=(b.x<f.width/2?1:-1)*gap/2;b.y+=(b.y<f.height/2?1:-1)*gap/2}}
  function drive(i,auto,passThrough,close){
   const b=bots[i],r=robots[i],c=b.task
   // Plan again only when a bump or a pass has hidden the next waypoint behind a solid.
@@ -170,15 +170,16 @@ export function simulateReef(project,record=true,autoOnly=false,learning=null){
    }
    if(c.action!=='climb'&&b.taskAge>(auto?8:usesPlaybook(r)?12:18)){complete(b,auto);act('Replanning');continue}
    const next=auto&&programs[i][b.cmd+1],passThrough=c.action==='move'&&next&&next.action!=='wait'
-   if(passThrough&&distance(b,b.target)<.32){complete(b,auto);act('Driving');continue}
+   const targetDistance=distance(b,b.target)
+   if(passThrough&&targetDistance<.32){complete(b,auto);act('Driving');continue}
    const ground=c.action==='floor'||c.action==='pickup',close=ground?r.size/2+reach:.16
-   if(distance(b,b.target)>=close&&(!c.piece||distance(b,b.target)>=.16&&distance(b,c.piece)>=close)){
+   if(targetDistance>=close&&(!c.piece||targetDistance>=.16&&distance(b,c.piece)>=close)){
     act(guarding(c)?'Defending':'Driving')
     if(!drive(i,auto,passThrough,close)){act('Route blocked');if(!auto&&b.taskAge>1)complete(b,false)}
     // Robots waiting on each other: push through after a second, then pick another job.
     // Measured from actual movement, since a blocked robot still commands speed.
     b.still=distance(b,b.last)<.1*dt?b.still+dt:Math.max(0,b.still-dt)
-    b.last={x:b.x,y:b.y}
+    b.last.x=b.x;b.last.y=b.y
     if(!auto&&b.still>1.5&&!(b.yielding>0)&&bots.some((o,j)=>j!==i&&(o.docked||j<i&&o.still>1)&&distance(o,b)<(r.size+robots[j].size)/2+.15))b.yielding=.8
     if(!auto&&b.still>2.5){b.still=0;if(c.action==='climb')route(b,r);else if(!guarding(c))complete(b,false)}
     continue

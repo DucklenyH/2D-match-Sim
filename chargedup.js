@@ -118,6 +118,8 @@ export function simulateCharged(p,record=true){
   b.angle+=clamp(delta,-3*dt,3*dt);b.v=b.vx=b.vy=0
   return Math.abs(delta)<.08
  }
+ // Static obstacles cannot change a failed search until its exact inputs change.
+ const unreachable=new WeakMap()
  const move=(b,r,x,y,dt)=>{
   // Clearance includes the bumper envelope. Route around the station unless docking.
   // TELEOP steering yields around traffic; AUTO keeps its programmed targets.
@@ -137,7 +139,10 @@ export function simulateCharged(p,record=true){
   if(!clear(x,y)){
    const key=[x.toFixed(2),y.toFixed(2),b.approachingStation].join(':')
    if(b.navKey!==key||!b.nav?.length){
-    const wasmRoute=chargedWasmRoute(b,{x,y},margin,!!b.approachingStation)
+    const last=unreachable.get(b),approach=!!b.approachingStation
+    const repeat=last&&last.x===x&&last.y===y&&last.bx===b.x&&last.by===b.y&&last.approach===approach&&last.margin===margin
+    const wasmRoute=repeat?[]:chargedWasmRoute(b,{x,y},margin,approach)
+    if(!repeat&&wasmRoute?.length===0)unreachable.set(b,{x,y,bx:b.x,by:b.y,approach,margin})
     if(wasmRoute){
      b.nav=wasmRoute
     }else{
