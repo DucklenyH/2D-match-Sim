@@ -52,6 +52,12 @@ export function mountTraining(main,{version,api,esc,tryAtR1,save,library,queued}
     <p data-verdict></p>
     <p>Every 10 generations, the full roster faces the champion on identical hardware and both colors. A challenger needs at least ${Number(((game.hallWinRate??.625)*100).toFixed(1))}% wins and a positive average margin to replace it. Compare generations to watch archived champions.</p>
    </div>
+   <div data-groups hidden>
+    <h3>Group challenges</h3>
+    <p data-tested></p>
+    <p data-accepted></p>
+    <p>After individual trials, pairs and trios try changes together. Promising groups play extra matches to confirm the gain. Accepted groups play again to measure each change alone.</p>
+   </div>
    <h3>Current strategies</h3>
    <div class="result-table"><table><thead><tr><th>Robot</th><th>Promotions</th><th>Last challenger</th><th>Current strategy · decisions</th><th>Use strategy</th></tr></thead><tbody></tbody></table></div>
    <p>Challengers face <span data-trials></span> paired trials across all stations. ${game.confidence?'Promotion requires an average gain larger than its measured match-to-match noise.':'Promotion requires a better margin in at least two thirds of them, a positive average gain and an equal or better win–loss record.'} Older runs finish their current generation under the three-trial format.</p>
@@ -98,7 +104,20 @@ export function mountTraining(main,{version,api,esc,tryAtR1,save,library,queued}
   q('[data-status]').textContent=run.running?'Training in progress':'Training paused'
   q('[data-matches]').textContent=run.matches.toLocaleString()
   const progress=run.progress??run.matches%run.perGeneration
-  q('[data-generation]').textContent=!run.running&&!progress?run.generation+' completed':(run.generation+1)+' · '+progress+' / '+run.perGeneration
+  q('[data-generation]').textContent=!run.running&&!progress?run.generation+' completed':(run.generation+1)+' · '+progress+' / '+run.perGeneration+(run.perGenerationIsMinimum?'+':'')
+  q('[data-groups]').hidden=!run.groups
+  if(run.groups){
+   const {stats,lastAccepted}=run.groups
+   q('[data-tested]').textContent=stats.tested+' groups tested · '+stats.accepted+' accepted'
+   const points=({mean})=>(mean>0?'+':'')+mean.toFixed(1)
+   const accepted=q('[data-accepted]')
+   accepted.textContent=''
+   if(lastAccepted){
+    const {members,audit}=lastAccepted
+    const alone=members.map((name,i)=>name+' '+points(audit.parts[i])).join(', ')
+    accepted.textContent='Last accepted group · '+points(audit.group)+' points together. Tested alone, '+alone+'.'
+   }
+  }
   const hall=run.hall
   q('[data-hall]').hidden=!hall
   if(hall){
@@ -119,12 +138,12 @@ export function mountTraining(main,{version,api,esc,tryAtR1,save,library,queued}
    <button data-action="save" data-index="${i}">Save copy</button>
    ${hall?'<button data-action="champion" data-index="'+i+'">Save champion</button>':''}
    <button data-action="try" data-index="${i}">Try at R1</button></div></td></tr>`).join('')
-  run.entries.forEach(({robot,wins,result},i)=>{
+  run.entries.forEach(({robot,wins,result,groupActions},i)=>{
    const cells=q('tbody').rows[i].cells
    cells[1].textContent=wins
    cells[2].textContent=result?(result.promoted?'Promoted':'Kept current')+' · '+(result.margin>0?'+':'')+result.margin.toFixed(1)+' pts':'Pending'
    if(result?.improved!==undefined)cells[2].textContent+=' · improved '+result.improved+'/'+result.trials
-   cells[3].textContent=result?decisions(robot,result.actions,game):'Awaiting first trials'
+   cells[3].textContent=result?decisions(robot,groupActions??result.actions,game):'Awaiting first trials'
   })
  }
  async function refresh(command){
