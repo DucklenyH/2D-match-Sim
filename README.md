@@ -10,7 +10,7 @@ Install Node.js 24 or newer, then run:
 npm start
 ```
 
-Open http://127.0.0.1:4173. On Windows, you can also double-click `start.cmd`. Keep the server running while using the app. No npm dependencies or API keys are required.
+Open http://127.0.0.1:4173. On Windows, you can also double-click `start.cmd`. Keep the server running while using the app. No API keys are required. The only npm dependency is for MP4 export; run `npm install` once to enable it.
 
 ### Play REBUILT online
 
@@ -30,6 +30,12 @@ Live matches and REBUILT replays have timed match cues. The cue types and timing
 ### Build the WebAssembly accelerators
 
 With Rust and Cargo installed, run `rustup target add wasm32-unknown-unknown` and then `npm run build:wasm` from the project directory. Restart the server after building. Matches use the JavaScript implementation if the generated WebAssembly modules are unavailable. Run `npm run test:wasm` to compare Wasm routing, seeded matches, and replay snapshots with the JavaScript path.
+
+### Train strategies and export match videos
+
+Open **Strategy training** to evolve TELEOP strategies through endless self-play. Hall of Fame training keeps past champions as opponents and holds a title series every ten generations. Training pauses, resumes, and survives server restarts.
+
+**Field Simulator → Compare generations** plays two generations side by side. Select **Export video** to save the full match as a 1080p MP4. **Side by side** shows each generation's own match. **Head to head** puts the two generations against each other with identical hardware, once for each trio of robots. Export needs Chrome or Edge.
 
 ### Compare robot designs
 
@@ -66,4 +72,4 @@ Physics, mechanisms, driver decisions, and referee judgments are approximations.
 npm test
 ```
 
-This development snapshot has known unresolved test failures: the latest local run passed 56 of 64 tests. Test fixes and further validation are still in progress.
+This development snapshot has known unresolved test failures: the latest local run passed 110 of 118 tests. Test fixes and further validation are still in progress.

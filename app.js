@@ -13,6 +13,7 @@ import {neutralCount} from './arena.js'
 import {draw} from './field.js'
 import {createSimRunPanel} from './sim-run-ui.js'
 import {createRobotStudyWorkspace} from './robot-study-ui.js'
+import {mountTraining,mountGenerationReplay} from './strategy-ui.js'
 import {studyProfiles} from './robot-study-model.js'
 import {initRebuiltPhysics} from './rebuilt-physics-wasm.js'
 import {createMatchCues} from './match-cues.js'
@@ -39,8 +40,11 @@ const icons={
  path:'M3 18h5q5 0 5-5t5-5h3 M17 4l4 4-4 4',chev:'M8 5l7 7-7 7'}
 function icon(k){return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[k]+'"/></svg>'}
 function btn(action,label,symbol='',cls=''){return '<button type="button" class="'+cls+'" data-a="'+action+'" title="'+(label||action)+'">'+(symbol?icon(symbol):'')+label+'</button>'}
-async function api(path,project,count){
- const res=await fetch('/'+path,project?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project,count})}:{})
+function api(path,project,count){
+ return requestJSON(path,project?{project,count}:undefined)
+}
+async function requestJSON(path,body){
+ const res=await fetch('/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
  const data=await res.json().catch(()=>null)
  if(!res.ok)throw Error(data?.error??'The simulator returned HTTP '+res.status+'.')
  if(data===null)throw Error('The simulator returned an unreadable response.')
@@ -97,7 +101,7 @@ function nav(){
  }
  $('.game-picker').hidden=local===false||page==='Online play'
  const libraryNav=rebuilt()||local===false?{}:{Library:['Manual '+p.game.version]}
- const workspace=local===false?['Online play']:['Simulation','Field Simulator','Online play',...(rebuilt()?[]:['Robot Builder'])]
+ const workspace=local===false?['Online play']:['Simulation',...(rebuilt()?['Strategy training']:[]),'Field Simulator','Online play',...(rebuilt()?[]:['Robot Builder'])]
  $('aside').innerHTML=Object.entries({Workspace:workspace,...libraryNav}).map(([k,v])=>'<small>'+k+'</small>'+v.map(l=>btn('go:'+l,l,l.split(' ')[0],page===l?'active':'')).join('')).join('')+'<footer><i></i> Local engine</footer>'
 }
 function heading(extra=''){
@@ -105,7 +109,7 @@ function heading(extra=''){
 }
 function field(){
  directing=false
- heading(rebuilt()?btn('match-sound',matchCues.enabled?'Sound on':'Sound off')+btn('lineups','Edit lineups','Alliance'):'')
+ heading(rebuilt()?btn('generations','Compare generations','Strategy')+btn('match-sound',matchCues.enabled?'Sound on':'Sound off')+btn('lineups','Edit lineups','Alliance'):'')
  const last=match.frames.length-1
  main.insertAdjacentHTML('beforeend','<div class="layout"><section class="arena"><div id="score"></div><canvas aria-label="Match field"></canvas><div class="controls"><div class="row"><span id="elapsed"></span><input type="range" aria-label="Match timeline" id="seek" min="0" max="'+last+'"><span>'+clock(last/10)+'</span></div><div class="row">'+btn('reset','','reset')+btn('play','','play','primary')+btn('step','','step')+'<select id="speed" aria-label="Playback speed">'+[.5,1,2,4,8,16].map(n=>'<option '+(n===speed?'selected':'')+' value="'+n+'">'+n+'×</option>').join('')+'</select><div class="push"></div>'+btn('paths','Paths','path',paths?'active':'')+btn('expand','','expand')+'</div></div></section><div class="rail"><section><h3>Alliance monitor</h3><div id="list"></div></section><section id="inspect"></section></div></div>')
  if(rebuilt())$('.arena').insertAdjacentHTML('beforeend',strategyTimelineMarkup(match,p.robots))
@@ -692,6 +696,12 @@ function renderLab(container){
  container.append(panel.element)
  panel.refresh()
 }
+async function tryAtR1(robot){
+ const next=structuredClone(p)
+ next.robots[0]=assignDesign(next.robots[0],robot,2026).robot
+ delete next.robots[0].orders
+ if(await load(next,'Field Simulator')){selected=0;paint()}
+}
 function lab(){
  if(!rebuilt()){
   heading(btn('jump-runs','Large runs','Saved'))
@@ -702,12 +712,7 @@ function lab(){
  if(!studyWorkspace){
   studyWorkspace=createRobotStudyWorkspace({
    getLibrary:()=>library(2026),
-   async openOnField(robot){
-    const next=structuredClone(p)
-    next.robots[0]=assignDesign(next.robots[0],robot,2026).robot
-    delete next.robots[0].orders
-    if(await load(next,'Field Simulator')){selected=0;paint()}
-   },
+   openOnField:tryAtR1,
    saveRobot(robot,{previousName}={}){
     const list=library(2026)
     const index=previousName===undefined?-1:list.findIndex(item=>item.name.toLowerCase()===previousName.toLowerCase())
@@ -745,6 +750,16 @@ function lab(){
   if(tools.open)mount()
  })
 }
+function compareGenerations(){
+ playing=false
+ loadVersion++
+ page='Field Simulator'
+ document.body.classList.remove('focus')
+ nav()
+ heading(btn('go:Strategy training','Strategy training','Strategy')+btn('go:Field Simulator','Single field','Field'))
+ window.scrollTo(0,0)
+ mountGenerationReplay(main,{requestJSON,api,season,esc,badge,clock})
+}
 async function openField(){
  if(match){field();return}
  const version=++loadVersion
@@ -778,6 +793,13 @@ function render(next=page){
  if(page==='Manual 2025')return manualReef()
  if(page==='Robot Builder')return robotBuilder()
  if(page==='Simulation')return lab()
+ if(page==='Strategy training'&&rebuilt()){
+  heading()
+  return mountTraining(main,{
+   api:requestJSON,esc,tryAtR1,save:saveSearchBuild,library:library(2026),
+   queued:studyWorkspace?.queuedRobots()??[]
+  })
+ }
  heading()
  main.insertAdjacentHTML('beforeend','<section class="pad"></section>')
 }
@@ -828,6 +850,7 @@ document.addEventListener('click',async e=>{
     break
    }
    case 'go':render(k);break
+   case 'generations':compareGenerations();break
    case 'bot':selected=i;if(page==='Field Simulator')paint(false);else render();break
    case 'reset':playing=false;tick=0;paint();break
    case 'match-sound':{
@@ -851,7 +874,8 @@ document.addEventListener('click',async e=>{
   }
  }catch(err){alertText(err.message)}
 })
-render(invitedRoom()?'Online play':page)
+if(local&&rebuilt()&&location.search==='?compare=training')compareGenerations()
+else render(invitedRoom()?'Online play':page)
 }
 initialize().catch(error=>{
  main.innerHTML='<section class="pad"><h1>Could not open the simulator</h1><p role="alert"></p><button type="button" class="primary">Try again</button></section>'

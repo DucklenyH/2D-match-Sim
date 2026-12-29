@@ -9,6 +9,9 @@
     "build:wasm": "node build-wasm.mjs",
     "test:wasm": "node --test navigation-tests.mjs rebuilt-physics-tests.mjs",
     "start": "node server.mjs",
-    "test": "node --test tests.mjs learning-tests.mjs reef-tests.mjs robot-study-model-tests.mjs robot-study-tests.mjs live-engine-tests.mjs online-room-tests.mjs"
+    "test": "node --test tests.mjs learning-tests.mjs evolution-tests.mjs reef-tests.mjs robot-study-model-tests.mjs robot-study-tests.mjs live-engine-tests.mjs online-room-tests.mjs"
+  },
+  "dependencies": {
+    "mp4-muxer": "^5.2.2"
   }
 }

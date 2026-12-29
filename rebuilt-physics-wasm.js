@@ -4,7 +4,7 @@
 // Node reads the file, browser module workers use a synchronous request. A page's main
 // thread may await initRebuiltPhysics() instead. If the artifact is missing or stale,
 // fuel.js keeps using its JavaScript implementation, which gives identical results.
-const ABI=3
+const ABI=4
 const artifact=new URL('./rebuilt_physics.wasm',import.meta.url)
 let kernel=null,enabled=true,failure=null,owner=null
 

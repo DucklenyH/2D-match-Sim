@@ -43,6 +43,7 @@ export class Fuel {
   this.floor=floorState(this.all,total,floorParams)
   this.grid=this.floor?null:Array.from({length:90*43},()=>[])
   this.moving=this.floor??new Set()
+  if(!this.floor)this.visits=new Uint8Array(total)
   const make=()=>{const f={id:this.all.length,x:0,y:0,z:0,vx:0,vy:0,cell:-1};this.all.push(f);return f}
   bots.forEach((b,i)=>{b.cargo=Array.from({length:config[i].preload},make)})
   for(let s=0;s<2;s++){
@@ -143,7 +144,11 @@ export class Fuel {
  // Only moving pieces visit the 20 cm spatial hash. A collision wakes sleepers.
  step(){
   if(this.floor){this.floor.step();return}
+  this.visits.fill(0)
   for(const f of this.moving){
+   // Repeated collisions can wake the same sleeping pair forever. Leave
+   // excessively requeued pieces moving for the next 50 ms step.
+   if(++this.visits[f.id]>16)continue
    if(surface(f.x,f.y)==='Bump')f.vx+=Math.sign(f.x-(f.x<W/2?hub:W-hub))*9.81*.259*.05*5/7
    f.x+=f.vx*.05;f.y+=f.vy*.05
    f.vx*=.94;f.vy*=.94

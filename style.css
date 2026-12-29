@@ -532,3 +532,28 @@ button:focus-visible,summary:focus-visible{outline-offset:3px}
 .online-roster li span{min-width:0;overflow-wrap:anywhere}
 .online-status:empty{display:none}
 @media(max-width:1050px){.online-match{grid-template-columns:1fr}}
+.training{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.training [role=alert]:empty{display:none}
+.training [role=alert]{color:var(--red)}
+.training .grid label{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:14px;cursor:pointer}
+.training .grid label:has(:checked){background:var(--on);border-color:var(--accent)}
+.training .grid input{flex:none}
+.training .grid b{display:block;font-size:15px;color:var(--ink);margin-bottom:4px;overflow-wrap:anywhere}
+.training .pad .row,.training h2{margin:0}
+.training progress{width:100%;accent-color:var(--brand)}
+.training td:nth-child(4){white-space:normal;min-width:185px;text-align:left;line-height:1.6}
+.training .pad p:last-child{margin-bottom:0}
+.generation-replay .row{flex-wrap:wrap}
+.generation-replay input{flex:1;min-width:120px}
+.generation-replay .side-replay-grid canvas{margin-top:10px;max-height:none;cursor:pointer}
+.generation-replay .row>b{font-size:20px}
+.generation-replay article button{display:grid;grid-template-columns:30px minmax(68px,1fr) minmax(75px,1.6fr) auto;width:100%;text-align:left;background:transparent;border-color:transparent;font-size:12px}
+.generation-replay article button:is(.active,:hover){background:var(--on);border-color:var(--line)}
+.generation-replay article button b{overflow-wrap:anywhere}
+.generation-replay .replay-legend{font-size:12px;color:var(--soft);margin:12px 6px 6px}
+.generation-replay article p{margin:8px 6px}
+.generation-replay .replay-controls output{min-width:130px}
+.video-export{width:min(1100px,94vw)}
+.video-export h2{margin:0}
+.video-export canvas{display:block;width:100%;height:auto;max-height:none;border-radius:10px}
+.video-export label{display:flex;align-items:center;gap:8px}

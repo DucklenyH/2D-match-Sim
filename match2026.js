@@ -298,7 +298,8 @@ function createMatch(p,{record=false,learning=null,aiSlots=[0,1,2,3,4,5]}={}){
    Math.min(...enemies.map(o=>distance(o.x-b.x,o.y-b.y)))/W,+hasTurret(r),r.capacity/100,r.throughput/30,
    load*on,load*!on,Math.min(1,own.home/100)*on,Math.min(1,own.neutral/200)*!on,b.slot/2,
    ...policyActions.map((_,a)=>+(b.learnedAction===a)),...proximity]
-  const allowed=[regionCounts[0]>0,b.load>0,Boolean(scoringTarget)&&!on,!on,b.load>0,regionCounts[1]>0,regionCounts[2]>0]
+  const space=b.load<r.capacity
+  const allowed=[space&&regionCounts[0]>0,b.load>0,Boolean(scoringTarget)&&!on,!on,b.load>0,space&&regionCounts[1]>0,space&&regionCounts[2]>0]
   if(!allowed.some(Boolean))allowed[1]=true
   if(b.learnedAction===undefined||!allowed[b.learnedAction]||b.lastPhase!==n||tick>=b.nextDecision){
    const choice=policyChoice(r.learnedPolicy,features,allowed,learning?.random)
@@ -561,7 +562,7 @@ function createMatch(p,{record=false,learning=null,aiSlots=[0,1,2,3,4,5]}={}){
    if(wallX(s,b.x)<1.65&&wallY(s,b.y)>6.5&&tick%3===0&&outpost[s]==='Feed on request')releaseFuel(s)
    let f=fuel.all[b.pick]
    if(!f||f.cell<0||tick%4===i%4||b.stuck>10)f=findFuel(i,n)
-   if(r.source==='Home first'&&b.slot===2&&outpost[s]!=='Shoot at HUB'&&fuel.chutes[s].length&&b.collected<24&&(!f||wallX(s,f.x)>1.8)){
+   if((!r.learnedPolicy||b.learnedRegion===0)&&r.source==='Home first'&&b.slot===2&&outpost[s]!=='Shoot at HUB'&&fuel.chutes[s].length&&b.collected<24&&(!f||wallX(s,f.x)>1.8)){
     if(steer(i,wallX(s,.8),wallY(s,7.28),.3,'Outpost'))act(b,'Loading')
     return
    }

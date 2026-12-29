@@ -1540,6 +1540,7 @@ export function createRobotStudyWorkspace({
 
  return {
   root,
+  queuedRobots:()=>conceptQueue.map(item=>item.robot),
   refresh(){
    renderLibrary()
    renderProfiles()

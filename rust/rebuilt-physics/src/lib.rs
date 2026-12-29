@@ -313,7 +313,7 @@ impl Output {
 
 #[no_mangle]
 pub extern "C" fn abi() -> u32 {
-    3
+    4
 }
 
 #[no_mangle]
@@ -642,6 +642,7 @@ pub extern "C" fn step() -> u32 {
     let (state, out, field) = unsafe { (&mut STATE, &mut OUT, &FIELD) };
     out.clear();
     state.cursor = 0;
+    let mut visits = [0u8; CAP];
     while state.cursor < state.queued {
         let id = state.queue[state.cursor];
         state.cursor += 1;
@@ -649,6 +650,11 @@ pub extern "C" fn step() -> u32 {
             continue;
         }
         let id = id as usize;
+        // As in Fuel.step, defer a repeated wake cycle to the next physics step.
+        if visits[id] >= 16 {
+            continue;
+        }
+        visits[id] += 1;
         out.mark(id);
         let mut f = state.piece[id];
         if field.bump(f.x, f.y) {
