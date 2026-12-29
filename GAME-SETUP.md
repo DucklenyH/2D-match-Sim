@@ -37,6 +37,11 @@ For every fact below, give the page or rule ID, units and interpretation.
 Mark estimates and omitted rules explicitly. Never borrow a previous year's thresholds.
 
 - Draw the field in metres. Locate starts, pieces, obstacles, clearances, targets and protected zones.
+- **Work out how the two halves relate before writing coordinates.** Some fields are mirrored across the centre line
+  (the same element is on the same long side for both alliances). Others are rotated by 180° (it is on opposite
+  long sides). It changes every season, and single elements can break the pattern. Read it from the manual's top
+  view. For each element, list the end and the long side for red *and* for blue.
+- Look at the drawings as images, not only at extracted text. Many positions exist only in figures.
 - Separate control periods, transition delays, scoring windows and the instants when status is judged.
 - Tabulate points by phase, bonuses, multipliers and tie rules. Separate playoff scoring from ranking points.
 - Give every target its capacity, and what blocks or unlocks it.
@@ -66,6 +71,9 @@ Copy code patterns from other games, never their robot numbers or strategy concl
 
 Copy the test patterns of an existing game. Add your suite to `package.json` under `scripts.test`.
 
+- Draw the simulator's field from above and compare it with the manual's top view, element by element, for both
+  alliances. Do this before running a match and save the picture. Colour-swap tests cannot find a wrong layout,
+  because a wrong field can still be fair. Add a test for the end and long side of each element.
 - Hand-score small cases. Test just before, at and after each deadline.
 - Add a test-only check at every step that supply, floor, held, airborne, scored and lost pieces add up.
 - Repeat each seed. Recorded and headless matches must agree on scores, results and final robots.
@@ -362,6 +370,7 @@ what the third robot's job is, its scoring mix, and the assumptions it
 depends on. Say how it changed during training. Call it the strongest strategy found in this simulator, never
 the best possible one. List what you could not check.
 
+- [ ] The simulator's field matches the manual's top view for both alliances.
 - [ ] Rules cited, estimates labelled with low, middle and high values, sources dated.
 - [ ] Every trained, tested and reported alliance follows the draft rule. The third robot really is weaker.
 - [ ] Every limit on an elite robot has a rule or physics reason.
