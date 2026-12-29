@@ -241,3 +241,25 @@ test('confidence promotion accepts steady gains and rejects gains within match n
  // A small average gain that is well inside the noise.
  assert.equal((await result(i=>i%2?41:-39)).promoted,false)
 })
+
+test('an alliance rule limits every trial and championship to drafted alliances',async()=>{
+ const base=trainingGame(),rule=team=>team.filter(robot=>/^Third/.test(robot.name)).length===1
+ const names=['Top 1','Top 2','Third 1','Top 3','Top 4','Third 2','Top 5','Top 6','Third 3','Third 4']
+ base.allianceAllowed=rule
+ try{
+  const state=createEvolution(names.map(name=>({name})),base)
+  enableHall(state)
+  const seen=new Set()
+  const play=({robots})=>{
+   assert.ok(rule(robots.slice(0,3))&&rule(robots.slice(3)))
+   robots.forEach(robot=>seen.add(robot.name))
+   return {red:1,blue:0,actions:base.actions.map(()=>1)}
+  }
+  while(state.generation<10)await evaluateChallenger(state,play)
+  await challengeHall(state,play)
+  assert.equal(seen.size,10)
+  assert.ok(state.hall.matches>0)
+  base.allianceAllowed=()=>false
+  await assert.rejects(async()=>evaluateChallenger(state,play),/cannot form alliances/)
+ }finally{delete base.allianceAllowed}
+})

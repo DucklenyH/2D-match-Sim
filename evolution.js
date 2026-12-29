@@ -36,6 +36,22 @@ export function createEvolution(robots,game=trainingGame()){
  return state
 }
 
+// Redraw until both alliances could have come out of a playoff draft. Games without
+// an `allianceAllowed` rule keep their first draw, so older runs replay unchanged.
+function drafted(draw,robots,game){
+ let ids=draw()
+ if(!game.allianceAllowed)return ids
+ const fits=()=>[0,3].every(start=>{
+  const team=ids.slice(start,start+3)
+  return !team.length||game.allianceAllowed(team.map(id=>robots[id]))
+ })
+ for(let attempt=0;attempt<1000;attempt++){
+  if(fits())return ids
+  ids=draw()
+ }
+ throw Error('This roster cannot form alliances that satisfy allianceAllowed')
+}
+
 // Archive the complete lineup. Mixing the best individual results can lose
 // complementary roles that made those robots effective together.
 export function enableHall(state,founders=state.entries.map(entry=>strategyRobot(entry,entry,gameOf(state))),source=null){
@@ -59,7 +75,13 @@ export async function challengeHall(state,play){
  const jobs=[]
  const rounds=Math.max(hall.rounds??12,Math.ceil(robots.length/3))
  for(let round=0;round<rounds;round++){
-  const ids=[0,1,2].map(i=>order[(round*3+i)%order.length])
+  // The first robot rotates, so every design plays even when a draft rule redraws its partners.
+  let first=true
+  const ids=drafted(()=>{
+   if(first){first=false;return [0,1,2].map(i=>order[(round*3+i)%order.length])}
+   const lead=order[round%order.length],rest=order.filter(id=>id!==lead)
+   return [lead,...[0,1].map(()=>rest.splice(Math.floor(random()*rest.length),1)[0])]
+  },robots,gameOf(state))
   const team=ids.map(id=>robots[id])
   const rival=ids.map(id=>incumbent.robots[id])
   const seed=Math.floor(random()*2147483648)
@@ -140,12 +162,15 @@ function startPair(state,index,trial){
  const side=(generation+index+trial)%2
  const slot=side*3+(index+trial)%3
  // Draw without replacement until the pool is exhausted, including for small rosters.
- const pool=[],lineup=[]
- for(let i=0;i<6;i++){
-  if(i===slot){lineup.push(index);continue}
-  if(!pool.length)pool.push(...others)
-  lineup.push(pool.splice(Math.floor(random()*pool.length),1)[0])
- }
+ const lineup=drafted(()=>{
+  const pool=[],ids=[]
+  for(let i=0;i<6;i++){
+   if(i===slot){ids.push(index);continue}
+   if(!pool.length)pool.push(...others)
+   ids.push(pool.splice(Math.floor(random()*pool.length),1)[0])
+  }
+  return ids
+ },entries.map(entry=>entry.robot),game)
  return {...challenge,slot,lineup,seed:Math.floor(random()*2147483648)}
 }
 
