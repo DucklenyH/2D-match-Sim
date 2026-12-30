@@ -222,6 +222,10 @@ or map lookup in the step loop; routes on the fixed field computed once; no repl
   without a spot a waiting place off the route. Look in `sim-core` for helpers.
 - Only one partner goes for each loose piece, and only if it can get there first and it is worth the trip.
 - A robot must not flee from a defender. After about half a second of being held up it pushes past. Contact costs time.
+- Test that a defender cannot freeze a working robot just by touching it. Training finds and uses that at once.
+- Picking up from the floor must not be faster than loading at a station through the same mechanism. If it is, loose pieces look far too valuable.
+- When two robots meet exactly evenly, the first in the list goes first. Let the seed decide which alliance is first, partners keeping their
+  order. Then play identical alliances against each other: red minus blue must be zero within its range, also for AUTO alone.
 - Two robots that block each other must both have a way out, and neither colour may always yield.
 
 **Tests worth having:** deadlines just before, at and after; pieces always add up; the same seed gives the same match, recorded or not;
@@ -297,6 +301,7 @@ running out: no full targets, no queues, no traffic. Explain it or fix it.
   spot. Fix that before you believe the result.
 - For defence, measure what the opponents lose and what the defender gives up, fouls included. Let the third robot defend.
 - **Switch off every built-in role and habit, one at a time.** If the score rises, it must be off by default.
+  A habit that costs 3 points shows only with about 150 seeds and ten line-ups.
 - When a plan wins, split the gain by line-up, then remove its parts one at a time and name the part that wins.
 - Print how long each job and phase of a plan was in force over 40 matches. One that never runs is a fault.
 
@@ -318,6 +323,9 @@ Count the points of one full match by hand.
 | Robots with the top endgame result | 45 to 85% | 54 to 88% | High when it is easy or very valuable |
 | Points given away in fouls | 2 to 3 | 2 to 6 | If nobody ever does, force a foul |
 | 10th to 90th percentile of score | 15 to 30% either side of the median | 5 to 25% | Much narrower: do robots miss, fail and get in each other's way? |
+
+Repeat these checks after the last change of behaviour, not before it. Look also at the end of the match: pieces still held, trips started too
+late, and seconds without work at the end of AUTO.
 
 Then run `cargo test --release`. Compare the imitated policy with its built-in parent on matched seeds: they must play the same.
 
