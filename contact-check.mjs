@@ -49,7 +49,7 @@ export function measureContacts(frames,robots,start=180,end=frames.length){
 }
 
 // A result is anything that moves the match on: a pickup, pass, score, or a finished climb.
-const results=['load','coral','algae','collected','scored','passed','transferred','received','stolen','hasGemstone','docked']
+const results=['load','collected','scored','passed','transferred','received','stolen','hasGemstone','docked']
 const mark=bot=>results.map(key=>bot[key]??'').join()
 
 // Time robots waste. Defenders and docked robots are left out, and so is work that ends in a result.

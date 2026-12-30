@@ -11,7 +11,7 @@ export const crystalTraining={
  project:crystalCaverns,
  trials:36,
  confidence:1,
- mutation:8,
+ mutation:2,
  hallRounds:60,
  hallWinRate:.55,
  allianceAllowed(robots){
