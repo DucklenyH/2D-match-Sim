@@ -17,6 +17,13 @@ Use Node 24 or later. Write the rules, assumptions, checks and results in `<GAME
 
 So most of the work is in sections 3 to 7, before training.
 
+**What good looks like, in any game:** every robot is always doing something useful, drives smoothly, and keeps out
+of the others' way. A strategy can turn out different from the real one. Robots that bump, circle or stand around are
+always a fault, so fix that first.
+
+**Work in a fast loop.** Get a simple version running, train 10 generations, watch a few matches, fix the worst thing
+you see, repeat. Keep a test only if it would catch a real fault.
+
 ## 0. Decide what evidence is allowed
 
 - **Blind:** the manual plus anything published before kickoff. Name the manual revision and the cutoff date.
@@ -63,6 +70,15 @@ Check the bot statistics read by `lab.ts` in `batch`. Its `summarize` reports re
 - Give each target its own handling time and success chance. A high or far target is not as easy as a low one.
 - Model time as travel plus alignment plus handling. Travel must respect acceleration and turning.
 - Let contact cost time. A robot being defended, or sharing a narrow lane, should visibly lose seconds.
+- **Make robots plan around moving robots, not only fixed obstacles.** Call `steer` in `traffic.js` between your router
+  and your motion step. It predicts where the others will be over the next second and picks a speed and direction that
+  miss them. Give it every robot's true velocity, goal and wanted velocity from one snapshot per tick, and say whether
+  the field is mirrored or rotated. Pushing robots apart after they touch is not avoidance.
+- **Give partners different places to go.** Steering cannot fix two robots sent to one spot. Space the working spots at
+  each pickup and target by the real robot width, and give robots without a spot a waiting place off the route.
+  `assignSpots` and `queueSpot` in `traffic.js` do this. Call them a few times a second, not every tick.
+- A robot must not flee from a defender or let one herd it across the field. After about half a second of being held up,
+  let it push past.
 - Missed and returned pieces must land somewhere plausible, take time to recover, and sometimes be lost.
 
 To see working examples, open `training-games.js` and follow the imports of any adapter there. A complete
@@ -78,6 +94,9 @@ Copy the test patterns of an existing game. Add your suite to `package.json` und
 - Add a test-only check at every step that supply, floor, held, airborne, scored and lost pieces add up.
 - Repeat each seed. Recorded and headless matches must agree on scores, results and final robots.
 - Swap colours on matched lineups across several hundred seeds. Neither side may have an advantage.
+- Run `node contact-check.mjs <version>`. It reports how long partners and opponents touch, where and during which actions,
+  and how long robots stand or circle without a result. A stall count misses robots that keep bumping, because they
+  are still moving. Partner contact under 1% of TELEOP is reachable without losing score.
 - Log robots trying to move without progress. Replay jams at walls, narrow gaps and contested pickups.
   Two robots that block each other must both have a way out, and neither colour may always yield.
 
@@ -198,6 +217,19 @@ Keep action and feature order stable across saves.
 Include time, margin, distances, inventory, opponents and each partner's activity and load.
 Track incoming pieces and who is free to collect. For opponents use only what a driver could see. Partners may also
 share their plans and reserved targets, as real drive teams do.
+
+**Then make the three robots one alliance.** Robots that each pick their own best action do not become a team.
+
+- Keep one shared state per alliance, updated a few times a second: each robot's job, the pieces and spots it has
+  claimed, who feeds whom, and what the alliance is saving up for. Use only what a drive team could see or say.
+- Let jobs change during the match when the situation changes, with some resistance so they do not flip back and forth.
+- Hand a piece over only to a partner who has agreed to fetch it. Otherwise the sender drops it and picks it up again.
+- For a timed or charged bonus, decide charging, saving and spending together for all three robots. Report the pieces
+  held when it starts and the share of its capacity used. A robot that is saving waits clear of its partners' targets.
+- Do not start a trip that cannot finish before time runs out.
+- Describe all this in a plan: a small JSON object with jobs, when they switch, and bonus policy. The engine gives
+  each job to the robot that suits it. Write several clearly different plans. Section 8 trains them.
+
 The built-in controller should compare expected net points per second using the values from section 3,
 including what the opponent gains. Give it three settings that shift its priorities.
 
@@ -235,7 +267,7 @@ alliance and load it again.
 ## 7. Pass the reality checks before training
 
 Run these with the built-in controller. Pair every comparison: same seeds, both colours, one change at a
-time, at least 400 seeds, with a 95% range. Write each result in `<GAME>.md`. A failed check needs a fix or
+time, with a 95% range. About 40 seeds are enough for a first look. Use 400 only where the answer is close and matters. Write each result in `<GAME>.md`. A failed check needs a fix or
 a written reason, never a tuned total.
 
 **A. Compare the scoring mix, not the total.** Print every scoring category for the best legal
@@ -335,23 +367,27 @@ Require positive mean margin gain of at least one standard error (SE). Mutation 
 Noise can clear this threshold. Accepted changes count decisions, not progress against a fixed opponent.
 With ten robots, one generation is 720 matches. `allianceAllowed` keeps every one of them to legal alliances.
 
-Set `groups:{perGeneration:0,trioShare:.25,complementary:.5}` in your adapter. This turns coordinated group
-challenges off but still lets a robot that switches to a learned strategy start from its own play through
-`imitate`. It needs a new run with at least six robots. Without a `groups` object `imitate` is never called.
-Test the unmutated imitation yourself, because training mutates it at once. Groups cost extra matches and have
-not yet beaten a run without them at equal match budgets. A plan that needs two robots to change together should
-come from section 7E: if a forced plan wins there, put it in the starting strategies.
+**Train the alliance plan as a unit.** Changing one robot at a time cannot find a plan that needs two or three robots
+to change together, because each single step loses. In a toy game with such a plan, single changes gained nothing and
+plan training found it with the same number of matches. Add `alliancePlans` to your adapter. `training-games.js` lists
+the fields. Every robot of an alliance carries the same plan, so it must work for any legal alliance. `starts()` returns
+the plans from section 5, the default first. If it is missing from the adapter, training skips plans without a warning.
 
-Changing one robot at a time cannot find a plan that needs two or three robots to change together. Add
-`alliancePlans` to your adapter to train such plans as units. `training-games.js` lists the fields. Every robot of
-an alliance carries the same plan and the engine gives each robot its job, so the plan must work for any legal
-alliance. Give `starts()` several clearly different plans, the default first. Each generation then runs four plan
-tests after the single-robot changes. A test plays the same three robots, opponents, seeds and colours with both
-plans. It looks at 36 pairs, then needs 1.64 SE on 72 fresh pairs. That adds at least 288 matches per
-generation, 144 more for each plan that passes the first look and 144 more when the current plan changes.
-Read `plans` in the training status. `gain` comes from fresh seeds. `screening` is the first look, so never quote it as
-a gain. `progress` compares the current plan with the first starting plan on seeds that decided nothing.
-About 1 in 100 plans that are no better still gets accepted, so check the final plan as in section 9.
+After the single-robot changes, each generation runs four plan tests. A test plays the same three robots, opponents,
+seeds and colours with both plans: 36 pairs first, then 72 fresh pairs that must gain 1.64 SE. This adds at least 288
+matches per generation. Read `plans` in the training status and check that `tried` rises. `gain` comes from fresh
+seeds. `screening` is the first look, so never quote it as a gain. `progress` compares the current plan with the first
+starting plan on seeds that decided nothing. About 1 in 100 plans that are no better still gets accepted. Give no points
+for a plan you expect to win. It must win on score.
+
+Keep `groups:{perGeneration:0,trioShare:.25,complementary:.5}` as well. It leaves the older random group challenges
+off, because they have not beaten a run without them at equal match budgets, but lets a robot that switches to a
+learned strategy start from its own play through `imitate`. It needs a new run with at least six robots. Test the
+unmutated imitation yourself, because training mutates it at once.
+
+**Compare with the built-in robots early,** after the 10-generation test and again near generation 25: same hardware,
+same seeds, colours swapped. Stop and look for the cause if there is no gain. Judge by these direct matches, not by the
+average score. When both sides learn to block or race each other, average scores fall although the robots play better.
 
 If you later add features, set `savedFeatureCount` so runs saved with the old row length keep that layout.
 With `enableHall`, `challengeHall` tests the roster every ten generations against the title holder.
@@ -421,6 +457,8 @@ depends on. Say how it changed during training. Call it the strongest strategy f
 the best possible one. List what you could not check.
 
 - [ ] The simulator's field matches the manual's top view for both alliances.
+- [ ] Partners rarely touch, and no robot circles or stands around without a reason.
+- [ ] Training tried several alliance plans. List what was tried, accepted and rejected.
 - [ ] Short test runs were watched and checked before the long run. List what they found.
 - [ ] Rules cited, estimates labelled with low, middle and high values, sources dated.
 - [ ] Every trained, tested and reported alliance follows the draft rule. The third robot really is weaker.
@@ -449,7 +487,11 @@ Compare after the blind result is frozen and committed, so the comparison is hon
 - Putting three top robots on one alliance, or letting the third robot be nearly as good as the first.
 - Treating the best robots before kickoff as the limit for the season.
 - Accepting a realistic total without checking where the points came from.
-- Judging a team plan by changing one robot.
+- Judging a team plan by changing one robot, or expecting single-robot changes to discover one.
+- Checking only for stuck robots. Robots that bump all match are never stuck.
+- Sending partners to the same spot and hoping that steering will sort it out.
+- Opening a timed bonus while the alliance holds almost nothing.
+- Reading a lower average score as worse play without playing the robots against each other.
 - Assuming the same success and time at every target.
 - Testing a plan only against the weak starting strategy or only with random partners.
 - Trusting a robot's name. Check what it actually does.
