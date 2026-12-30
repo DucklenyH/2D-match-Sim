@@ -330,11 +330,13 @@ the open doubts are listed. Commit it.
 and that you can explain two or three accepted changes from replays. Then start the long run fresh. An error in field or rules found
 later makes the results invalid: stop, fix, restart.
 
-**Settings.** The trainer uses 36 pairs per change, one standard error of gain, and a Hall of earlier champions as opponents.
+**Settings.** A change is first tested on 36 match pairs. If it gains at least one standard error, it must win again on 144 fresh pairs (72 for a
+plan) by 1.64 standard errors. This keeps lucky changes out. A robot change that alters nothing in its first six pairs is replaced by another.
+A Hall of earlier champions supplies part of the opponents.
 - **Choose the mutation size by test.** Play about 30 random changes of a robot against their parent. If the average change loses more than about
   1 point in 100, halve it and test again. Changes that are too big only test broken robots.
 - List which choices training can change: policy, tuning, plan, AUTO. If an important one is missing, add it first.
-- Ten robots play 720 matches per generation, plus at least 288 for plans. A plan test plays the same robots with both plans, 36 pairs and
+- Ten robots play at least 720 matches per generation, plus at least 288 for plans. A plan test plays the same robots with both plans, 36 pairs and
   then 72 fresh pairs. Give no plan a bonus for being the one you expect.
 - One plan has to work for every legal alliance. If a plan suits only some line-ups, let the plan say for which robots it is.
 

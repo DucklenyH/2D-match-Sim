@@ -52,7 +52,7 @@ export function mountTraining(main,{version,api,esc,tryAtR1,save,library,queued}
    <p data-plans hidden></p>
    <h3>Current strategies</h3>
    <div class="result-table"><table><thead><tr><th>Robot</th><th>Promotions</th><th>Last individual challenger</th><th>Current strategy · decisions</th><th>Use strategy</th></tr></thead><tbody></tbody></table></div>
-   <p>Challengers face <span data-trials></span> paired trials across all stations. Promotion requires an average gain of at least one standard error.</p>
+   <p>Challengers face <span data-trials></span> paired trials across all stations. A challenger that gains there must win again on 144 fresh pairs before it is kept.</p>
    <p>Points show the challenger’s average change in alliance score margin. Learned strategies show decision frequencies. Adaptive strategies show controller settings.</p>
   </section>
   <section class="pad" data-setup hidden>
