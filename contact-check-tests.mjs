@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {measureContacts,defending} from './contact-check.mjs'
+import {measureContacts,measureWaste,defending} from './contact-check.mjs'
 
 const robots=Array.from({length:6},()=>({size:.8}))
 const far=[[1,1],[1,4],[1,7],[15,1],[15,4],[15,7]]
@@ -31,4 +31,20 @@ test('counts a close pass without contact as a near miss, not a bump',()=>{
  assert.equal(r.nearMisses,1);assert.equal(r.partnerHits,0)
  const hit=measureContacts([frame({1:[1.8,1]}),frame({1:[1.95,1]}),frame()],robots,0)
  assert.equal(hit.nearMisses,0)
+})
+const track=(length,place)=>Array.from({length},(_,t)=>({bots:far.map(([x,y],i)=>({x,y,load:0,action:i?'Defend':'Drive',...(i?{}:place(t))}))}))
+test('standing counts as waste unless it ends in a result',()=>{
+ assert.equal(measureWaste(track(40,()=>({x:1,y:1})),0).standing,40)
+ assert.equal(measureWaste(track(40,t=>({x:1,y:1,load:+(t>=39)})),0).standing,0)
+ assert.equal(measureWaste(track(40,()=>({x:1,y:1,docked:true})),0).standing,0)
+ assert.equal(measureWaste(track(40,()=>({x:1,y:1,action:'Defend scorer'})),0).activeTicks,0)
+})
+test('driving back and forth is waste, driving somewhere is not',()=>{
+ const back=measureWaste(track(61,t=>({x:3+Math.abs(t%10-5)*.3,y:1})),0)
+ const there=measureWaste(track(61,t=>({x:1+t*.2,y:1})),0)
+ assert(back.wandering>=40);assert.equal(there.wandering,0);assert.equal(there.standing,0)
+})
+test('long gaps without a result count beyond fifteen seconds',()=>{
+ const r=measureWaste(track(400,t=>({x:1+t*.03,y:1,load:+(t>=100)})),0)
+ assert.equal(r.slack,150);assert.equal(r.longest,30)
 })
