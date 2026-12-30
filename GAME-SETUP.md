@@ -93,7 +93,10 @@ yet. An idea that looks bad still gets a row.
 
 **AUTO needs its own list.** For every start position: which orders of pieces are reachable in time, and the best target for each
 piece in AUTO points. Then what happens when a piece is gone, a pickup or shot misses, or a partner is in the way. Each case
-needs a next step. All three robots keep working while there is something useful to do.
+needs a next step. All three robots keep working while there is something useful to do. Include what human players may do in AUTO.
+
+**Make a time budget in seconds for AUTO:** each drive, pickup, alignment and release for each robot, up to the end. If one more piece
+misses by a second or two, find out which part costs the time and whether a top team would accept that.
 
 **Give every row a verdict** in `<GAME>.md`: action, start, end, settings, rule, time and points estimate, verdict.
 
@@ -130,7 +133,8 @@ If you correct a rule or the field later, keep the old sheet with its date and m
 
 **Start from what one robot can do.** List every job. Design your first robot to do **all** the important ones, then check that it is
 buildable inside the size, height and class limits. For each limit you add, name the rule, space or physics that forces it.
-"Doing two things makes it slow" and "a specialist would be faster" are guesses. Test them against each other. Kickoff estimates
+"Doing two things makes it slow" and "a specialist would be faster" are guesses. Test them against each other. The same holds for third
+robots: at the top level a third robot is a complete robot that is slower and less reliable, not one that lacks a whole mechanism. Kickoff estimates
 are usually too low and too specialised: in 2019 and 2023 top teams scored 25 to 38% more at Championship than at their first event.
 
 **Roster of ten:**
@@ -155,7 +159,7 @@ the next three are legal alliances. For a second level (district championship), 
 | --- | --- | --- | --- |
 | Drive speed | 15 to 18 ft/s | 12 to 15 ft/s | Good, from team binders |
 | Average speed over a trip | 50 to 70% of top speed, lower on short trips | 40 to 55% | Compute it from acceleration |
-| Pickup + alignment + release, together | 1.5 to 3 s | 4 to 7 s | Thin |
+| Pickup + alignment + release, together | 1.5 to 3 s, part of it while still driving | 4 to 7 s | Thin |
 | Success, placing by contact | .93 to .98 | .85 to .93 | Thin |
 | Success, shooting or throwing | .90 to .98, falling with distance | .60 to .85 | Thin |
 | Endgame success when tried, simple | .85 to .97 | .50 to .85 | Medium |
@@ -179,7 +183,8 @@ Export a project with `game.version`, `seed` and six robots (red first). Impleme
 example game's files for the pattern.
 
 - Give each target its own handling time and success chance, and check that the robot can reach it.
-- Time is travel plus alignment plus handling. Respect acceleration and turning.
+- Time is travel plus alignment plus handling. Respect acceleration and turning. **Good robots prepare while they drive:** they raise,
+  aim and open before they arrive. Only what is left after arriving costs extra time.
 - Missed, dropped and returned pieces land somewhere plausible, take time to recover, and can be picked up again by anyone.
 - An award that is judged at the end can still be lost before the end.
 - Fouls need a clear case that triggers them and one that just does not.
@@ -220,7 +225,7 @@ plans, from the list in section 2. Every setting needs validation, a readable de
 that can switch it on, off and change it. When two conditions are true at once, say which wins.
 
 **AUTO is a list of choices, checked again after every step, not a script.** The partners share out the pieces before the start and again
-whenever one is gone, a pickup or shot fails, or somebody is late.
+whenever one is gone, a pickup or shot fails, or somebody is late. AUTO may use every action that TELEOP has, unless a rule forbids it.
 
 **Fill in three more columns of the action table:**
 
@@ -365,7 +370,7 @@ Copy this list into `<GAME>.md` with the evidence for each line. The work is not
 - [ ] Every action has a verdict. Every built one works, can be chosen and changed by training, and has a forced result.
 - [ ] Every number that decides a strategy has a reason, a range and the value where the answer flips. Human players included.
 - [ ] No built-in habit loses points. The winning part of the winning plan is named.
-- [ ] AUTO uses the best targets and carries on when a piece is gone.
+- [ ] AUTO uses the best targets, carries on when a piece is gone, and has a time budget for each robot.
 - [ ] Partners rarely touch, and every long stop or circle is explained.
 - [ ] Checks A to I on this exact version. A, C and E again after training.
 - [ ] Every alliance follows the draft rule, and the third robot really is weaker.
