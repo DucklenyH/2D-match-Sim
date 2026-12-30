@@ -1,0 +1,387 @@
+// Local traffic control for round robots on a flat field. No dependencies, no
+// state between calls, no random numbers. Geometry and driving only.
+//
+// steer(robot, want, others, options) -> { vx, vy }
+//   Call once per robot per tick, after the router and before the motion step.
+//   Use the same snapshot of positions and velocities for every robot of a tick.
+//   robot   { id, side: 0|1, x, y, vx, vy, r, speed, acceleration, priority?, goal? }
+//           vx, vy is the true current velocity. A higher priority goes first.
+//           goal { x, y } is where the robot will stop. Pass it whenever known:
+//           it decides who goes first and stops needless dodging near the goal.
+//   want    { vx, vy } what the router asks for, static obstacles already avoided.
+//   others  the other robots, same shape (the robot itself is skipped by id), plus
+//           fixed: true   parked, docked or working in place; it will not move
+//           ignore: true  this robot may touch it
+//           want          optional { vx, vy }, what that robot's router last asked for.
+//                         It sharpens the forecast of robots that just start or turn.
+//   options { dt = 0.05, horizon = 1.2, margin = 0.08, clear?, symmetry = "mirror", tie = 0 }
+//           clear(x, y, r) is true when a circle there touches no wall or solid.
+//           symmetry ("mirror" | "rotate") and tie (0 | 1) only settle exact ties:
+//           the first says which way to pass something dead ahead, the second flips
+//           who goes first when two robots are equal in everything but id.
+//   Returns want unchanged when the way is free. Otherwise it returns a velocity
+//   that the robot can reach within dt at its acceleration.
+//
+// assignSpots(robots, spots, previous?, cost?, options?) -> number[]
+//   For each robot the index of its own spot, or -1 when it must queue.
+//   previous  the last result, in the order of robots (missing or -1: none)
+//   cost      (robot, spot, spotIndex) => number, lower is better, Infinity forbids.
+//             The default is the distance in metres.
+//   options   { gap = 0.1, stick = 1 }: free space between two robots at their
+//             spots, and how much cheaper a new plan must be before a robot changes.
+//
+// queueSpot(robot, spot, options?) -> { x, y }
+//   A waiting place near spot { x, y }, clear of a robot working there and of the
+//   straight way out of it.
+//   options   { exit?: {x, y}, r = robot.r, gap = 0.25, taken = [], clear?, previous?,
+//               symmetry = "mirror" }
+//             exit is a point the leaving robot drives to, r the working robot's
+//             radius, taken a list of { x, y, r } to stay clear of (other queue
+//             places, parked robots), previous the last answer (kept while valid).
+
+const STEPS = 6;
+const FRACTION = [0.07, 0.17, 0.3, 0.47, 0.7, 1];
+const MAX_OTHERS = 32;
+const TIME = new Float64Array(STEPS);
+const EARLY = new Float64Array(STEPS);
+
+// Candidate directions, as turns away from the wanted direction, smallest first.
+const TURNS = [10, 20, 32, 46, 62, 80, 100, 130];
+const COS = TURNS.map(a => Math.cos(a * Math.PI / 180));
+const SIN = TURNS.map(a => Math.sin(a * Math.PI / 180));
+
+// Working memory, reused by every call.
+const near = new Array(MAX_OTHERS).fill(null);
+const nearDistance = new Float64Array(MAX_OTHERS);
+const reach = new Float64Array(MAX_OTHERS);      // sum of the radii
+const room = new Float64Array(MAX_OTHERS);       // wanted free space
+const yields = new Uint8Array(MAX_OTHERS);       // 1: the other should give way to us
+const pathX = new Float64Array(MAX_OTHERS * STEPS);
+const pathY = new Float64Array(MAX_OTHERS * STEPS);
+let count = 0;
+let px = 0, py = 0, ux = 0, uy = 0, accel = 1, span = 1;
+let patience1 = 0, patience2 = 1;
+let blocker = -1;
+
+function later(a, b) {
+  if (typeof a === "number" && typeof b === "number") return a > b;
+  return String(a) > String(b);
+}
+
+// True when a goes before b. Every rule but the last is a plain length, so it does
+// not change when the field is mirrored or turned.
+function goesFirst(a, b, tie) {
+  const pa = a.priority || 0, pb = b.priority || 0;
+  if (pa !== pb) return pa > pb;
+  const ga = a.goal, gb = b.goal;
+  if (ga && gb) {
+    // Whoever stands on the other's goal has to get out first.
+    const space = a.r + b.r + 0.3;
+    const aOnB = Math.hypot(a.x - gb.x, a.y - gb.y) - space;
+    const bOnA = Math.hypot(b.x - ga.x, b.y - ga.y) - space;
+    if ((aOnB < 0) !== (bOnA < 0)) return aOnB < 0;
+    // The one closer to its goal goes first. Going first brings it closer still,
+    // so the order holds from tick to tick.
+    const gap = Math.hypot(a.x - ga.x, a.y - ga.y) - Math.hypot(b.x - gb.x, b.y - gb.y);
+    if (Math.abs(gap) > 1e-6) return gap < 0;
+  } else if (ga || gb) return !!ga;
+  return later(b.id, a.id) !== !!tie;
+}
+
+// Worst predicted conflict for the velocity (vx, vy), as a cost. The robot changes
+// speed at its real acceleration, so the path bends before it runs straight.
+// limit is how far it can go before it stops at its goal. Gives up above budget.
+function conflict(vx, vy, limit, budget) {
+  const dx = vx - ux, dy = vy - uy;
+  const ramp = Math.hypot(dx, dy) / accel;
+  let total = 0;
+  blocker = -1;
+  let worst = 0;
+  for (let i = 0; i < count; i++) {
+    const R = reach[i], m = room[i], now = nearDistance[i];
+    const touch = now < R ? now - 1e-3 : R;
+    const wide = now < R + m ? now - 1e-3 : R + m;
+    let x0 = near[i].x - px, y0 = near[i].y - py;
+    let cost = 0;
+    for (let k = 0, j = i * STEPS; k < STEPS; k++, j++) {
+      const t = TIME[k];
+      let mx, my;
+      if (t < ramp) {
+        const q = 0.5 * t * t / ramp;
+        mx = ux * t + dx * q; my = uy * t + dy * q;
+      } else {
+        const q = 0.5 * ramp;
+        mx = vx * t - dx * q; my = vy * t - dy * q;
+      }
+      if (limit < 1e8) {
+        const far = mx * mx + my * my;
+        if (far > limit * limit) { const s = limit / Math.sqrt(far); mx *= s; my *= s; }
+      }
+      const x1 = pathX[j] - mx, y1 = pathY[j] - my;
+      const ex = x1 - x0, ey = y1 - y0;
+      const ee = ex * ex + ey * ey;
+      let s = ee > 1e-12 ? -(x0 * ex + y0 * ey) / ee : 0;
+      s = s < 0 ? 0 : s > 1 ? 1 : s;
+      const cx = x0 + ex * s, cy = y0 + ey * s;
+      const dd = cx * cx + cy * cy;
+      if (dd < wide * wide) {
+        const d = Math.sqrt(dd);
+        let c = 0.9 * (wide - d) / m;
+        if (c > 0.9) c = 0.9;
+        if (d < touch) c += 6 + 4 * (touch - d) / R;
+        c *= EARLY[k];
+        if (yields[i]) {
+          const p = (t - patience1) / (patience2 - patience1);
+          c *= p <= 0 ? 1 : p >= 1 ? 0.06 : 1 - 0.94 * p;
+        }
+        if (c > cost) cost = c;
+      }
+      if (k === 1 && now < R + m) {
+        // Already too close: prefer whatever opens the gap soonest.
+        const open = R + m - Math.sqrt(x1 * x1 + y1 * y1);
+        if (open > 0) cost += (now < R ? 12 : 3) * open / (m + 0.1);
+      }
+      x0 = x1; y0 = y1;
+    }
+    if (cost > worst) { worst = cost; blocker = i; }
+    total += cost;
+    if (total > budget) return total;
+  }
+  return total;
+}
+
+// Cost of leaving the routed path towards a wall or solid element.
+function walls(vx, vy, r, clear) {
+  const dx = vx - ux, dy = vy - uy;
+  const ramp = Math.hypot(dx, dy) / accel;
+  for (let k = 0; k < 3; k++) {
+    const t = k === 0 ? 0.14 : k === 1 ? 0.32 : 0.6;
+    let mx, my;
+    if (t < ramp) {
+      const q = 0.5 * t * t / ramp;
+      mx = ux * t + dx * q; my = uy * t + dy * q;
+    } else {
+      mx = vx * t - dx * 0.5 * ramp; my = vy * t - dy * 0.5 * ramp;
+    }
+    if (!clear(px + mx, py + my, r)) return k === 0 ? 6 : k === 1 ? 3.5 : 1;
+  }
+  return 0;
+}
+
+export function steer(robot, want, others, options) {
+  const dt = options && options.dt || 0.05;
+  const horizon = options && options.horizon || 1.2;
+  const margin = options && options.margin !== undefined ? Math.max(options.margin, 0.01) : 0.08;
+  const tie = options && options.tie || 0;
+  const top = robot.speed, goal = robot.goal;
+  px = robot.x; py = robot.y; ux = robot.vx; uy = robot.vy;
+  accel = robot.acceleration;
+  let wx = want.vx, wy = want.vy;
+  if (span !== horizon || TIME[0] === 0) {
+    span = horizon;
+    for (let k = 0; k < STEPS; k++) {
+      TIME[k] = FRACTION[k] * horizon;
+      EARLY[k] = 1.3 - 0.6 * FRACTION[k];
+    }
+  }
+
+  // Keep the robots that could matter within the horizon, nearest first, so the
+  // answer does not depend on the order of the list.
+  count = 0;
+  const myReach = Math.max(top, Math.hypot(ux, uy)) * horizon;
+  for (let n = 0; n < others.length; n++) {
+    const o = others[n];
+    if (o.ignore || o.id === robot.id || count === MAX_OTHERS) continue;
+    const gx = o.x - px, gy = o.y - py;
+    const d = Math.sqrt(gx * gx + gy * gy);
+    const oReach = o.fixed ? 0 : (o.want ? Math.max(o.speed, Math.hypot(o.vx, o.vy)) : Math.hypot(o.vx, o.vy)) * horizon;
+    if (d > robot.r + o.r + margin + myReach + oReach) continue;
+    let i = count++;
+    while (i > 0 && (nearDistance[i - 1] > d || nearDistance[i - 1] === d && later(near[i - 1].id, o.id))) {
+      near[i] = near[i - 1]; nearDistance[i] = nearDistance[i - 1]; i--;
+    }
+    near[i] = o; nearDistance[i] = d;
+  }
+  if (count === 0) return { vx: wx, vy: wy };
+
+  const toGoal = goal ? Math.hypot(goal.x - px, goal.y - py) : 1e9;
+  let holding = false;
+  for (let i = 0; i < count; i++) {
+    const o = near[i], R = robot.r + o.r;
+    reach[i] = R; room[i] = margin;
+    yields[i] = !o.fixed && goesFirst(robot, o, tie) ? 1 : 0;
+    if (goal) {
+      const og = Math.hypot(o.x - goal.x, o.y - goal.y);
+      const pace = o.fixed ? 0 : Math.hypot(o.vx, o.vy);
+      if (og >= R && (o.fixed || pace < 0.3)) room[i] = Math.min(margin, Math.max(0.01, og - R));
+      // Somebody is on our goal: come up and wait instead of circling it.
+      if (og < R - 1e-3 && og < toGoal && (o.fixed || pace < 0.5)) {
+        const free = nearDistance[i] - R - margin - 0.15;
+        const most = free > 0 ? Math.sqrt(1.4 * accel * free) : 0;
+        const w = Math.hypot(wx, wy);
+        if (w > most) { wx *= most / w; wy *= most / w; }
+        holding = true;
+      }
+    }
+    let ox = 0, oy = 0, ax = 0, ay = 0, ramp = 0, stop = 1e9;
+    if (!o.fixed) {
+      ox = o.vx; oy = o.vy;
+      if (o.want && !yields[i]) { ax = o.want.vx - ox; ay = o.want.vy - oy; ramp = Math.hypot(ax, ay) / o.acceleration; }
+      if (o.goal) {
+        const hx = o.goal.x - o.x, hy = o.goal.y - o.y, h = Math.hypot(hx, hy);
+        const ex = ox + ax, ey = oy + ay;
+        if (ex * hx + ey * hy > 0.9 * h * Math.hypot(ex, ey)) stop = h;
+      }
+    }
+    for (let k = 0, j = i * STEPS; k < STEPS; k++, j++) {
+      const t = TIME[k];
+      let mx, my;
+      if (t < ramp) { const q = 0.5 * t * t / ramp; mx = ox * t + ax * q; my = oy * t + ay * q; }
+      else { mx = (ox + ax) * t - ax * 0.5 * ramp; my = (oy + ay) * t - ay * 0.5 * ramp; }
+      const far = mx * mx + my * my;
+      if (far > stop * stop) { const s = stop / Math.sqrt(far); mx *= s; my *= s; }
+      pathX[j] = o.x - px + mx; pathY[j] = o.y - py + my;
+    }
+  }
+  const scale = Math.sqrt(2 * robot.r / accel);
+  patience1 = 0.9 * scale; patience2 = 1.7 * scale;
+
+  const w = Math.hypot(wx, wy);
+  let limit = 1e9;
+  if (goal && w > 1e-9 && wx * (goal.x - px) + wy * (goal.y - py) > 0.9 * w * toGoal) limit = toGoal;
+  let best = conflict(wx, wy, limit, 1e9);
+  if (best < 1e-9) return { vx: wx, vy: wy };
+
+  // Waiting is fine while the other one is moving off. Something that stands still
+  // has to be driven around.
+  const b = near[blocker];
+  const pace = b.fixed ? 0 : Math.hypot(b.vx, b.vy) / (0.5 * top);
+  const idle = holding ? 0 : 0.1 + 0.7 * (pace < 1 ? 1 - pace : 0);
+  // Directions are measured from the wanted one, or from the nearest robot.
+  let fx, fy;
+  if (w > 1e-6) { fx = wx / w; fy = wy / w; }
+  else if (nearDistance[blocker] > 1e-9) { fx = (px - b.x) / nearDistance[blocker]; fy = (py - b.y) / nearDistance[blocker]; }
+  else { fx = 1; fy = 0; }
+  const hand = options && options.symmetry === "rotate" || !robot.side ? 1 : -1;
+  const clear = options && options.clear;
+  let r = robot.r, solid = !!clear;
+  if (solid && !clear(px, py, r)) { r *= 0.9; solid = clear(px, py, r); }
+
+  let bx = wx, by = wy;
+  best += 0.12 * Math.hypot(wx - ux, wy - uy) / top;
+  // Rings: full speed, half speed; then slower along the path, stopping, backing off.
+  for (let ring = 0; ring < 3; ring++) {
+    const s = ring === 0 ? top : ring === 1 ? 0.55 * top : 0.25 * top;
+    for (let n = -2; n < TURNS.length * 2; n++) {
+      let vx, vy, onPath = false;
+      if (n === -2) {
+        const q = ring === 0 ? 0.7 : ring === 1 ? 0.4 : 0;
+        vx = wx * q; vy = wy * q; onPath = true;
+      } else if (n === -1) { vx = -fx * s; vy = -fy * s; }
+      else {
+        const c = COS[n >> 1] * s, q = (n & 1 ? -hand : hand) * SIN[n >> 1] * s;
+        vx = fx * c - fy * q; vy = fy * c + fx * q;
+      }
+      const along = vx * fx + vy * fy;
+      const across = Math.abs(vx * fy - vy * fx);
+      const size = Math.sqrt(vx * vx + vy * vy);
+      let cost = (along < w ? w - along : 0.8 * (along - w)) + 0.35 * across + (size < w ? idle * (w - size) : 0);
+      cost = (cost + 0.12 * Math.hypot(vx - ux, vy - uy)) / top;
+      if (cost >= best - 1e-9) continue;
+      cost += conflict(vx, vy, onPath ? limit : 1e9, best - cost);
+      if (cost >= best - 1e-9) continue;
+      if (solid && !onPath) {
+        cost += walls(vx, vy, r, clear);
+        if (cost >= best - 1e-9) continue;
+      }
+      best = cost; bx = vx; by = vy;
+    }
+  }
+  const dx = bx - ux, dy = by - uy, change = Math.hypot(dx, dy), most = accel * dt;
+  if (change > most) { bx = ux + dx * most / change; by = uy + dy * most / change; }
+  return { vx: bx, vy: by };
+}
+
+export function assignSpots(robots, spots, previous, cost, options) {
+  const gap = options && options.gap !== undefined ? options.gap : 0.1;
+  const stick = options && options.stick !== undefined ? options.stick : 1;
+  const n = robots.length;
+  // Each robot's allowed spots, cheapest first. A robot rarely needs more than the
+  // cheapest few, because each other robot can only block spots near its own.
+  const plans = robots.map((robot, index) => {
+    const list = [];
+    for (let s = 0; s < spots.length; s++) {
+      let c = cost ? cost(robot, spots[s], s) : Math.hypot(spots[s].x - robot.x, spots[s].y - robot.y);
+      if (!(c < Infinity)) continue;
+      if (previous && previous[index] === s) c -= stick;
+      list.push({ s, c });
+    }
+    list.sort((a, b) => Math.abs(a.c - b.c) > 1e-9 ? a.c - b.c : a.s - b.s);
+    return { robot, index, list: list.slice(0, 16) };
+  });
+  plans.sort((a, b) => (b.robot.priority || 0) - (a.robot.priority || 0) || (later(a.robot.id, b.robot.id) ? 1 : -1));
+  const chosen = new Array(n).fill(-1), answer = new Array(n).fill(-1);
+  const floor = new Array(n + 1).fill(0);
+  for (let i = n - 1; i >= 0; i--) floor[i] = floor[i + 1] + (plans[i].list.length ? Math.min(plans[i].list[0].c, 1e6) : 1e6);
+  let best = Infinity;
+  const search = (i, sum) => {
+    if (sum + floor[i] >= best - 1e-9) return;
+    if (i === n) { best = sum; for (let k = 0; k < n; k++) answer[k] = chosen[k]; return; }
+    const { robot, list } = plans[i];
+    for (const { s, c } of list) {
+      let free = true;
+      for (let k = 0; k < i && free; k++) {
+        if (chosen[k] < 0) continue;
+        const o = spots[chosen[k]];
+        free = chosen[k] !== s && Math.hypot(o.x - spots[s].x, o.y - spots[s].y) >= robot.r + plans[k].robot.r + gap - 1e-9;
+      }
+      if (!free) continue;
+      chosen[i] = s;
+      search(i + 1, sum + c);
+    }
+    chosen[i] = -1;
+    // Queueing costs more than any spot, and most for the highest priority.
+    search(i + 1, sum + 1e6 + 1e3 * (robot.priority || 0));
+  };
+  search(0, 0);
+  const result = new Array(n).fill(-1);
+  for (let k = 0; k < n; k++) result[plans[k].index] = answer[k];
+  return result;
+}
+
+export function queueSpot(robot, spot, options = {}) {
+  const { exit, r = robot.r, gap = 0.25, taken = [], clear, previous, symmetry } = options;
+  const keep = r + robot.r + gap;
+  let ex = 0, ey = 0, length = 0;
+  if (exit) { ex = exit.x - spot.x; ey = exit.y - spot.y; length = Math.hypot(ex, ey); }
+  const valid = (x, y, slack) => {
+    const dx = x - spot.x, dy = y - spot.y;
+    if (Math.hypot(dx, dy) < keep - slack) return false;
+    if (length > 1e-9) {
+      const s = Math.max(0, Math.min(1, (dx * ex + dy * ey) / (length * length)));
+      if (Math.hypot(dx - ex * s, dy - ey * s) < keep - slack) return false;
+    }
+    for (const t of taken) if (Math.hypot(x - t.x, y - t.y) < robot.r + (t.r || robot.r) + 0.1 - slack) return false;
+    return !clear || clear(x, y, robot.r);
+  };
+  if (previous && valid(previous.x, previous.y, 0.05)) return { x: previous.x, y: previous.y };
+  // Rings around the spot, measured from the way out or from the robot.
+  let fx = ex, fy = ey, f = length;
+  if (f < 1e-9) { fx = robot.x - spot.x; fy = robot.y - spot.y; f = Math.hypot(fx, fy); }
+  if (f < 1e-9) { fx = robot.side ? -1 : 1; fy = 0; f = 1; }
+  fx /= f; fy /= f;
+  const hand = symmetry === "rotate" || !robot.side ? 1 : -1;
+  let best = Infinity, x = robot.x, y = robot.y;
+  for (let ring = 0; ring < 6; ring++) {
+    const d = keep + 0.02 + ring * 0.4;
+    for (let k = 0; k < 24; k++) {
+      const turn = ((k + 1) >> 1) * (k & 1 ? hand : -hand) * Math.PI / 12;
+      const c = Math.cos(turn), s = Math.sin(turn);
+      const qx = spot.x + (fx * c - fy * s) * d, qy = spot.y + (fy * c + fx * s) * d;
+      const cost = Math.hypot(qx - robot.x, qy - robot.y) + 1.5 * d;
+      if (cost >= best - 1e-9 || !valid(qx, qy, 0)) continue;
+      best = cost; x = qx; y = qy;
+    }
+  }
+  return { x, y };
+}
