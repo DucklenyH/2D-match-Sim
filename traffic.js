@@ -60,7 +60,7 @@ const SPREAD = 6.5;          // getting out of the margin
 const ACROSS = 0.65;       // sideways speed
 const OVER = 1.05;          // more speed than wanted
 const WAIT = 0.1;          // waiting for a robot that moves off
-const STUCK = 0.75;         // added when it stands still
+const STUCK = 1;           // added when it stands still
 const SMOOTH = 0.12;       // change of velocity
 const TIME = new Float64Array(STEPS);
 const EARLY = new Float64Array(STEPS);
@@ -73,6 +73,8 @@ const SIN = TURNS.map(a => Math.sin(a * Math.PI / 180));
 // Working memory, reused by every call.
 const near = new Array(MAX_OTHERS).fill(null);
 const nearDistance = new Float64Array(MAX_OTHERS);
+const startX = new Float64Array(MAX_OTHERS);     // place now, from our own
+const startY = new Float64Array(MAX_OTHERS);
 const reach = new Float64Array(MAX_OTHERS);      // sum of the radii
 const room = new Float64Array(MAX_OTHERS);       // wanted free space
 const yields = new Uint8Array(MAX_OTHERS);       // 1: the other should give way to us
@@ -125,7 +127,7 @@ function conflict(vx, vy, limit, budget) {
     const i = order[n];
     const R = reach[i], m = room[i], now = nearDistance[i];
     const wide = R + m;
-    let x0 = near[i].x - px, y0 = near[i].y - py;
+    let x0 = startX[i], y0 = startY[i];
     let cost = 0;
     for (let k = 0, j = i * STEPS; k < STEPS; k++, j++) {
       const t = TIME[k];
@@ -158,7 +160,7 @@ function conflict(vx, vy, limit, budget) {
           const p = (t - patience1) / (patience2 - patience1);
           c *= p <= 0 ? 1 : p >= 1 ? TRUST : 1 - (1 - TRUST) * p;
         }
-        if (c > cost) cost = c;
+        if (c > cost) { cost = c; if (total + cost > budget) return total + cost; }
       }
       if (k === 1 && now < R + m) {
         // Already too close: prefer whatever opens the gap soonest.
@@ -240,13 +242,13 @@ export function steer(robot, want, others, options) {
   let holding = false;
   for (let i = 0; i < count; i++) {
     const o = near[i], R = robot.r + o.r;
-    reach[i] = R; room[i] = margin;
+    reach[i] = R; room[i] = margin; startX[i] = o.x - px; startY[i] = o.y - py;
     order[i] = i;
     yields[i] = !o.fixed && goesFirst(robot, o, tie) ? 1 : 0;
     if (goal) {
       const og = length(o.x - goal.x, o.y - goal.y);
       const pace = o.fixed ? 0 : length(o.vx, o.vy);
-      if (og >= R && (o.fixed || pace < 0.3)) room[i] = Math.min(margin, Math.max(0.01, og - R));
+      if (og >= R && (o.fixed || pace < 0.3)) room[i] = Math.min(margin, Math.max(0.01, 0.6 * (og - R)));
       // Somebody is on our goal, or goes there first: come up and wait instead of
       // circling it.
       const taken = og < R - 1e-3 && (o.fixed || !yields[i] && pace < 0.5);
@@ -301,12 +303,20 @@ export function steer(robot, want, others, options) {
   order[0] = blocker;
   const pace = b.fixed ? 0 : length(b.vx, b.vy) / (0.5 * top);
   const idle = holding ? 0 : WAIT + STUCK * (pace < 1 ? 1 - pace : 0);
+  // Getting past something parked near the goal takes care, not speed.
+  const quick = holding || pace > 0.2 ? top : Math.min(top, Math.max(w, 1));
   // Directions are measured from the wanted one, or from the nearest robot.
   let fx, fy;
   if (w > 1e-6) { fx = wx / w; fy = wy / w; }
   else if (nearDistance[blocker] > 1e-9) { fx = (px - b.x) / nearDistance[blocker]; fy = (py - b.y) / nearDistance[blocker]; }
-  else { fx = 1; fy = 0; }
-  const hand = options && options.symmetry === "rotate" || !robot.side ? 1 : -1;
+  else { fx = robot.side ? -1 : 1; fy = 0; }
+  // Which side to try first; it only matters when both cost the same. Prefer the
+  // side the robot already moves to, then the side away from the blocker, then the goal.
+  let hand = fx * uy - fy * ux;
+  if (Math.abs(hand) < 1e-6) hand = fy * (b.x - px) - fx * (b.y - py);
+  if (Math.abs(hand) < 1e-6 && goal) hand = fx * (goal.y - py) - fy * (goal.x - px);
+  if (Math.abs(hand) < 1e-6) hand = options && options.symmetry === "rotate" || !robot.side ? 1 : -1;
+  hand = hand > 0 ? 1 : -1;
   const clear = options && options.clear;
   let r = robot.r, solid = !!clear;
   if (solid && !clear(px, py, r)) { r *= 0.9; solid = clear(px, py, r); }
@@ -316,7 +326,7 @@ export function steer(robot, want, others, options) {
   // Rings: full speed, half speed; then slower along the path, stopping, backing off.
   for (let n = -2; n < TURNS.length * 2; n++) {
     for (let ring = 0; ring < 3; ring++) {
-      const s = ring === 0 ? top : ring === 1 ? 0.55 * top : 0.25 * top;
+      const s = ring === 0 ? quick : ring === 1 ? 0.55 * quick : 0.25 * quick;
       let vx, vy, onPath = false;
       if (n === -2) {
         const q = ring === 0 ? 0.7 : ring === 1 ? 0.4 : 0;
@@ -359,7 +369,10 @@ export function assignSpots(robots, spots, previous, cost, options) {
       list.push({ s, c });
     }
     list.sort((a, b) => Math.abs(a.c - b.c) > 1e-9 ? a.c - b.c : a.s - b.s);
-    return { robot, index, list: list.slice(0, 16) };
+    const kept = list.slice(0, Math.max(16, 8 * n));
+    const held = previous && list.find(entry => entry.s === previous[index]);
+    if (held && !kept.includes(held)) kept.push(held);
+    return { robot, index, list: kept };
   });
   plans.sort((a, b) => (b.robot.priority || 0) - (a.robot.priority || 0) || (later(a.robot.id, b.robot.id) ? 1 : -1));
   const chosen = new Array(n).fill(-1), answer = new Array(n).fill(-1);
