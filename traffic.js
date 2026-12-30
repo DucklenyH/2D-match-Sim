@@ -78,10 +78,14 @@ const room = new Float64Array(MAX_OTHERS);       // wanted free space
 const yields = new Uint8Array(MAX_OTHERS);       // 1: the other should give way to us
 const pathX = new Float64Array(MAX_OTHERS * STEPS);
 const pathY = new Float64Array(MAX_OTHERS * STEPS);
+const order = new Int32Array(MAX_OTHERS);        // which robot to check first
 let count = 0;
 let px = 0, py = 0, ux = 0, uy = 0, accel = 1, span = 1;
 let patience1 = 0, patience2 = 1;
 let blocker = -1;
+
+// Much faster than Math.hypot, and lengths here are far from overflow.
+function length(x, y) { return Math.sqrt(x * x + y * y); }
 
 function later(a, b) {
   if (typeof a === "number" && typeof b === "number") return a > b;
@@ -97,12 +101,12 @@ function goesFirst(a, b, tie) {
   if (ga && gb) {
     // Whoever stands on the other's goal has to get out first.
     const space = a.r + b.r + 0.3;
-    const aOnB = Math.hypot(a.x - gb.x, a.y - gb.y) - space;
-    const bOnA = Math.hypot(b.x - ga.x, b.y - ga.y) - space;
+    const aOnB = length(a.x - gb.x, a.y - gb.y) - space;
+    const bOnA = length(b.x - ga.x, b.y - ga.y) - space;
     if ((aOnB < 0) !== (bOnA < 0)) return aOnB < 0;
     // The one closer to its goal goes first. Going first brings it closer still,
     // so the order holds from tick to tick.
-    const gap = Math.hypot(a.x - ga.x, a.y - ga.y) - Math.hypot(b.x - gb.x, b.y - gb.y);
+    const gap = length(a.x - ga.x, a.y - ga.y) - length(b.x - gb.x, b.y - gb.y);
     if (Math.abs(gap) > 1e-6) return gap < 0;
   } else if (ga || gb) return !!ga;
   return later(b.id, a.id) !== !!tie;
@@ -113,11 +117,12 @@ function goesFirst(a, b, tie) {
 // limit is how far it can go before it stops at its goal. Gives up above budget.
 function conflict(vx, vy, limit, budget) {
   const dx = vx - ux, dy = vy - uy;
-  const ramp = Math.hypot(dx, dy) / accel;
+  const ramp = length(dx, dy) / accel;
   let total = 0;
   blocker = -1;
   let worst = 0;
-  for (let i = 0; i < count; i++) {
+  for (let n = 0; n < count; n++) {
+    const i = order[n];
     const R = reach[i], m = room[i], now = nearDistance[i];
     const wide = R + m;
     let x0 = near[i].x - px, y0 = near[i].y - py;
@@ -172,7 +177,7 @@ function conflict(vx, vy, limit, budget) {
 // Cost of leaving the routed path towards a wall or solid element.
 function walls(vx, vy, r, clear) {
   const dx = vx - ux, dy = vy - uy;
-  const ramp = Math.hypot(dx, dy) / accel;
+  const ramp = length(dx, dy) / accel;
   for (let k = 0; k < 3; k++) {
     const t = k === 0 ? 0.14 : k === 1 ? 0.32 : 0.6;
     let mx, my;
@@ -215,13 +220,13 @@ export function steer(robot, want, others, options) {
   // Keep the robots that could matter within the horizon, nearest first, so the
   // answer does not depend on the order of the list.
   count = 0;
-  const myReach = Math.max(top, Math.hypot(ux, uy)) * horizon;
+  const myReach = Math.max(top, length(ux, uy)) * horizon;
   for (let n = 0; n < others.length; n++) {
     const o = others[n];
     if (o.ignore || o.id === robot.id || count === MAX_OTHERS) continue;
     const gx = o.x - px, gy = o.y - py;
     const d = Math.sqrt(gx * gx + gy * gy);
-    const oReach = o.fixed ? 0 : Math.max(o.speed, Math.hypot(o.vx, o.vy)) * horizon;
+    const oReach = o.fixed ? 0 : Math.max(o.speed, length(o.vx, o.vy)) * horizon;
     if (d > robot.r + o.r + margin + myReach + oReach) continue;
     let i = count++;
     while (i > 0 && (nearDistance[i - 1] > d || nearDistance[i - 1] === d && later(near[i - 1].id, o.id))) {
@@ -231,25 +236,26 @@ export function steer(robot, want, others, options) {
   }
   if (count === 0) return snap ? { vx: wx, vy: wy } : reachable(wx, wy, dt);
 
-  const toGoal = goal ? Math.hypot(goal.x - px, goal.y - py) : 1e9;
+  const toGoal = goal ? length(goal.x - px, goal.y - py) : 1e9;
   let holding = false;
   for (let i = 0; i < count; i++) {
     const o = near[i], R = robot.r + o.r;
     reach[i] = R; room[i] = margin;
+    order[i] = i;
     yields[i] = !o.fixed && goesFirst(robot, o, tie) ? 1 : 0;
     if (goal) {
-      const og = Math.hypot(o.x - goal.x, o.y - goal.y);
-      const pace = o.fixed ? 0 : Math.hypot(o.vx, o.vy);
+      const og = length(o.x - goal.x, o.y - goal.y);
+      const pace = o.fixed ? 0 : length(o.vx, o.vy);
       if (og >= R && (o.fixed || pace < 0.3)) room[i] = Math.min(margin, Math.max(0.01, og - R));
       // Somebody is on our goal, or goes there first: come up and wait instead of
       // circling it.
       const taken = og < R - 1e-3 && (o.fixed || !yields[i] && pace < 0.5);
       const contested = !taken && !o.fixed && !yields[i] && o.goal &&
-        Math.hypot(o.goal.x - goal.x, o.goal.y - goal.y) < R - 1e-3;
+        length(o.goal.x - goal.x, o.goal.y - goal.y) < R - 1e-3;
       if (taken || contested) {
         const free = (taken ? nearDistance[i] : toGoal) - R - margin - 0.15;
         const most = free > 0 ? Math.sqrt(1.4 * accel * free) : 0;
-        const w = Math.hypot(wx, wy);
+        const w = length(wx, wy);
         if (w > most) { wx *= most / w; wy *= most / w; }
         holding = true;
       }
@@ -257,16 +263,16 @@ export function steer(robot, want, others, options) {
     let ox = 0, oy = 0, ax = 0, ay = 0, ramp = 0, stop = 1e9;
     if (!o.fixed) {
       ox = o.vx; oy = o.vy;
-      if (o.want && !yields[i]) { ax = o.want.vx - ox; ay = o.want.vy - oy; ramp = Math.hypot(ax, ay) / o.acceleration; }
+      if (o.want && !yields[i]) { ax = o.want.vx - ox; ay = o.want.vy - oy; ramp = length(ax, ay) / o.acceleration; }
       if (o.goal) {
-        const hx = o.goal.x - o.x, hy = o.goal.y - o.y, h = Math.hypot(hx, hy);
+        const hx = o.goal.x - o.x, hy = o.goal.y - o.y, h = length(hx, hy);
         if (!o.want && !yields[i] && h > 0.2 && ox * ox + oy * oy < 0.25) {
           // It goes first but stands still: expect it to set off for its goal.
           const s = Math.min(o.speed, Math.sqrt(1.5 * o.acceleration * h));
-          ax = hx / h * s - ox; ay = hy / h * s - oy; ramp = Math.hypot(ax, ay) / o.acceleration;
+          ax = hx / h * s - ox; ay = hy / h * s - oy; ramp = length(ax, ay) / o.acceleration;
         }
         const ex = ox + ax, ey = oy + ay;
-        if (ex * hx + ey * hy > 0.9 * h * Math.hypot(ex, ey)) stop = h;
+        if (ex * hx + ey * hy > 0.9 * h * length(ex, ey)) stop = h;
       }
     }
     for (let k = 0, j = i * STEPS; k < STEPS; k++, j++) {
@@ -282,7 +288,7 @@ export function steer(robot, want, others, options) {
   const scale = Math.sqrt(2 * robot.r / accel);
   patience1 = TRUST_FROM * scale; patience2 = TRUST_TO * scale;
 
-  const w = Math.hypot(wx, wy);
+  const w = length(wx, wy);
   let limit = 1e9;
   if (goal && w > 1e-9 && wx * (goal.x - px) + wy * (goal.y - py) > 0.9 * w * toGoal) limit = toGoal;
   let best = conflict(wx, wy, limit, 1e9);
@@ -291,7 +297,9 @@ export function steer(robot, want, others, options) {
   // Waiting is fine while the other one is moving off. Something that stands still
   // has to be driven around.
   const b = near[blocker];
-  const pace = b.fixed ? 0 : Math.hypot(b.vx, b.vy) / (0.5 * top);
+  for (let n = blocker; n > 0; n--) order[n] = order[n - 1];
+  order[0] = blocker;
+  const pace = b.fixed ? 0 : length(b.vx, b.vy) / (0.5 * top);
   const idle = holding ? 0 : WAIT + STUCK * (pace < 1 ? 1 - pace : 0);
   // Directions are measured from the wanted one, or from the nearest robot.
   let fx, fy;
@@ -304,11 +312,11 @@ export function steer(robot, want, others, options) {
   if (solid && !clear(px, py, r)) { r *= 0.9; solid = clear(px, py, r); }
 
   let bx = wx, by = wy;
-  best += SMOOTH * Math.hypot(wx - ux, wy - uy) / top;
+  best += SMOOTH * length(wx - ux, wy - uy) / top;
   // Rings: full speed, half speed; then slower along the path, stopping, backing off.
-  for (let ring = 0; ring < 3; ring++) {
-    const s = ring === 0 ? top : ring === 1 ? 0.55 * top : 0.25 * top;
-    for (let n = -2; n < TURNS.length * 2; n++) {
+  for (let n = -2; n < TURNS.length * 2; n++) {
+    for (let ring = 0; ring < 3; ring++) {
+      const s = ring === 0 ? top : ring === 1 ? 0.55 * top : 0.25 * top;
       let vx, vy, onPath = false;
       if (n === -2) {
         const q = ring === 0 ? 0.7 : ring === 1 ? 0.4 : 0;
@@ -320,9 +328,9 @@ export function steer(robot, want, others, options) {
       }
       const along = vx * fx + vy * fy;
       const across = Math.abs(vx * fy - vy * fx);
-      const size = Math.sqrt(vx * vx + vy * vy);
+      const size = length(vx, vy);
       let cost = (along < w ? w - along : OVER * (along - w)) + ACROSS * across + (size < w ? idle * (w - size) : 0);
-      cost = (cost + SMOOTH * Math.hypot(vx - ux, vy - uy)) / top;
+      cost = (cost + SMOOTH * length(vx - ux, vy - uy)) / top;
       if (cost >= best - 1e-9) continue;
       cost += conflict(vx, vy, onPath ? limit : 1e9, best - cost);
       if (cost >= best - 1e-9) continue;
