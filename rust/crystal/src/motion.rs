@@ -176,6 +176,13 @@ impl State<'_> {
                 }
                 b.body.want = steer(i, view, field, DT, 0.15)
             }
+            // Steering round somebody must not end in a foul for crossing the midline.
+            if self.t < 15. {
+                let room = W / 2. - b.body.r - world(b.p(), i / 3).x;
+                let limit = (1.6 * b.body.accel * room.max(0.)).sqrt();
+                let ahead = if i < 3 { 1. } else { -1. };
+                b.body.want.x = (b.body.want.x * ahead).min(limit) * ahead;
+            }
             b.body.advance(DT, self.record);
             field.contain(&mut b.body);
         }
@@ -221,7 +228,7 @@ impl State<'_> {
             self.emit(i, &format!("{rule} · {points} pts to opponent"))
         }
     }
-    fn contact(&mut self, i: usize, j: usize, n: V, k: usize, link: &mut Link) {
+    pub(super) fn contact(&mut self, i: usize, j: usize, n: V, k: usize, link: &mut Link) {
         let off = self.bots[i];
         let victim = self.bots[j].body;
         if off.mark == Some(j) && victim.pace < 0.45 && !victim.docked {
