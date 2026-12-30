@@ -57,7 +57,7 @@ Every tenth generation also compares all alliances with their own plan and with 
   server: `{"action":"replay","id","generation","lineup":[six numbers]}` also returns `lineup`, six robots with the plans of their alliances. A robot
   shown alone carries the plan that most of its alliances play.
 - The result belongs to three robots, not to their stations. A plan with different jobs must therefore choose who does what by hardware.
-- Checkpoints of the older trainer (one plan for all) are refused. Their generation files still open.
+- Checkpoints of the older trainer (one plan for all) are refused, by `train resume` and by `serve`. Their generation files can still be read.
 
 ## How to write a new game
 
