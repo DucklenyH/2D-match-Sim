@@ -140,13 +140,13 @@ export function contactStudy(game,robots,{matches=40,seed=1000}={}){
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  const args=process.argv.slice(2),option=(name,fallback)=>args.includes('--'+name)?args[args.indexOf('--'+name)+1]:fallback
  const repo=resolve(option('repo','.')),load=file=>import(pathToFileURL(resolve(repo,file)))
- const {trainingGame}=await load('training-games.js'),{strategyRobot}=await load('evolution.js')
+ const {trainingGame}=await load('training-games.js'),{strategyRobot,rosterRobots}=await load('evolution.js')
  const game=trainingGame(+args[0]),run=option('run')
  if(game?.version!==+args[0])throw Error('Unknown training game '+args[0])
  const sets={default:game.presets().map(r=>game.prepareRobot(r))}
  if(run){
   const saved=JSON.parse(readFileSync(run)),state=saved.state??saved
-  sets.trained=state.entries.map(e=>strategyRobot(e,e,game))
+  sets.trained=rosterRobots?rosterRobots(state,game):state.entries.map(e=>strategyRobot(e,e,game))
  }
  for(const [name,robots] of Object.entries(sets)){
   const r=contactStudy(game,robots,{matches:+option('matches',40),seed:+option('seed',1000)})
