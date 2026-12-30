@@ -51,6 +51,35 @@ impl Path {
             p
         }
     }
+    /// The same as `at` for every time in `T`.
+    #[inline(always)]
+    fn track(self) -> Track {
+        let mut out = Track::default();
+        for (k, t) in T.into_iter().enumerate() {
+            let early = 0.5 * t * t / self.ramp;
+            let late = 0.5 * self.ramp;
+            let (a, b) = (
+                self.start * t + self.delta * early,
+                self.to * t - self.delta * late,
+            );
+            out.x[k] = if t < self.ramp { a.x } else { b.x };
+            out.y[k] = if t < self.ramp { a.y } else { b.y };
+        }
+        if self.limit < 1e8 {
+            for k in 0..6 {
+                let p = v(out.x[k], out.y[k]).cap(self.limit);
+                (out.x[k], out.y[k]) = (p.x, p.y)
+            }
+        }
+        out
+    }
+}
+/// Positions at the times `T`, stored by coordinate so that the compiler can
+/// compute several at once.
+#[derive(Clone, Copy, Default)]
+struct Track {
+    x: [f64; 6],
+    y: [f64; 6],
 }
 #[derive(Clone, Copy, Default)]
 struct Near {
@@ -60,7 +89,7 @@ struct Near {
     m: f64,
     pace: f64,
     yields: bool,
-    points: [V; 6],
+    points: Track,
     approach: f64,
 }
 fn priority(a: Driver, b: Driver, first: bool) -> bool {
@@ -98,23 +127,33 @@ impl Forecast {
         let mut total = 0.;
         let mut worst = 0.;
         let mut blocker = 0;
+        let me = path.track();
         for (id, o) in self.near[..self.count].iter().enumerate() {
             let wide = o.r + o.m;
             if o.d > wide && path.start.dot(o.p).max(path.to.dot(o.p)).max(0.) < o.approach {
                 continue;
             }
-            let mut x = o.p;
+            // Relative position now and at each time, then the closest approach
+            // on the straight line between two of them.
+            let (mut x, mut y) = ([o.p.x; 7], [o.p.y; 7]);
+            for k in 0..6 {
+                x[k + 1] = o.points.x[k] - me.x[k];
+                y[k + 1] = o.points.y[k] - me.y[k];
+            }
+            let mut near = [0.; 6];
+            for k in 0..6 {
+                let from = v(x[k], y[k]);
+                let e = v(x[k + 1], y[k + 1]) - from;
+                let ee = e.sq();
+                let u = (-from.dot(e) / ee).clamp(0., 1.);
+                near[k] = (from + e * if ee > 1e-12 { u } else { 0. }).sq();
+            }
+            if o.d >= wide && near.iter().fold(f64::INFINITY, |a, &b| a.min(b)) >= wide * wide {
+                continue;
+            }
             let mut cost = 0.;
             for k in 0..6 {
-                let y = o.points[k] - path.at(T[k]);
-                let e = y - x;
-                let ee = e.sq();
-                let u = if ee > 1e-12 {
-                    (-x.dot(e) / ee).clamp(0., 1.)
-                } else {
-                    0.
-                };
-                let dd = (x + e * u).sq();
+                let dd = near[k];
                 if dd < wide * wide {
                     let d = dd.sqrt();
                     let mut c = (1.6 * (wide - d) / o.m).min(1.6);
@@ -133,10 +172,9 @@ impl Forecast {
                     }
                 }
                 if k == 1 && o.d < wide {
-                    cost +=
-                        if o.d < o.r { 7. } else { 6.5 } * (wide - y.len()).max(0.) / (o.m + 0.1)
+                    cost += if o.d < o.r { 7. } else { 6.5 } * (wide - v(x[2], y[2]).len()).max(0.)
+                        / (o.m + 0.1)
                 }
-                x = y;
             }
             if cost > worst {
                 worst = cost;
@@ -213,6 +251,11 @@ pub fn steer(i: usize, drivers: &[Driver; 6], field: &Field, dt: f64, margin: f6
             continue;
         }
         let path = Path::new(vel, target, b.accel, limit);
+        let mut points = path.track();
+        for k in 0..6 {
+            points.x[k] += p.x;
+            points.y[k] += p.y;
+        }
         let mut slot = f.count;
         while slot > 0 && f.near[slot - 1].d > d {
             f.near[slot] = f.near[slot - 1];
@@ -226,7 +269,7 @@ pub fn steer(i: usize, drivers: &[Driver; 6], field: &Field, dt: f64, margin: f6
             pace,
             yields,
             approach,
-            points: T.map(|t| p + path.at(t)),
+            points,
         };
         f.count += 1;
     }
