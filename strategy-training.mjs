@@ -4,7 +4,8 @@ import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {randomUUID} from 'node:crypto'
 import {trainingGame} from './training-games.js'
-import {challengeHall,createEvolution,enableHall,evaluateChallenger,generationProgress,matchesPerGeneration,playTrial,stepEvolution,strategyRobot} from './evolution.js'
+import {challengeHall,createEvolution,enableHall,evaluateChallenger,generationProgress,matchesPerGeneration,playTrial,rosterRobots,stepEvolution} from './evolution.js'
+import {planSummary} from './alliance-plans.js'
 import {availableParallelism} from 'node:os'
 
 // Keep each promise paired with its job even when workers finish out of order.
@@ -113,8 +114,8 @@ export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR
   return [...available].filter(n=>n<=run.state.generation).sort((a,b)=>a-b)
  }
  function capture(state){
-  const {generation,entries}=state
-  run.latest={generation,robots:entries.map(entry=>strategyRobot(entry,entry,game))}
+  const {generation}=state
+  run.latest={generation,robots:rosterRobots(state,game)}
   // Keep recent progress in the checkpoint, thinning long runs to milestones.
   if(generation>100&&generation%10!==0)return
   mkdirSync(folder(),{recursive:true})
@@ -236,15 +237,16 @@ export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR
   }else if(req.method!=='GET')throw Error('Unsupported training request')
   if(draining)await draining
   if(!run)return {id:null,error}
-  const {matches,generation,last,entries,hall,groups}=run.state
+  const {matches,generation,last,entries,hall,groups,plans}=run.state,robots=rosterRobots(run.state,game)
   return {
    hall:hall?{source:hall.source,checks:hall.checks,matches:hall.matches,promotions:hall.promotions,
     last:hall.last,champion:hall.members.at(-1).generation}:null,
    id:run.id,running:!!worker,error,savedAt,matches,generation,last,generations:generations(),
    perGeneration:matchesPerGeneration(run.state),progress:generationProgress(run.state),
    ...(groups?{perGenerationIsMinimum:true,groups:{...groups,recent:groups.recent.slice(-20)}}:{}),
+   ...(plans?{perGenerationIsMinimum:true,plans:planSummary(plans,game.alliancePlans)}:{}),
    trials:run.state.trials??6,
-   entries:entries.map(entry=>({robot:strategyRobot(entry,entry,game),wins:entry.wins,result:entry.result,
+   entries:entries.map((entry,i)=>({robot:robots[i],wins:entry.wins,result:entry.result,
     ...(entry.groupActions?{groupActions:entry.groupActions}:{})}))
   }
  }

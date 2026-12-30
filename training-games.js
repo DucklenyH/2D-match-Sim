@@ -24,6 +24,22 @@ import {reefTraining} from './reef-training.js'
 //                           optional starting policy that mimics built-in play with
 //                           the given settings (an array or 'default'). Only runs
 //                           with groups opt in to preserve older random streams.
+// alliancePlans             optional plans for all three robots together, trained as units
+//                           by alliance-plans.js in new runs. The trainer never looks inside
+//                           a plan and rewards only score margin. An object with:
+//  key                      robot field that carries the plan. All three robots of an alliance
+//                           carry the same one and the engine gives each robot its job.
+//                           A robot without the field must play the game's default plan.
+//  starts()                 clearly different plans as plain JSON, the default one first
+//  valid(plan)              true if the engine can play it
+//  mutate(plan,donor,random) a changed plan, optionally taking parts from donor. Use only
+//                           random() for chance. Invalid or unchanged results are drawn again.
+//  describe(plan)           short text for people
+//  perGeneration, trials    optional plan tests per generation, default 4, and paired trials
+//                           in the first look, default 36. Multiples of 12 balance opponents
+//                           and colours. confirmTrials is optional, default twice trials. So is
+//                           branches, the number of extra lines mutated away from the
+//                           known plans, default 1.
 // hallRounds, hallWinRate   optional championship length and win share, default 12 and .625
 // actions, featureCount     policy weights are one row of features per action
 // savedFeatureCount         optional: row length of an earlier policy version. Runs saved with

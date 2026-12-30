@@ -1,12 +1,14 @@
 import {seededRandom} from './learn.js'
 import {trainingGame} from './training-games.js'
+import {createPlans,currentPlan,otherPlan,planMatches,planTrialSeed,recordPlanTrial,startPlanTest} from './alliance-plans.js'
 
 // Finish legacy generations on their original schedule before switching formats.
 const trialCount=state=>state.generationStart===undefined?3:state.trials??6
 // Checkpoints from before other games were supported are REBUILT runs.
 const gameOf=state=>trainingGame(state.version)
 const soloMatches=state=>state.entries.length*2*trialCount(state)
-export const matchesPerGeneration=state=>soloMatches(state)+(state.groups?state.groups.perGeneration*2*state.trials+state.groups.extra:0)
+const groupMatches=state=>state.groups?state.groups.perGeneration*2*state.trials+state.groups.extra:0
+export const matchesPerGeneration=state=>soloMatches(state)+groupMatches(state)+planMatches(state.plans)
 export const generationProgress=state=>state.matches-(state.generationStart??state.generation*matchesPerGeneration(state))
 
 export function strategyRobot(entry,strategy=entry,game=trainingGame()){
@@ -16,6 +18,16 @@ export function strategyRobot(entry,strategy=entry,game=trainingGame()){
  delete robot[game.tuningKey]
  if(Array.isArray(strategy.tuning))robot[game.tuningKey]=strategy.tuning
  return robot
+}
+
+// Runs without alliance plans leave every robot untouched.
+function withPlan(state,robot,game,plan=state.plans&&currentPlan(state.plans)){
+ return plan?{...robot,[game.alliancePlans.key]:plan}:robot
+}
+
+// Everyone as they would play now, including the alliance plan.
+export function rosterRobots(state,game=gameOf(state)){
+ return state.entries.map(entry=>withPlan(state,strategyRobot(entry,entry,game),game))
 }
 
 export function createEvolution(robots,game=trainingGame()){
@@ -28,6 +40,7 @@ export function createEvolution(robots,game=trainingGame()){
   const policy=learned?game.upgradePolicy(learned):game.initialPolicy(random)
   delete robot[game.policyKey]
   delete robot.orders
+  if(game.alliancePlans)delete robot[game.alliancePlans.key]
   return {robot,policy,wins:0,tuning:learned?undefined:source[game.tuningKey]??'default'}
  })
  const state={version:game.version,trials:game.trials,...(game.confidence?{confidence:game.confidence}:{}),matches:0,generation:0,generationStart:0,entries,last:null,challenge:null}
@@ -35,6 +48,7 @@ export function createEvolution(robots,game=trainingGame()){
   stats:{tested:0,screened:0,accepted:0,byKind:{},bySize:{},matches:0}}
  // Groups in earlier checkpoints ignored the draft rule. They keep their original lineups.
  if(state.groups&&game.allianceAllowed)state.groups.drafted=true
+ if(game.alliancePlans)state.plans=createPlans(game,robots)
  return state
 }
 
@@ -56,17 +70,17 @@ function drafted(draw,robots,game){
 
 // Archive the complete lineup. Mixing the best individual results can lose
 // complementary roles that made those robots effective together.
-export function enableHall(state,founders=state.entries.map(entry=>strategyRobot(entry,entry,gameOf(state))),source=null){
+export function enableHall(state,founders=rosterRobots(state),source=null){
  const first={generation:0,robots:structuredClone(founders)}
  const {hallRounds:rounds=12,hallWinRate:winRate=.625}=gameOf(state)
  state.hall={members:[first],source,rounds,winRate,checks:0,matches:0,promotions:[],last:null}
 }
 
 export async function challengeHall(state,play){
- const {hall,generation,entries}=state
+ const {hall,generation}=state
  if(!hall||generation%10!==0||generation===0||hall.last?.generation===generation)return
  const incumbent=hall.members.at(-1)
- const robots=entries.map(entry=>strategyRobot(entry,entry,gameOf(state)))
+ const robots=rosterRobots(state)
  const random=seededRandom(generation^0x74ab1629)
  const order=robots.map((_,i)=>i)
  for(let i=order.length-1;i>0;i--){
@@ -188,9 +202,9 @@ function teammateOrOpponent(state,id,i,slot,seed,trial,game){
    const opponent=phase===3?members[0]:phase===4?members.at(-1):members[seed%members.length]
    return opponent.robots[id]
   }
-  if(phase>=(state.hall?2:3))return strategyRobot(entry,{tuning:'default'},game)
+  if(phase>=(state.hall?2:3))return withPlan(state,strategyRobot(entry,{tuning:'default'},game),game,state.plans?.standard)
  }
- return strategyRobot(entry,entry,game)
+ return withPlan(state,strategyRobot(entry,entry,game),game)
 }
 
 function prepare(state){
@@ -203,7 +217,7 @@ function prepare(state){
  const {slot,lineup,seed,candidate}=challenge
  const proposal=trials===3?{policy:candidate}:candidate
  const robots=lineup.map((id,i)=>{
-  if(i===slot)return strategyRobot(entry,challenger?proposal:entry,game)
+  if(i===slot)return withPlan(state,strategyRobot(entry,challenger?proposal:entry,game),game)
   return teammateOrOpponent(state,id,i,slot,seed,trial,game)
  })
  return {robots,seed,slot,challenge,trial,trials,index,proposal,challenger}
@@ -235,6 +249,7 @@ function finishGeneration(state){
  state.generation++
  state.generationStart=state.matches
  if(state.groups)state.groups.extra=0
+ if(state.plans)state.plans.extra=state.plans.done=0
 }
 
 function recordTrial(state,{slot,trial,trials,index,proposal,challenger,challenge},{red,blue,actions}){
@@ -268,7 +283,7 @@ function recordTrial(state,{slot,trial,trials,index,proposal,challenger,challeng
   if(promoted)promote(entry,proposal)
   if(!entry.tuning)entry.policy.episodes+=trials
   state.challenge=null
-  if(index===entries.length-1&&!state.groups?.perGeneration)finishGeneration(state)
+  if(index===entries.length-1&&!state.groups?.perGeneration&&!state.plans?.perGeneration)finishGeneration(state)
  }
 }
 
@@ -368,7 +383,7 @@ function groupJob(state,trial,arm){
   if(i>=0){
    // Audit arms after the full group each swap in just one candidate.
    const strategies=arm===1||arm===2+i?candidates:originals
-   return strategyRobot(entries[id],strategies[i],game)
+   return withPlan(state,strategyRobot(entries[id],strategies[i],game),game)
   }
   return teammateOrOpponent(state,id,slot,slots[0],seed,trial,game)
  })
@@ -415,7 +430,7 @@ function finishStage(state){
  if(recent.length>400)recent.shift()
  if(accepted)groups.lastAccepted=record
  state.challenge=null
- if(number+1===groups.perGeneration)finishGeneration(state)
+ if(number+1===groups.perGeneration&&!state.plans?.perGeneration)finishGeneration(state)
 }
 
 function recordGroup(state,{slot},{red,blue,actions}){
@@ -444,17 +459,56 @@ function recordGroup(state,{slot},{red,blue,actions}){
  if(++group.trial===state.trials)finishStage(state)
 }
 
-function currentGroup(state){
- if(!state.groups||generationProgress(state)<soloMatches(state))return
- if(!state.challenge)startGroup(state)
- return state.challenge
+// Both arms use the same six robots, seed and colour. Only one alliance's plan differs.
+function planJob(state,trial,arm){
+ const {entries,challenge,plans,hall}=state,game=gameOf(state)
+ const seed=planTrialSeed(plans,challenge,trial),random=seededRandom(seed)
+ // Every kind of opponent is met on both colours within twelve trials.
+ const side=(trial+Math.floor(trial/6))%2,phase=trial%6
+ const lineup=drafted(()=>drawLineup(entries.map((_,i)=>i),random),entries.map(entry=>entry.robot),game)
+ const robots=lineup.map((id,i)=>{
+  const entry=entries[id],now=strategyRobot(entry,entry,game)
+  if(Math.floor(i/3)===side)return withPlan(state,now,game,challenge.plans[arm])
+  if(phase===1)return withPlan(state,strategyRobot(entry,{tuning:'default'},game),game,plans.standard)
+  if(hall&&phase>=4)return (phase===4?hall.members.at(-1):hall.members[seed%hall.members.length]).robots[id]
+  if(phase===4)return withPlan(state,now,game,plans.standard)
+  if(phase===2||phase===5)return withPlan(state,now,game,otherPlan(plans,seed))
+  return withPlan(state,now,game)
+ })
+ return {robots,seed,slot:side*3}
+}
+
+function recordPlan(state,{slot},{red,blue}){
+ const {plans,challenge}=state
+ state.matches++
+ state.last={name:'Alliance plan '+challenge.id,red,blue}
+ const margin=slot<3?red-blue:blue-red
+ if(!recordPlanTrial(plans,gameOf(state).alliancePlans,challenge,margin,state.generation+1))return
+ state.challenge=null
+ if(plans.done===plans.perGeneration)finishGeneration(state)
+}
+
+// Single robots change first in each generation, then groups, then alliance plans.
+function currentTest(state){
+ const progress=generationProgress(state),solo=soloMatches(state),{groups,plans}=state
+ if(progress<solo||!groups&&!plans)return
+ if(groups&&progress<solo+groupMatches(state)){
+  if(!state.challenge)startGroup(state)
+  return {job:groupJob,record:recordGroup,trials:state.trials}
+ }
+ if(!state.challenge){
+  const {key}=gameOf(state).alliancePlans
+  const champion=state.hall?.members.at(-1).robots[0]?.[key]
+  state.challenge=startPlanTest(plans,gameOf(state).alliancePlans,[plans.standard,...(champion?[champion]:[])])
+ }
+ return {job:planJob,record:recordPlan,trials:state.challenge.trials,arms:2}
 }
 
 export function stepEvolution(state,game){
- const group=currentGroup(state)
- if(group){
-  const job=groupJob(state,group.trial,group.arm)
-  return recordGroup(state,job,playTrial(job,game))
+ const test=currentTest(state)
+ if(test){
+  const job=test.job(state,state.challenge.trial,state.challenge.arm)
+  return test.record(state,job,playTrial(job,game))
  }
  const job=prepare(state)
  recordTrial(state,job,playTrial(job,game))
@@ -463,15 +517,15 @@ export function stepEvolution(state,game){
 // The roster changes only after all paired trials for one challenger finish.
 // Dispatch those matches together and reduce their results in the original order.
 export async function evaluateChallenger(state,play){
- const group=currentGroup(state)
- if(group){
+ const test=currentTest(state)
+ if(test){
   // Only the remaining arms in this stage can be dispatched together.
-  const jobs=[]
-  for(let trial=group.trial;trial<state.trials;trial++){
-   for(let arm=trial===group.trial?group.arm:0;arm<group.arms;arm++)jobs.push(groupJob(state,trial,arm))
+  const {trial:first,arm:next}=state.challenge,arms=test.arms??state.challenge.arms,jobs=[]
+  for(let trial=first;trial<test.trials;trial++){
+   for(let arm=trial===first?next:0;arm<arms;arm++)jobs.push(test.job(state,trial,arm))
   }
   const results=await Promise.all(jobs.map(job=>play(job)))
-  results.forEach((result,i)=>recordGroup(state,jobs[i],result))
+  results.forEach((result,i)=>test.record(state,jobs[i],result))
   return
  }
  const cursor={...state}
