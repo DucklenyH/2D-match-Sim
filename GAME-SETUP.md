@@ -46,7 +46,7 @@ Work from the manual and drawing. Build a single inventory. Group equivalent cel
 2. For each piece and state, map each source zone to each destination, target and partner. Include carrying, pushing, rolling, throwing, placing, dropping, handoffs and human moves. Check long moves and useful landing places that score nothing.
 3. Trace direct routes and chains using two or three robots, including robots that stay in one area. Where can a handoff land? Who reaches it first? What does the receiver do between deliveries?
 4. Include work without a piece, human controls, clearing, preparation, drawing defenders away, guarding and blocking specific passages. For each opposing move find legal denial, theft or reversal and a response.
-5. Vary start, route, distance, load, partner, commitment, timing and phase. Include late attacks, giving up a lost contest and changing jobs as supplies run out.
+5. Vary start, route, distance, load, partner, commitment, timing and phase. Include late attacks, giving up a lost contest and changing jobs as supplies run out. For each phase change, look for a repeatable way to prepare resources now and spend them faster later. Treat useful locations on the field as storage wherever legal.
 
 **AUTO gets its own routes.** From every start consider reachable sequences, targets at AUTO values, allowed human actions and partner assignments. Give a next choice after a miss, missing piece, delay or blocked path. Include useful preparation for the next phase.
 
@@ -85,7 +85,7 @@ Use the roster and inventory together. For each source and target estimate trip 
 - Budget AUTO in seconds per robot, including overlap, retries and interference. If another piece narrowly misses the deadline, identify the limiting step.
 - Budget the whole match for a strong and a typical legal alliance. Predict ranges by phase and scoring category, a physical ceiling and the next useful job after a target fills or a nearby source runs dry.
 - For bulk or recycled pieces, balance stocks by zone against pickup, release and return rates under light, normal and heavy losses. Bound output by the slowest sustained stage. Check the people can actually supply the proposed cycles.
-- For crowded targets estimate how success, displacement and recovery change as they fill. For contests, estimate how often an early lead can be overturned. For timed windows, work backwards to the last answerable attack and the best use of closed time.
+- For crowded targets estimate how success, displacement and recovery change as they fill. For contests, estimate how often an early lead can be overturned. For timed windows, work backwards to the last answerable attack. Estimate how much supply sustains the next window at full speed. Compare waiting with a full robot against repeated transfers to a reachable reserve and a final full load.
 - Compare finishing, including combined partner manoeuvres, with one more cycle. Include the cost of carrying the mechanism all match.
 
 Find the input value where the preferred plan changes. Include uncertain limits that could reverse even a large lead. If no crossover appears, record the range tried. Change one important input to an absurd value to check the calculation responds correctly.
@@ -156,6 +156,7 @@ Keep unexplained gaps visible. A new range fitted to an observed score cannot va
 ### Force the plans and their best replies
 
 - Exercise each built action end to end with its partners. Show that a normal plan can choose it and a mutation can change the relevant setting. Check which phases and jobs actually ran. Investigate dead branches and identical outcomes under different settings.
+- For a plan that builds a reserve, follow consecutive windows. Count repeated deliveries, usable stock at opening, local refill and scoring cycles, time away fetching more and stock left over. Try varying the cutoff and retrieval priority together. If robots stop after one load or bypass the reserve, the full tactic is still untested.
 - Compare the whole plans with suitable hardware against varied opponents. Include weak, typical and strong lineups separately. A mirror match alone hides tactics for the weaker side. Vary timing and number of robots together when a coordinated attack needs a threshold. Let the opponent adapt.
 - Watch a losing plan before rejecting it. Fix poor execution such as an absent receiver. Compare a clear lane, a glancing touch and a committed defender. Measure lost opponent cycles, the defender's forgone work and penalties. If contact barely matters or always wins, inspect the interaction.
 - Remove suspect default habits and the leading plan's parts one at a time. Check margin by lineup. Correct a systematically losing default and retain useful situational alternatives. Identify which part earns the lead.
