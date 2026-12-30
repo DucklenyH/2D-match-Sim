@@ -341,6 +341,18 @@ challenges off but still lets a robot that switches to a learned strategy start 
 Test the unmutated imitation yourself, because training mutates it at once. Groups cost extra matches and have
 not yet beaten a run without them at equal match budgets. A plan that needs two robots to change together should
 come from section 7E: if a forced plan wins there, put it in the starting strategies.
+
+Changing one robot at a time cannot find a plan that needs two or three robots to change together. Add
+`alliancePlans` to your adapter to train such plans as units. `training-games.js` lists the fields. Every robot of
+an alliance carries the same plan and the engine gives each robot its job, so the plan must work for any legal
+alliance. Give `starts()` several clearly different plans, the default first. Each generation then runs four plan
+tests after the single-robot changes. A test plays the same three robots, opponents, seeds and colours with both
+plans. It looks at 36 pairs, then needs 1.64 SE on 72 fresh pairs. That adds at least 288 matches per
+generation, 144 more for each plan that passes the first look and 144 more when the current plan changes.
+Read `plans` in the training status. `gain` comes from fresh seeds. `screening` is the first look, so never quote it as
+a gain. `progress` compares the current plan with the first starting plan on seeds that decided nothing.
+About 1 in 100 plans that are no better still gets accepted, so check the final plan as in section 9.
+
 If you later add features, set `savedFeatureCount` so runs saved with the old row length keep that layout.
 With `enableHall`, `challengeHall` tests the roster every ten generations against the title holder.
 Promotion needs 66 wins in 120 matches and positive total margin. Include `hall.matches` in the budget.
