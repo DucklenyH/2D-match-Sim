@@ -10,12 +10,13 @@ Use Node 24 or later. Write the rules, assumptions, checks and results in `<GAME
 1. *Wrong robots.* Training only changes how robots play. It never changes hardware. If no preset can do
    what top robots do, no amount of training will show it.
 2. *Missing choices.* Training only picks from the actions you wrote. If a plan needs an action that does
-   not exist, such as waiting for a partner's pass, that plan will look bad and die out.
-
+   not exist, such as waiting for a partner's pass, that plan will look bad and die out. An action that exists in only
+   one form, such as a pass that always lands in one place, is missing too. Section 1A prevents this.
 3. *Wrong alliances.* Playoff alliances are drafted. Two very good robots play with one much weaker robot.
    Three of the world's best on one team almost never happens, and strategies found that way do not transfer.
 
-So most of the work is in sections 3 to 7, before training.
+So most of the work is in sections 1A and 3 to 7, before training. **Do them in order: list every possible action, then
+build, then train.** Do not start a training run while section 1A has an open row.
 
 **What good looks like, in any game:** every robot is always doing something useful, drives smoothly, and keeps out
 of the others' way. A strategy can turn out different from the real one. Robots that bump, circle or stand around are
@@ -57,6 +58,61 @@ Mark estimates and omitted rules explicitly. Never borrow a previous year's thre
 - Count supplies and preloads. List possession, robot size, movement and human player limits.
 - For each foul, note the trigger, protected party, duration, reset condition and award.
 - Specify when endgame status is judged, which awards stack and how shared structures score.
+
+## 1A. List every possible action before you build anything
+
+Do this from the manual and the field drawing alone, before you open or write any engine code. Reading an existing engine
+first makes you list what it already does. The question is not "what will teams do?" but "what do the rules and the
+field allow?" Do not judge yet. An idea that looks bad still gets a row.
+
+**Build the list from tables, not from memory.** Ideas you think of yourself always leave gaps. Combinations do not.
+
+1. **Zones.** Split the whole field into zones: around each pickup, each target, each corner, the space along each wall,
+   the middle, each side of each obstacle, and every area with its own rule. Leave no floor uncovered. For each zone and
+   alliance write who may enter, when, what is protected there, and what may be done from it.
+2. **Piece journeys.** For each kind of piece list every place and state it can be in: staged, with a human player, on the
+   floor in each zone, held, in the air, scored, missed. Then make a table with every zone as a start and every zone,
+   target and partner as an end. Fill **every** cell with all the ways to move a piece between the two: carry it, score it,
+   throw it, roll or push it, drop it, hand it over, or have a human player send it. Write the distance and the rule that
+   allows or forbids it. Do not leave out long moves, moves that score nothing, or moves in several steps.
+3. **Chains.** From that table list every route from each source to each target with one, two and three robots. Include routes
+   where the robots never leave their own part of the field. For each handover write where the piece can land, who can reach
+   it there, whether an opponent can take it, and what the receiver does while waiting.
+4. **Robots without a piece.** For every zone: what can a robot usefully do there? Collect, wait, receive, clear, block, guard,
+   push a loose piece, draw a defender away, unlock something, or prepare the endgame.
+5. **Opponents.** For every opposing action in the list, write each legal way to slow, deny, steal or undo it, and how the other
+   side can avoid that.
+6. **Time.** Go through the list again for AUTO, each later period, the last 30 seconds and the endgame. Mark which actions change
+   in value, become legal or stop being legal. Points often differ between periods, so rank the targets for each period.
+7. **Settings.** An action is rarely one thing. For each one list what can be varied: from where, to where, how far, by which
+   route, when, how many, and for whom. Each useful setting is a choice training must be able to change.
+
+**AUTO needs its own list.** For every start position list every order of pieces a robot can reach in time, and every target
+for each piece. Use AUTO points. A robot should not score in a low-value target when it can use a better one in nearly the
+same time. Then write what happens when something goes wrong: a piece is already gone, a pickup or shot misses, a partner is
+in the way, the route is blocked. Each case needs a next step: go to another piece, score what it holds, or move to where
+TELEOP starts best. A robot must never stand still in AUTO because its plan broke.
+
+**Give every row a verdict.** Put the table in `<GAME>.md` with these columns: action, start zone, end zone, settings, rule,
+time and points estimate, verdict. Only three verdicts are allowed:
+
+- *Build.* Name the engine action and the plan or policy setting that will choose it.
+- *Impossible.* Quote the rule, or give the size or distance that stops it.
+- *Dropped.* Give a calculation showing it is worse than another row **in every situation**. "Teams would not do this" and
+  "probably too slow" are not reasons. If it is close or you are unsure, build it.
+
+**Then look for what you missed.** Give a fresh agent only the manual, the field drawing and the instructions in this section.
+Do not show it your list or the code. Compare the two lists and settle each difference. Repeat until a new list adds nothing.
+
+Later sections use this table. Section 5 turns each *Build* row into an action. Before training, fill in three more columns:
+
+- **Works:** a forced test showed the action happening from start to finish, with a partner if it needs one.
+- **Can be chosen:** at least one starting plan or policy uses it, **and** training can switch it on, off and change its
+  settings. An action that exists in the engine but that no plan can reach does not count.
+- **Forced result:** the best alliance you can build around it, played against your best other plan. Give it suitable robots and
+  settings, with partners doing their half.
+
+An empty cell means you are not ready to train.
 
 ## 2. Build a match engine you can trust
 
@@ -202,13 +258,15 @@ the third robot often starts out of the way and scores only its preload.
 
 ## 5. Give the controller every choice a real team has
 
-Write the action list from jobs, not from what you expect to win. Include:
+Build every *Build* row of the table in section 1A, with its settings. Go through it row by row. As a check, it must include:
 
 - every pickup source and every target as separate actions;
 - **both halves of every handoff:** sending a piece, *and* waiting or driving to where it will land;
 - clearing, blocking, stealing, guarding a scorer, and guarding a route or pickup, where legal;
 - helping a partner: unlocking its target, leaving it the best target, staying out of its lane;
-- each endgame option, and holding still when nothing else is useful.
+- each endgame option, and holding still when nothing else is useful;
+- AUTO as a list of choices that is checked again after every step, not a fixed script. If a piece is gone or a step fails, pick
+  the next best piece or target. Two partners must not plan on the same piece.
 
 For each action specify its target, start conditions, completion, interruption and fallback.
 Mask impossible actions before selection. Test empty hands, full goals, occupied slots and phase changes.
@@ -292,7 +350,9 @@ make likely, test other landing places, recovery times and losses.
 **D. Value the first, second and third robot.** Idle the third robot, then also the second. If the third scorer is worth as
 much as the first, nothing is running out: no full targets, no queues, no traffic. Explain it or fix it.
 
-**E. Force every team plan.** Set roles by hand and play each plan from section 3 against the others.
+**E. Force every team plan.** Set roles by hand and play each plan from section 3, and each chain from section 1A, against the others.
+- Watch one AUTO from every start position. Then take away one planned piece at a time and watch again. The robot must
+  carry on with something useful, and every piece must go to the best AUTO target that it can use in time.
 - For handoffs, force one sender *and* one receiver. Log who reaches each piece first. If opponents take
   many, check whether a receiver exists, waits in the right place and arrives in time before you blame the plan.
   Test the pair, never the sender alone, and test it against opponents that try to intercept.
@@ -351,7 +411,9 @@ Finish these steps before any run of 200 generations or more. Use a separate res
    A short run may never reach them by itself.
 3. **Run a small batch.** Play about 40 matches. Look for stuck robots, unused actions, scores far from your
    worksheet, and a red or blue advantage when the same alliances swap sides on the same seeds.
-4. **Train 5 to 10 generations.** Check that the count advances, the checkpoint saves and reloads, pausing and resuming works,
+4. **Check the action table.** Every *Build* row must have all three extra columns from section 1A filled in. Print how often each
+   action and setting was used in the small batch. For each one at zero, show the forced test and the plan that can choose it.
+5. **Train 5 to 10 generations.** Check that the count advances, the checkpoint saves and reloads, pausing and resuming works,
    and only legal alliances play. Replay a few accepted changes and confirm the gain comes from play that would be legal and
    possible on a real field. So few generations say nothing about which strategy is best.
 
@@ -463,7 +525,10 @@ the best possible one. List what you could not check.
 - [ ] Rules cited, estimates labelled with low, middle and high values, sources dated.
 - [ ] Every trained, tested and reported alliance follows the draft rule. The third robot really is weaker.
 - [ ] Every limit on an elite robot has a rule or physics reason.
+- [ ] The action table from section 1A is complete: every row has a verdict, and every built row works, can be chosen by training and has a forced result.
+- [ ] A second list made without seeing the first added nothing new.
 - [ ] Both halves of every handoff exist as actions. Every action was observed.
+- [ ] Every AUTO uses the best target for AUTO points and carries on when a piece is gone.
 - [ ] Checks A to G written down before training, and A, C and E again after it.
 - [ ] No unexplained wins, stuck robots, vanished behaviours or empty high-value targets.
 - [ ] Tests green, presets and replays round-trip.
@@ -483,6 +548,9 @@ Compare after the blind result is frozen and committed, so the comparison is hon
 
 ## Common mistakes
 
+- Starting to build or train from the ideas that came to mind, instead of going through every zone, piece and target.
+- Building an action in one form only, or adding it to the engine without a plan that lets training choose it.
+- Writing AUTO as a fixed script that stops when one piece is missing.
 - Making every robot a specialist, or charging a robot for being good at two things.
 - Putting three top robots on one alliance, or letting the third robot be nearly as good as the first.
 - Treating the best robots before kickoff as the limit for the season.
