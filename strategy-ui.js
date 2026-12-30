@@ -58,6 +58,7 @@ export function mountTraining(main,{version,api,esc,tryAtR1,save,library,queued}
     <p data-accepted></p>
     <p>After individual trials, pairs and trios try changes together. Promising groups must then gain at least half a standard error on new seeds. Accepted groups play again to measure each change alone.</p>
    </div>
+   <p data-plans hidden></p>
    <h3>Current strategies</h3>
    <div class="result-table"><table><thead><tr><th>Robot</th><th>Promotions</th><th>Last individual challenger</th><th>Current strategy · decisions</th><th>Use strategy</th></tr></thead><tbody></tbody></table></div>
    <p>Challengers face <span data-trials></span> paired trials across all stations. ${game.confidence?'Promotion requires an average gain of at least one standard error.':'Promotion requires a better margin in at least two thirds of them, a positive average gain and an equal or better win–loss record.'} Older runs finish their current generation under the three-trial format.</p>
@@ -117,6 +118,12 @@ export function mountTraining(main,{version,api,esc,tryAtR1,save,library,queued}
     const alone=members.map((name,i)=>name+' '+points(audit.parts[i])).join(', ')
     accepted.textContent='Last accepted group · '+points(audit.group)+' points together. Tested alone, '+alone+'.'
    }
+  }
+  q('[data-plans]').hidden=!run.plans
+  if(run.plans){
+   const {stats,current,progress}=run.plans
+   q('[data-plans]').textContent='Alliance plan · '+current.description+' · '+stats.tried+' plan tests, '+stats.accepted+' accepted'+
+    (progress?' · '+(progress.mean>0?'+':'')+progress.mean.toFixed(1)+' ± '+progress.se.toFixed(1)+' points against the starting plan':'')
   }
   const hall=run.hall
   q('[data-hall]').hidden=!hall
