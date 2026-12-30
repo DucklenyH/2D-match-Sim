@@ -1,0 +1,114 @@
+[
+  {
+    "version": 1,
+    "jobs": [
+      "flex",
+      "flex",
+      "flex"
+    ],
+    "after": "cave",
+    "race": {
+      "lead": 4,
+      "giveUp": 10,
+      "helpers": 0,
+      "from": 100
+    },
+    "lost": "own"
+  },
+  {
+    "version": 1,
+    "jobs": [
+      "cave",
+      "cave",
+      "race"
+    ],
+    "after": "cave",
+    "race": {
+      "lead": 3,
+      "giveUp": 10,
+      "helpers": 0,
+      "from": 100
+    },
+    "lost": "guard"
+  },
+  {
+    "version": 1,
+    "jobs": [
+      "race",
+      "race",
+      "cave"
+    ],
+    "after": "cave",
+    "race": {
+      "lead": 6,
+      "giveUp": 14,
+      "helpers": 0,
+      "from": 100
+    },
+    "lost": "own"
+  },
+  {
+    "version": 1,
+    "jobs": [
+      "cave",
+      "cave",
+      "cave"
+    ],
+    "after": "cave",
+    "race": {
+      "lead": 3,
+      "giveUp": 10,
+      "helpers": 2,
+      "from": 95
+    },
+    "lost": "guard"
+  },
+  {
+    "version": 1,
+    "jobs": [
+      "cave",
+      "cave",
+      "cave"
+    ],
+    "after": "cave",
+    "race": {
+      "lead": 1,
+      "giveUp": 2,
+      "helpers": 0,
+      "from": 100
+    },
+    "lost": "guard"
+  },
+  {
+    "version": 1,
+    "jobs": [
+      "cave",
+      "race",
+      "defend"
+    ],
+    "after": "cave",
+    "race": {
+      "lead": 3,
+      "giveUp": 10,
+      "helpers": 0,
+      "from": 100
+    },
+    "lost": "guard"
+  },
+  {
+    "version": 1,
+    "jobs": [
+      "cave",
+      "race",
+      "feed"
+    ],
+    "after": "cave",
+    "race": {
+      "lead": 3,
+      "giveUp": 10,
+      "helpers": 0,
+      "from": 100
+    },
+    "lost": "own"
+  }
+]

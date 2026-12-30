@@ -1,0 +1,13 @@
+[package]
+name = "sim"
+version = "0.1.0"
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sim-core.workspace = true
+rayon.workspace = true
+crystal = { path = "../crystal" }
+tiny_http = "0.12"
+ctrlc = "3"

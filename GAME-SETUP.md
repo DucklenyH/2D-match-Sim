@@ -3,7 +3,7 @@
 This guide works for any robotics game with alliances, such as FRC. It takes an agent from a game manual to a simulator whose
 robots, alliances and strategies look like late-season playoffs, and shows how to notice when they do not.
 
-Use Node 24 or later. Write rules, assumptions, checks and results in `<GAME>.md`.
+The simulator is written in Rust (`cargo build --release`); only the page in `web/` is JavaScript. `RUST.md` lists the commands. Write rules, assumptions, checks and results in `<GAME>.md`.
 
 **The order matters.** Each part uses the one before it.
 
@@ -15,6 +15,7 @@ Use Node 24 or later. Write rules, assumptions, checks and results in `<GAME>.md
 | Train and judge | 9 to 11 | Gains confirmed on unseen seeds, and explained |
 
 If you are asked only to set up a game, stop after section 8.
+If you are asked only for a design, do sections 0 to 4 and describe 5 and 6 in words, exact enough to build from without the manual.
 
 **What good looks like, in any game:** every robot is always doing something useful, drives smoothly and keeps out of the others'
 way. A strategy may differ from what you expected. Robots that bump, circle or stand around without a reason are always a fault.
@@ -37,6 +38,7 @@ would catch a real fault.
   A later revision is fine for rules, but note what changed. Never open results, videos, robot reveals, code or discussion from the
   season, or other branches, result folders and run write-ups (`*-BLIND-RUN.md`) of this project. An example game in this
   repository may be read for how the code works, never for robot numbers or strategy.
+  If a later manual contains facts from the season, such as raised bonus thresholds, record them and use them for no robot number.
 - **Informed:** real matches are allowed. Do section 12 as well.
 
 Log every source with its date. List what you may already remember about the season, and give each choice a reason that stands
@@ -49,6 +51,7 @@ and 2023 as examples. If you set up one of those games blind, ignore its own fig
 
 Record season, revision, digest and updates. For every fact give the page or rule ID and the units. Mark estimates and omitted
 rules. Never borrow another year's thresholds. If the manual refers to another manual for some rules, list which ones you used.
+If that other manual is missing, assume the ordinary size, contact and safety rules of the sport and list each one as an assumption.
 
 - **Look at the drawings as images**, not only at extracted text. Many positions exist only in figures.
 - Draw the field in metres: starts, pieces, obstacles, clear widths and heights, targets with height and opening, protected zones.
@@ -58,6 +61,8 @@ rules. Never borrow another year's thresholds. If the manual refers to another m
 - For every award and deadline write the exact moment at which it is judged, and whether it can still be lost afterwards.
 - Give every target its capacity, and what blocks, unlocks or empties it.
 - Follow each piece after it is scored, missed or dropped. Who can use it next, and how often can it score?
+  Who returns it, through which opening, after how long, and how much of it can robots really pick up again?
+- For points that need a state (owned, balanced, full), write what happens at the exact limits, and what a sensor counts after the buzzer.
 - Count supplies and preloads. List possession, robot classes, size, reach and human player limits.
 - For each foul note the trigger, protected party, duration, reset and award.
 - When two passages disagree, quote both, choose one, and list it as an assumption.
@@ -126,6 +131,14 @@ from section 4.
 6. **Ways to divide the work** between two very good robots and a weaker one, from the chains in section 2. What would make each win?
 7. **Predictions.** The scoring mix you expect from a very strong and from a good regional alliance, category by category, with a
    range. Commit it before you run any match.
+8. **Many small pieces.** Single trips say little when there are hundreds. Model the flow: pieces in each zone, pickup rate falling with
+   density, hopper size, launch rate, return time. Run it with ideal, medium and heavy losses, because one ideal number misleads.
+9. **Targets that open and close, or points that can be taken back.** Work out what to prepare while a target is closed, when to be ready,
+   and when an attack can no longer be answered. Points nobody can take back are worth more early, attacks more late.
+
+**Test the sheet itself.** Make one input absurd and see whether the result moves as it should. A total can be right because two mistakes
+cancel, so compare category by category. A sheet without positions and traffic cannot judge defence, blocking or queues. Never drop
+those because it says "about zero".
 
 If you correct a rule or the field later, keep the old sheet with its date and make a new one. Compare results only with the new one.
 
@@ -134,7 +147,17 @@ If you correct a rule or the field later, keep the old sheet with its date and m
 **Start from what one robot can do.** List every job. Design your first robot to do **all** the important ones, then check that it is
 buildable inside the size, height and class limits. For each limit you add, name the rule, space or physics that forces it.
 "Doing two things makes it slow" and "a specialist would be faster" are guesses. Test them against each other. The same holds for third
-robots: at the top level a third robot is a complete robot that is slower and less reliable, not one that lacks a whole mechanism. Kickoff estimates
+robots: at the top level a third robot is a complete robot that is slower and less reliable, not one that lacks a whole mechanism. Three
+checks that are easy to forget:
+
+- **Is a limit really forced?** Size limits hold at one moment. Can the robot fold, expand, tilt or carry a net, and be small only where
+  it must? Write "A or B, not both" only after you tried a shape that changes during the match.
+- **What does an extra mechanism cost?** Weight, room and seconds. Always include one elite robot that leaves out the most expensive side
+  job and spends the room on the main one, and compare them. A side job that earns less per second than the main job may vanish.
+- **How fast could the main job be?** Design the extreme robot for it: widest intake, largest store, everything released at once. If
+  emptying takes 5 seconds, ask what 2 seconds would need. Late-season robots go there.
+
+Kickoff estimates
 are usually too low and too specialised: in 2019 and 2023 top teams scored 25 to 38% more at Championship than at their first event.
 
 **Roster of ten:**
@@ -162,6 +185,7 @@ the next three are legal alliances. For a second level (district championship), 
 | Pickup + alignment + release, together | 1.5 to 3 s, part of it while still driving | 4 to 7 s | Thin |
 | Success, placing by contact | .93 to .98 | .85 to .93 | Thin |
 | Success, shooting or throwing | .90 to .98, falling with distance | .60 to .85 | Thin |
+| Rate, many small pieces | Launch width x feed speed / piece size, less 15 to 40% | Half of that | Compute it |
 | Endgame success when tried, simple | .85 to .97 | .50 to .85 | Medium |
 | Endgame success when tried, hard or in stages | .70 to .90 | .30 to .70 | Thin |
 | Endgame time once there | 1.5 to 5 s, plus 1.5 to 3 s for each further stage | 5 to 12 s | Thin |
@@ -171,16 +195,17 @@ the next three are legal alliances. For a second level (district championship), 
 distance, height and opening from your own field coordinates, write them next to the value, and ask how often a trained person hits
 that. Early guesses are usually too low. Give playoff human players the upper value and test the lower one, not the other way round.
 
-For each estimate write a low, middle and high value and one line of reason. Elite robots sit between middle and high, but no robot gets
+For each estimate write a low, middle and high value and one line of reason. For shots give a success at a near and a far distance. Elite robots sit between middle and high, but no robot gets
 the high value for everything. **For a number that decides which option wins,** use the value that fits the level you study, say why, and
 report the other side of the flip too.
 
 ## 5. Build a match engine you can trust
 
-Export a project with `game.version`, `seed` and six robots (red first). Implement
-`simulate(project, record=true, autoOnly=false, learning=null)` with seeded randomness and fixed steps. Return `score`, `bonus`,
-`results`, `bots`, `frames` and `events`, with every scoring category in `results`. Keep drawing out of game decisions. Read the
-example game's files for the pattern.
+Write the game as its own crate next to `rust/crystal`, implementing the `Game` and `Match` traits in `rust/sim-core/src/lib.rs`: seeded
+randomness, fixed steps, every scoring category in the results. Keep drawing out of game decisions. Read the example crate for the pattern.
+
+**Keep it fast,** because training plays hundreds of thousands of matches: plain structs, small enums and fixed arrays; no allocation, text
+or map lookup in the step loop; routes on the fixed field computed once; no replay data unless recording. Measure with `sim benchmark`.
 
 - Give each target its own handling time and success chance, and check that the robot can reach it.
 - Time is travel plus alignment plus handling. Respect acceleration and turning. **Good robots prepare while they drive:** they raise,
@@ -191,10 +216,10 @@ example game's files for the pattern.
 
 **Driving**
 
-- Call `steer` in `traffic.js` between your router and your motion step, with every robot's true velocity from one snapshot. Partners
+- Call the steering in `sim-core/src/traffic.rs` between your router and your motion step, with every robot's true velocity from one snapshot. Partners
   may share where they are going. Guess opponents' goals only from what a driver can see.
 - **Give partners different places to go.** Space the working spots at each pickup and target by the real robot width, and give robots
-  without a spot a waiting place off the route. `assignSpots` and `queueSpot` in `traffic.js` do this.
+  without a spot a waiting place off the route. Look in `sim-core` for helpers.
 - Only one partner goes for each loose piece, and only if it can get there first and it is worth the trip.
 - A robot must not flee from a defender. After about half a second of being held up it pushes past. Contact costs time.
 - Two robots that block each other must both have a way out, and neither colour may always yield.
@@ -220,8 +245,9 @@ Give no action a made-up reward. Give it three settings that shift its prioritie
 - Do not start a trip that cannot finish before time runs out.
 
 **Put the choices in a plan:** a small JSON object with jobs, where and to whom pieces go, when jobs change, bonus and endgame policy,
-and each robot's AUTO start and route. The engine gives each job to the robot that suits it. Write several clearly different starting
-plans, from the list in section 2. Every setting needs validation, a readable description, a starting plan that uses it, and a mutation
+and each robot's AUTO start and route. If a robot's class is declared for each match, the class is a plan setting too. The engine gives each job to the robot that suits it. Write several clearly different starting
+plans, from the list in section 2. **Go through the action table once more: every *Build* row needs a plan setting and a starting plan, also defence. Blocking
+a passage is a choice of its own, with place, time and robot. A top robot may be the best defender, so let every robot take that job.** Every setting needs validation, a readable description, a starting plan that uses it, and a mutation
 that can switch it on, off and change it. When two conditions are true at once, say which wins.
 
 **AUTO is a list of choices, checked again after every step, not a script.** The partners share out the pieces before the start and again
@@ -235,15 +261,12 @@ whenever one is gone, a pickup or shot fails, or somebody is late. AUTO may use 
 
 ## 7. Connect the game
 
-Use one numeric version throughout. Search for the example game's version and name, and follow every place where they appear:
-catalog, engine dispatch, robot fields, server file list, field drawing, page, training adapter, tests. A complete game has files for rules
-and engine, policy, robots, plans, training adapter, drawing and page text.
+Use one numeric version throughout. Search for the example game's version and name, and follow every place where they appear: workspace,
+binary, HTTP server, robot fields, page, drawing and tests. A complete game has a crate for rules, engine, controller, robots, plans and
+replay, and page files in `web/` for drawing, robot editor, clock, phases and results overview.
 
-The adapter supplies `version`, `name`, `project`, `presets()`, `describe(robot)`, `prepareRobot(robot)`, `allianceAllowed`,
-`simulate`, `policyKey`, `tuningKey`, `tuningNames`, `defaultTuning`, `actions`, `featureCount`, `initialPolicy(random)`, `validPolicy`,
-`upgradePolicy`, `imitate(robot,tuning,random)`, `alliancePlans`, `boundaries`, `teleopTick`, `phase(frame,tick)`, `clock(tick)`,
-`replay(frames,tick,mix,selected)` and `resultSections`. `training-games.js` describes them. If `alliancePlans` is missing, training skips
-plans without a warning.
+The `Game` trait asks for presets, validation, description, legal alliances, starting plans, plan check, plan mutation, plan description and
+robot mutation. Plans or mutations that are missing or too narrow are never trained, without a warning.
 
 Check in the viewer: a full match, the jump to TELEOP, the last frame, the results overview, the generation comparison, and saving
 and loading a robot.
@@ -283,7 +306,7 @@ target it can reach in time, and no robot stands still while there is something 
 **G. What would flip your conclusions.** For the two or three closest decisions, the value at which the answer changes, and whether it
 is plausible.
 
-**H. Driving.** Run `node contact-check.mjs <version>`. Partners touching under 1% of TELEOP is reachable. Look at the longest stops and
+**H. Driving.** Run `sim contact --count 40`. Partners touching under 1% of TELEOP is reachable. Look at the longest stops and
 circles, and explain or fix each.
 
 **I. Watch 5 to 10 recorded matches** from both colours with varied plans and robots, against the manual and not against your own code.
@@ -296,7 +319,7 @@ Count the points of one full match by hand.
 | Points given away in fouls | 2 to 3 | 2 to 6 | If nobody ever does, force a foul |
 | 10th to 90th percentile of score | 15 to 30% either side of the median | 5 to 25% | Much narrower: do robots miss, fail and get in each other's way? |
 
-Then run `npm test`. Compare the imitated policy with its built-in parent on matched seeds: they must play the same.
+Then run `cargo test --release`. Compare the imitated policy with its built-in parent on matched seeds: they must play the same.
 
 **The setup is finished** when the action table has no empty cell, every check above has a written result for this exact version, and
 the open doubts are listed. Commit it.
@@ -307,40 +330,24 @@ the open doubts are listed. Commit it.
 and that you can explain two or three accepted changes from replays. Then start the long run fresh. An error in field or rules found
 later makes the results invalid: stop, fix, restart.
 
-**Settings.** Start with `trials:36, confidence:1, hallRounds:60, hallWinRate:.55`, `groups:{perGeneration:0,trioShare:.25,complementary:.5}`
-and `hallOfFame:true`.
-- **Choose `mutation` by test.** Play about 30 random changes of a robot against their parent. If the average change loses more than about
-  1 point in 100, halve it and test again. Changes that are too big only test broken robots. 8 has been too big, 1 to 2 fits better.
+**Settings.** The trainer uses 36 pairs per change, one standard error of gain, and a Hall of earlier champions as opponents.
+- **Choose the mutation size by test.** Play about 30 random changes of a robot against their parent. If the average change loses more than about
+  1 point in 100, halve it and test again. Changes that are too big only test broken robots.
 - List which choices training can change: policy, tuning, plan, AUTO. If an important one is missing, add it first.
 - Ten robots play 720 matches per generation, plus at least 288 for plans. A plan test plays the same robots with both plans, 36 pairs and
   then 72 fresh pairs. Give no plan a bonus for being the one you expect.
 - One plan has to work for every legal alliance. If a plan suits only some line-ups, let the plan say for which robots it is.
 
-**Run it.** Use a free port and an empty results folder. In PowerShell from the repository root:
+**Run it.** Every run needs its own empty folder. From the repository root:
 
 ```powershell
-$env:DRIVEBASE_PORT = '4387'
-$env:DRIVEBASE_SIMULATION_RESULTS_DIR = Join-Path $PWD 'simulation-results/trial-01'
-node server.mjs
+target\release\sim.exe train start --until 10 --dir simulation-results\trial-01 --threads 8
+target\release\sim.exe train resume --until 200 --dir simulation-results\trial-01 --threads 8
+target\release\sim.exe serve --dir simulation-results\trial-01
 ```
 
-In a second terminal, with your version and target:
-
-```powershell
-@'
-import {trainingGame} from './training-games.js'
-const version = 2027, url = `http://127.0.0.1:4387/training?game=${version}`
-const res = await fetch(url, {
-  method: 'POST', headers: {'Content-Type':'application/json'},
-  body: JSON.stringify({action:'start', id:null, robots:trainingGame(version).presets(), until:10, hallOfFame:true})
-})
-console.log((await res.json()).id)
-'@ | node --input-type=module
-```
-
-GET the same URL to read `running`, `generation`, `matches`, `error` and `plans`. It is finished only when `running` is false and
-`generation` equals the target. A dead server is a failure: write its exit code to a log, look at the checkpoint, then continue with
-`{"action":"resume","id":"<ID>","until":200}`. `until` turns on parallel trials.
+A run is finished only when the printed `generation` equals the target. A process that ends early is a failure: write its error to a log,
+look at the checkpoint, then resume.
 
 **Watch progress by direct matches** against the built-in robots with the same hardware, unseen seeds and swapped colours: at generation 10,
 25, and every 40 after that. Save each raw result in the run folder. Do not judge by the average score: when both sides learn to
