@@ -344,9 +344,10 @@ A Hall of earlier champions supplies part of the opponents.
 - **Choose the mutation size by test.** Play about 30 random changes of a robot against their parent. If the average change loses more than about
   1 point in 100, halve it and test again. Changes that are too big only test broken robots.
 - List which choices training can change: policy, tuning, plan, AUTO. If an important one is missing, add it first.
-- Ten robots play at least 720 matches per generation, plus at least 288 for plans. A plan test plays the same robots with both plans, 36 pairs and
-  then 72 fresh pairs. Give no plan a bonus for being the one you expect.
-- One plan has to work for every legal alliance. If a plan suits only some line-ups, let the plan say for which robots it is.
+- Ten robots with 17 plans play about 3,000 matches per generation at first, later about 1,850. A plan test plays the same robots with both
+  plans, 36 pairs and then 72 fresh pairs. Give no plan a bonus for being the one you expect.
+- Every legal alliance plays the plan that suits its three robots; the trainer finds that out from matches. So add starting plans that only suit
+  special robots, such as passing chains. A plan with different jobs must choose who does what by hardware, never by driver station.
 
 **Run it.** Every run needs its own empty folder. From the repository root:
 
