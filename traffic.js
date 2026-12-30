@@ -14,7 +14,7 @@
 //           ignore: true  this robot may touch it
 //           want          optional { vx, vy }, what that robot's router last asked for.
 //                         It sharpens the forecast of robots that just start or turn.
-//   options { dt = 0.05, horizon = 1.2, margin = 0.08, clear?, symmetry = "mirror", tie = 0,
+//   options { dt = 0.05, horizon = 1.2, margin = 0.2, clear?, symmetry = "mirror", tie = 0,
 //             snap = false }
 //           clear(x, y, r) is true when a circle there touches no wall or solid.
 //           symmetry ("mirror" | "rotate") and tie (0 | 1) only settle exact ties:
@@ -49,18 +49,18 @@ const MAX_OTHERS = 32;
 // Weights. Costs are in units of the robot's top speed: standing still when full
 // speed is wanted costs about 1.
 const TOUCH = 6;           // predicted contact
-const DEEP = 4;            // more for a deeper one
-const CLOSE = 0.9;         // predicted loss of the margin
-const LATE = 0.6;          // discount for conflicts at the end of the horizon
-const TRUST = 0.06;        // weight of late conflicts the other should solve
-const TRUST_FROM = 0.9;    // when that starts and is complete, as multiples of the
+const DEEP = 7;            // more for a deeper one
+const CLOSE = 1.6;         // predicted loss of the margin
+const LATE = 0.65;          // discount for conflicts at the end of the horizon
+const TRUST = 0.05;        // weight of late conflicts the other should solve
+const TRUST_FROM = 1.5;    // when that starts and is complete, as multiples of the
 const TRUST_TO = 1.7;      // time it takes to move aside by one radius
-const PART = 12;           // getting out of an overlap
-const SPREAD = 3;          // getting out of the margin
-const ACROSS = 0.35;       // sideways speed
-const OVER = 0.8;          // more speed than wanted
+const PART = 7;           // getting out of an overlap
+const SPREAD = 6.5;          // getting out of the margin
+const ACROSS = 0.65;       // sideways speed
+const OVER = 1.05;          // more speed than wanted
 const WAIT = 0.1;          // waiting for a robot that moves off
-const STUCK = 0.7;         // added when it stands still
+const STUCK = 0.75;         // added when it stands still
 const SMOOTH = 0.12;       // change of velocity
 const TIME = new Float64Array(STEPS);
 const EARLY = new Float64Array(STEPS);
@@ -197,7 +197,7 @@ function reachable(vx, vy, dt) {
 export function steer(robot, want, others, options) {
   const dt = options && options.dt || 0.05;
   const horizon = options && options.horizon || 1.2;
-  const margin = options && options.margin !== undefined ? Math.max(options.margin, 0.01) : 0.08;
+  const margin = options && options.margin !== undefined ? Math.max(options.margin, 0.01) : 0.2;
   const tie = options && options.tie || 0;
   const snap = !!(options && options.snap);
   const top = robot.speed, goal = robot.goal;
