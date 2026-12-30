@@ -195,6 +195,13 @@ the next three are legal alliances. For a second level (district championship), 
 distance, height and opening from your own field coordinates, write them next to the value, and ask how often a trained person hits
 that. Early guesses are usually too low. Give playoff human players the upper value and test the lower one, not the other way round.
 
+**People also have a pace.** Accuracy and speed are different numbers. Work out how many pieces one person can fetch, turn and feed per minute
+over a whole match, with drops, tiredness and a queue when many arrive at once. Compare the total number of pieces handled per match with
+that pace. A strategy that keeps one person at the limit from start to end is suspicious.
+
+**Give every robot bad days:** jams, a failed climb, a slow or inaccurate day of the driver, a short breakdown. Without them the best alliance
+wins every match and long chains of robots look too good, because a chain stops when one link stops.
+
 For each estimate write a low, middle and high value and one line of reason. For shots give a success at a near and a far distance. Elite robots sit between middle and high, but no robot gets
 the high value for everything. **For a number that decides which option wins,** use the value that fits the level you study, say why, and
 report the other side of the flip too.
@@ -211,6 +218,8 @@ or map lookup in the step loop; routes on the fixed field computed once; no repl
 - Time is travel plus alignment plus handling. Respect acceleration and turning. **Good robots prepare while they drive:** they raise,
   aim and open before they arrive. Only what is left after arriving costs extra time.
 - Missed, dropped and returned pieces land somewhere plausible, take time to recover, and can be picked up again by anyone.
+- **A miss must cost something.** Count how many missed passes and shots are recovered and how long that takes. If nearly every missed pass
+  still arrives because the receiver reaches a wide circle, pass accuracy means nothing and passing chains look far too strong.
 - An award that is judged at the end can still be lost before the end.
 - Fouls need a clear case that triggers them and one that just does not.
 
@@ -223,6 +232,9 @@ or map lookup in the step loop; routes on the fixed field computed once; no repl
 - Only one partner goes for each loose piece, and only if it can get there first and it is worth the trip.
 - A robot must not flee from a defender. After about half a second of being held up it pushes past. Contact costs time.
 - Test that a defender cannot freeze a working robot just by touching it. Training finds and uses that at once.
+- Test the other side too: a good defender in the way must cost clearly more than a short bump. It blocks lanes, turns robots, spoils aim
+  while shooting and forces detours. It also makes fouls, and so do the robots that push past it. If no form of defence ever pays, and fouls
+  are almost zero, the model of contact is probably too kind to the attacker.
 - Picking up from the floor must not be faster than loading at a station through the same mechanism. If it is, loose pieces look far too valuable.
 - When two robots meet exactly evenly, the first in the list goes first. Let the seed decide which alliance is first, partners keeping their
   order. Then play identical alliances against each other: red minus blue must be zero within its range, also for AUTO alone.
