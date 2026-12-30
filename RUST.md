@@ -21,14 +21,14 @@ target\release\sim.exe versus --left plan-or-robots.json --right other.json --co
 target\release\sim.exe contact --count 40
 target\release\sim.exe benchmark --count 600 --threads 4
 target\release\sim.exe train start --until 10 --dir simulation-results\trial-01
-target\release\sim.exe train resume --until 200 --dir simulation-results\trial-01
-target\release\sim.exe serve --dir simulation-results\trial-01      # http://127.0.0.1:4520/
+target\release\sim.exe train start --until 200 --dir simulation-results\study-01
+target\release\sim.exe serve --dir simulation-results\study-01      # http://127.0.0.1:4520/
 ```
 
-- Every command takes `--threads` (4 unless you say otherwise), `--seed` and `--output`. `serve` takes `--port`.
+- Use `--threads` (default 4) for parallel work and `--output` for returned JSON. `serve` takes `--port`. Match, batch, contact and versus use `--seed`. Fixtures carry their own seeds. Benchmark and training use deterministic internal seeds.
 - `versus` gives both sides the same project. A file with a plan changes the plan of that side, a file with three robots replaces them.
 - `fixtures --input list.json` plays a list of `{"ids":[six preset numbers],"seed":1}`.
-- Training saves after every stage. Stop it with Ctrl+C. A resumed run gives the same checkpoint as one that never stopped.
+- Training saves after every stage. Stop it with Ctrl+C. For an interrupted run repeat its command with `train resume` in place of `train start`. A resumed run gives the same checkpoint as one that never stopped.
   Only one program may write to a results folder at a time.
 - After work on speed, `benchmark` must print the same `points` as before for the same `--count`. Then compare a saved `contact` output and
   a two-generation checkpoint too.
@@ -49,7 +49,7 @@ A generation has one stage per robot, then four plan tests, then four stages tha
   alliance four times at first, later about once in 70 generations. The rest of the matches goes to plans that may well be better than the present one.
   Old results fade by 2% per generation. A plan with few results in an alliance is judged by its results in others too.
 
-Every tenth generation also compares all alliances with their own plan and with the standard plan ("points against the starting plan").
+Every tenth generation samples 72 trios with replacement. It compares each sampled trio on its assigned plan and the standard plan against the same opposition ("points against the starting plan"). Both trials use the current robots.
 
 - Cost: with 10 robots, 60 alliances and 17 plans about 2,700 matches per generation until every plan has been tried everywhere (5 generations),
   then about 1,800. The number of trials at the start grows with alliances × plans, so 32 robots need long runs. Prefer 6 to 12 robots.
