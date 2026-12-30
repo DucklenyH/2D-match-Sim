@@ -22,3 +22,8 @@ inherits = "release"
 lto = false
 codegen-units = 16
 incremental = true
+
+# Tests play whole matches, so they need an optimized build too.
+[profile.dev]
+opt-level = 2
+debug = "line-tables-only"
