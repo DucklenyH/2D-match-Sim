@@ -15,6 +15,11 @@ pub fn now() -> u64 {
         .as_millis() as u64
 }
 const PAIRS: usize = 36;
+/// Fresh pairs a robot change must also win clearly, so that luck in the first test is not kept.
+const CONFIRM: usize = 4 * PAIRS;
+/// Pairs that show whether a change does anything at all, and how often to try another one if not.
+const PROBE: usize = 6;
+const REDRAWS: usize = 4;
 const TESTS: usize = 4;
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Entry<R> {
@@ -304,45 +309,40 @@ impl<R: Data, P: Data + PartialEq> Run<R, P> {
         rng: &mut Random,
     ) -> Result<(), String> {
         let index = self.stage;
-        let mut candidate = pool[index].clone();
-        if let Some(h) = &self.hall
-            && (self.generation as usize + index) % 7 == 0
-        {
-            candidate = h.members.last().unwrap()[index].clone()
-        } else {
-            let donor = (index + 1 + rng.index((pool.len() - 1).max(1))) % pool.len();
-            G::mutate(&mut candidate, &pool[donor], self.generation, rng)
+        let revive = self.hall.is_some() && (self.generation as usize + index) % 7 == 0;
+        let mut candidate;
+        let mut rows;
+        let mut draws = 0;
+        loop {
+            candidate = pool[index].clone();
+            if let Some(h) = &self.hall
+                && revive
+            {
+                candidate = h.members.last().unwrap()[index].clone()
+            } else {
+                let donor = (index + 1 + rng.index((pool.len() - 1).max(1))) % pool.len();
+                G::mutate(&mut candidate, &pool[donor], self.generation, rng)
+            }
+            G::assign(&mut candidate, &self.lines[self.current].plan);
+            draws += 1;
+            rows = self.compare::<G>(pool, default, rng, &candidate, PROBE)?;
+            let idle = rows
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .all(|[a, b]| a.score == b.score && a.actions == b.actions);
+            if !idle || revive || draws > REDRAWS {
+                break;
+            }
         }
-        G::assign(&mut candidate, &self.lines[self.current].plan);
-        let mut trials = Vec::with_capacity(PAIRS);
-        for k in 0..PAIRS {
-            let slot = 3 * ((self.generation as usize + index + k) % 2) + (index + k) % 3;
-            trials.push(Trial {
-                slot,
-                ids: draft::<G>(pool, Some((slot, index)), rng)?,
-                seed: rng.0 >> 1,
-            })
+        rows.extend(self.compare::<G>(pool, default, rng, &candidate, PAIRS - PROBE)?);
+        let mut gain = measure(&rows);
+        let mut promoted = gain.passes(1.);
+        if promoted {
+            rows = self.compare::<G>(pool, default, rng, &candidate, CONFIRM)?;
+            gain = measure(&rows);
+            promoted = gain.passes(1.64)
         }
-        // Indexed parallel iteration preserves the baseline/challenger order.
-        let rows: Vec<_> = (0..2 * PAIRS)
-            .into_par_iter()
-            .map(|n| {
-                let t = trials[n / 2];
-                let rival = self.rivals(n / 2, t.seed, pool, default);
-                let team = from_fn(|k| {
-                    if k == t.slot && n % 2 == 1 {
-                        &candidate
-                    } else if k / 3 != t.slot / 3 {
-                        &rival[t.ids[k]]
-                    } else {
-                        &pool[t.ids[k]]
-                    }
-                });
-                evaluate::<G>(team, t, true)
-            })
-            .collect();
-        let gain = measure(&rows);
-        let promoted = gain.passes(1.);
         let mut actions = vec![0u32; G::action_count()];
         for row in rows.iter().skip(promoted as usize).step_by(2) {
             for (a, n) in actions.iter_mut().zip(&row.actions) {
@@ -354,11 +354,50 @@ impl<R: Data, P: Data + PartialEq> Run<R, P> {
             e.robot = candidate;
             e.wins += 1
         }
-        e.result = json!({"promoted":promoted,"margin":gain.mean,"trials":PAIRS,"improved":gain.improved,"actions":actions});
+        e.result = json!({"promoted":promoted,"margin":gain.mean,"trials":rows.len() / 2,"improved":gain.improved,"actions":actions});
         let [red, blue] = rows.last().unwrap().score;
         self.last = json!({"name":G::name(&e.robot),"red":red,"blue":blue});
-        self.matches += rows.len() as u64;
         Ok(())
+    }
+    /// Play `count` pairs with fresh seeds: the robot as it is, then the changed one in its place.
+    fn compare<G: Game<Robot = R, Plan = P>>(
+        &mut self,
+        pool: &[R],
+        default: &[R],
+        rng: &mut Random,
+        candidate: &R,
+        count: usize,
+    ) -> Result<Vec<ResultRow>, String> {
+        let index = self.stage;
+        let mut trials = Vec::with_capacity(count);
+        for k in 0..count {
+            let slot = 3 * ((self.generation as usize + index + k) % 2) + (index + k) % 3;
+            trials.push(Trial {
+                slot,
+                ids: draft::<G>(pool, Some((slot, index)), rng)?,
+                seed: rng.0 >> 1,
+            })
+        }
+        // Indexed parallel iteration preserves the baseline/challenger order.
+        let rows: Vec<_> = (0..2 * count)
+            .into_par_iter()
+            .map(|n| {
+                let t = trials[n / 2];
+                let rival = self.rivals(n / 2, t.seed, pool, default);
+                let team = from_fn(|k| {
+                    if k == t.slot && n % 2 == 1 {
+                        candidate
+                    } else if k / 3 != t.slot / 3 {
+                        &rival[t.ids[k]]
+                    } else {
+                        &pool[t.ids[k]]
+                    }
+                });
+                evaluate::<G>(team, t, true)
+            })
+            .collect();
+        self.matches += rows.len() as u64;
+        Ok(rows)
     }
     fn test_plans<G: Game<Robot = R, Plan = P>>(
         &mut self,
