@@ -19,8 +19,8 @@ import {neutralCount} from './arena.js'
 import {draw} from './field.js'
 import {createSimRunPanel} from './sim-run-ui.js'
 import {createRobotStudyWorkspace} from './robot-study-ui.js'
-import {mountTraining,mountGenerationReplay} from './strategy-ui.js'
-import {hasTraining} from './training-games.js'
+import {mountTraining,mountGenerationReplay,resultsOverview,overviewTicks} from './strategy-ui.js'
+import {hasTraining,trainingGame} from './training-games.js'
 import {studyProfiles} from './robot-study-model.js'
 import {initRebuiltPhysics} from './rebuilt-physics-wasm.js'
 import {createMatchCues} from './match-cues.js'
@@ -116,7 +116,7 @@ function field(){
  directing=false
  heading((hasTraining(p.game.version)?btn('generations','Compare generations','Strategy'):'')+(rebuilt()?btn('match-sound',matchCues.enabled?'Sound on':'Sound off')+btn('lineups','Edit lineups','Alliance'):''))
  const last=match.frames.length-1
- main.insertAdjacentHTML('beforeend','<div class="layout"><section class="arena"><div id="score"></div><canvas aria-label="Match field"></canvas><div class="controls"><div class="row"><span id="elapsed"></span><input type="range" aria-label="Match timeline" id="seek" min="0" max="'+last+'"><span>'+clock(last/10)+'</span></div><div class="row">'+btn('reset','','reset')+btn('play','','play','primary')+btn('step','','step')+'<select id="speed" aria-label="Playback speed">'+[.5,1,2,4,8,16].map(n=>'<option '+(n===speed?'selected':'')+' value="'+n+'">'+n+'×</option>').join('')+'</select><div class="push"></div>'+btn('paths','Paths','path',paths?'active':'')+btn('expand','','expand')+'</div></div></section><div class="rail"><section><h3>Alliance monitor</h3><div id="list"></div></section><section id="inspect"></section></div></div>')
+ main.insertAdjacentHTML('beforeend','<div class="layout"><section class="arena"><div id="score"></div><div class="replay-stage"><canvas aria-label="Match field"></canvas></div><div class="controls"><div class="row"><span id="elapsed"></span><input type="range" aria-label="Match timeline" id="seek" min="0" max="'+last+'"><span>'+clock(last/10)+'</span></div><div class="row">'+btn('reset','','reset')+btn('play','','play','primary')+btn('step','','step')+'<select id="speed" aria-label="Playback speed">'+[.5,1,2,4,8,16].map(n=>'<option '+(n===speed?'selected':'')+' value="'+n+'">'+n+'×</option>').join('')+'</select><div class="push"></div>'+btn('paths','Paths','path',paths?'active':'')+btn('expand','','expand')+'</div></div></section><div class="rail"><section><h3>Alliance monitor</h3><div id="list"></div></section><section id="inspect"></section></div></div>')
  if(rebuilt())$('.arena').insertAdjacentHTML('beforeend',strategyTimelineMarkup(match,p.robots))
  alliancePanel()
  if(rebuilt()){
@@ -139,6 +139,8 @@ function field(){
   if(segment){directing=false;playing=false;selected=Number(segment.dataset.strategyRobot);tick=Number(segment.dataset.strategyTick);paint()}
  })
  $('#speed').onchange=e=>speed=+e.target.value
+ const sections=hasTraining(p.game.version)?trainingGame(p.game.version).resultSections:chargedUp()?chargedSections:null
+ if(sections&&match.results)$('.replay-stage').append(resultsOverview(match,sections))
  $('canvas').onclick=async e=>{
   const box=e.target.getBoundingClientRect()
   if(directing){
@@ -208,6 +210,10 @@ function strategyTimelineMarkup(data,robots){
  const ticks=labels.map(([at,label])=>'<span style="left:'+at/last*100+'%">'+label+'</span>').join('')
  return '<section class="strategy-timeline"><div class="strategy-timeline-head"><h3>Robot strategy timeline</h3><span>Click a segment to jump to that match moment</span></div><div class="strategy-legend">'+strategyKinds.map(kind=>'<span><i class="kind-'+kind.toLowerCase()+'"></i>'+kind+'</span>').join('')+'</div><div class="strategy-lanes">'+lanes+'</div><div class="strategy-tick-row">'+ticks+'</div></section>'
 }
+function chargedSections({results,frames},s){
+ const r=results[s]
+ return [['AUTO',null,[['Score after AUTO',null,frames[180].score[s]]]],['GRID',r.grid,[['Links',r.links]]],['Other points',null,[['Mobility',null,r.mobility],['Charge Station',null,r.charge]]]]
+}
 function paint(reset=true){
  if(reset)mix=0
  const g=p.game,f=match.frames[tick],last=match.frames.length-1
@@ -232,6 +238,7 @@ function paint(reset=true){
   const cones=pieces.filter(piece=>piece[2]==='Cone').length+held.cones,cubes=pieces.filter(piece=>piece[2]==='Cube').length+held.cubes
   $('.charged-inventory').innerHTML='<strong>GAME PIECES</strong><span><i class="cone-piece"></i> CONES <b>'+cones+'</b></span><span><i class="cube-piece"></i> CUBES <b>'+cubes+'</b></span><span>54 CONES · 44 CUBES AT START</span>'
  }
+ if($('.result-overview'))$('.result-overview').hidden=tick<last-overviewTicks
  $('#elapsed').textContent=clock(tick/10);$('#seek').value=tick
  $('#seek').style.setProperty('--done',tick/last*100+'%')
  if(rebuilt()){

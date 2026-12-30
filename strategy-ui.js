@@ -201,6 +201,20 @@ export function mountTraining(main,{version,api,esc,tryAtR1,save,library,queued}
  refresh()
 }
 
+// The final result, laid over the field for the last two seconds of a replay.
+export const overviewTicks=20
+export function resultsOverview(match,sections){
+ const card=document.createElement('div'),[red,blue]=[0,1].map(side=>sections(match,side))
+ const points=value=>value==null?'':value+' pts'
+ const cell=([,count,value],side)=>`<td class="${side}">${count==null?points(value):count+(value==null?'':'<small>'+points(value)+'</small>')}</td>`
+ card.className='result-overview'
+ card.hidden=true
+ card.innerHTML=`<table><thead><tr><td class="red">${match.results[0].total}</td><th>FINAL</th><td class="blue">${match.results[1].total}</td></tr></thead>
+  ${red.map(([title,value,rows],i)=>`<tbody><tr class="result-section"><td>${points(value)}</td><th>${title}</th><td>${points(blue[i][1])}</td></tr>
+  ${rows.map((row,j)=>`<tr>${cell(row,'red')}<th>${row[0]}</th>${cell(blue[i][2][j],'blue')}</tr>`).join('')}</tbody>`).join('')}</table>`
+ return card
+}
+
 export async function mountGenerationReplay(main,{requestJSON,api,season,esc,badge,clock}){
  const game=trainingGame(season.game.version),endpoint='training?game='+game.version
  const root=document.createElement('div')
@@ -246,6 +260,7 @@ export async function mountGenerationReplay(main,{requestJSON,api,season,esc,bad
    context.stroke()
    context.restore()
    score.textContent=frame.score.join(' – ')
+   if(panel.overview)panel.overview.hidden=tick<frames.length-1-overviewTicks
    frame.bots.forEach((bot,i)=>{
     rows[i].classList.toggle('active',i===selected)
     rows[i].querySelector('span').textContent=bot.intent||bot.action
@@ -274,8 +289,12 @@ export async function mountGenerationReplay(main,{requestJSON,api,season,esc,bad
   // Prefer a benchmark from the opposing alliance when a sixth robot is needed.
   const extra=pool.slice(0,3).find(robot=>robot.name==='Average')??pool[0]
   const robots=Array.from({length:6},(_,i)=>pool[i]??(pool.length===5?extra:pool[i%pool.length]))
-  const {frames}=await api('match',{...season,robots})
+  const match=await api('match',{...season,robots}),{frames}=match
+  panel.match=match
   panel.frames=frames
+  panel.overview?.remove()
+  panel.overview=game.resultSections&&resultsOverview(match,game.resultSections)
+  if(panel.overview)panel.stage.append(panel.overview)
   panel.robots=robots
   panel.generation=generation
   panel.note.textContent=snapshot.reconstructed?'Reconstructed':''
@@ -297,13 +316,13 @@ export async function mountGenerationReplay(main,{requestJSON,api,season,esc,bad
   article.innerHTML=`<div class="row"><select aria-label="${label} generation">
    ${generations.map(n=>`<option value="${n}">${generationName(n,hall)}${hall?.champion===n?' · Champion':hall?.promotions.includes(n)?' · Hall of Fame':''}</option>`).join('')}
    </select><span></span><b class="push"></b></div>
-   <canvas aria-label="${label} match field"></canvas>
+   <div class="replay-stage"><canvas aria-label="${label} match field"></canvas>
    <div class="row replay-legend">Robot · Current decision<span class="push">Held / Scored</span></div>
-   ${Array.from({length:6},()=>'<button></button>').join('')}<p></p>`
+   ${Array.from({length:6},()=>'<button></button>').join('')}<p></p></div>`
   grid.append(article)
   const picker=article.querySelector('select')
   picker.value=generation
-  return {picker,canvas:article.querySelector('canvas'),rows:article.querySelectorAll('button'),
+  return {picker,stage:article.querySelector('.replay-stage'),canvas:article.querySelector('canvas'),rows:article.querySelectorAll('button'),
    reason:article.querySelector('p'),score:article.querySelector('b'),note:article.querySelector('span')}
  }
  ready(false)

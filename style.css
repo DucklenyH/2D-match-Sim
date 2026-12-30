@@ -525,3 +525,16 @@ button:focus-visible,summary:focus-visible{outline-offset:3px}
 .video-export h2{margin:0}
 .video-export canvas{display:block;width:100%;height:auto;max-height:none;border-radius:10px}
 .video-export label{display:flex;align-items:center;gap:8px}
+
+.replay-stage{position:relative}
+.result-overview{position:absolute;inset:0;overflow:auto;padding:10px;border-radius:10px;background:#0f1d2d;color:#f4f7ff;container-type:size}
+.result-overview[hidden]{display:none}
+.result-overview table{width:100%;height:100%;border-collapse:collapse;table-layout:fixed;font-size:clamp(9px,3cqh,17px);line-height:1.2;font-variant-numeric:tabular-nums}
+.result-overview :is(td,th){padding:1px 8px;border:0;background:none;text-align:center;color:inherit;font-weight:600}
+.result-overview th{width:44%}
+.result-overview td{font-weight:800}
+.result-overview td.red{color:#ff7a85}
+.result-overview td.blue{color:#76bcff}
+.result-overview small{display:inline;margin:0 0 0 8px;color:#a9bbcf;font-size:.85em;font-weight:500;letter-spacing:0;text-transform:none}
+.result-overview thead td{font-size:1.9em}
+.result-overview .result-section>*{background:#1f3850;color:#ffdb58}

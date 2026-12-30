@@ -56,6 +56,8 @@ import {reefTraining} from './reef-training.js'
 // presets()                 robots offered in the training tab
 // describe(robot)           short hardware summary
 // boundaries, teleopTick    0.1 s replay ticks: phase edges and the TELEOP start
+// resultSections(match,side) optional [title, points, [[label, count, points], ...]] list for the
+//                           results overview at the end of a replay. Use null for no number.
 // phase(frame, tick), clock(tick), replay(frames, tick, mix, selected)
 const trainingGames=[crescendoTraining,reefTraining,rebuiltTraining]
 

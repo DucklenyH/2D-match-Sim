@@ -70,6 +70,16 @@ export const crescendoTraining={
  presets:()=>structuredClone(crescendoRobots),
  describe:robot=>robot.role+' · '+(robot.speed/.3048).toFixed(1)+' ft/s · '+(robot.shotRange/.3048).toFixed(1)+' ft shots'+
   (robot.movingShot?' · Moving shots':'')+(robot.trapChance>=.5?' · Trap':''),
+ // [title, points, [[label, count, points], ...]] for the results overview.
+ resultSections({results},s){
+  const r=results[s],n=r.notes
+  return [
+   ['AUTO',r.leave+r.autoNotes,[['LEAVE',r.leave/2,r.leave],['SPEAKER notes',n.autoSpeaker,n.autoSpeaker*5],['AMP notes',n.autoAmp,n.autoAmp*2]]],
+   ['TELEOP',r.teleopNotes,[['Amplified SPEAKER notes',n.amplified,n.amplified*5],['Normal SPEAKER notes',n.speaker,n.speaker*2],['AMP notes',n.amp,n.amp],['Amplification cycles',r.amplifications]]],
+   ['STAGE',r.stage,[['ONSTAGE',r.onstage],['HARMONY',r.harmonyCount],['TRAP',n.trap]]],
+   ['Opponent fouls',r.credit,[]]
+  ]
+ },
  boundaries:crescendoBoundaries,teleopTick:181,
  phase:(_,tick)=>crescendoPhase(tick),
  clock:crescendoClock,

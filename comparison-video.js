@@ -10,8 +10,8 @@ async function headToHead(panels,season,api){
  // Each alliance gets the same three designs at corresponding stations.
  return Promise.all([0,3].map(async offset=>{
   const robots=panels.flatMap(panel=>panel.robots.slice(offset,offset+3))
-  const {frames}=await api('match',{...season,robots})
-  return {robots,frames}
+  const match=await api('match',{...season,robots})
+  return {robots,match,frames:match.frames}
  }))
 }
 
@@ -36,6 +36,26 @@ function broadcast(canvas,training,panels,fields,champion,versus){
   ctx.fillStyle=color
   ctx.fillRect(x,y,w,h)
  }
+ // Cover the field and robot list with the final breakdown.
+ function overview(match,x){
+  const [red,blue]=[0,1].map(side=>training.resultSections(match,side))
+  const rows=red.flatMap(([title,value,items],i)=>[
+   {title,values:[value,blue[i][1]]},
+   ...items.map(([label,...cells],j)=>({label,values:[cells,blue[i][2][j].slice(1)]}))
+  ])
+  const step=Math.min(44,790/rows.length),size=Math.round(step*.62)
+  box(x+12,228,878,805,'#101f31')
+  rows.forEach(({title,label,values},i)=>{
+   const y=236+i*step
+   if(title)box(x+12,y,878,step-2,'#1d3650')
+   text(title??label,x+451,y+step*.72,size,title?gold:white,'center',390)
+   values.forEach((value,side)=>{
+    const [count,points]=title?[null,value]:value,edge=side?x+870:x+32,align=side?'right':'left'
+    if(count!=null)text(count,edge,y+step*.72,size,colors[side],align,100,900)
+    if(points!=null)text(points+' pts',count==null?edge:side?x+780:x+122,y+step*.72,size*.8,title?gold:muted,align,120)
+   })
+  })
+ }
  const labels=panels.map(p=>generation(p,champion).toUpperCase())
  const last=fields[0].frames.length-1
  return (position,speed)=>{
@@ -57,7 +77,7 @@ function broadcast(canvas,training,panels,fields,champion,versus){
   box(44,103,1832,6,'#33465a')
   box(44,103,1832*position/last,6,aqua)
   for(const t of boundaries.slice(1,-1))box(44+1832*t/last,99,3,14,white)
-  fields.forEach(({frames,robots},column)=>{
+  fields.forEach(({frames,robots,match},column)=>{
    const x=44+column*930
    const view=training.replay(frames,tick,position-tick,2)
    const accent=panels[column].generation===champion?gold:aqua
@@ -90,6 +110,7 @@ function broadcast(canvas,training,panels,fields,champion,versus){
     text(bot.load,x+710,y+34,27,gold,'right')
     text(bot.scored,x+870,y+34,28,white,'right')
    })
+   if(training.resultSections&&tick>=last-20)overview(match,x)
   })
  }
 }

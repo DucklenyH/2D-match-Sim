@@ -33,6 +33,16 @@ export const rebuiltTraining={
  simulate:simulateSeason,
  presets:()=>Object.values(studyProfiles()),
  describe:robot=>effectiveCapacity(robot)+' FUEL · '+(hasTurret(robot)?'Turret':'Fixed'),
+ // [title, points, [[label, count, points], ...]] for the results overview.
+ resultSections({results,rows},s){
+  const r=results[s],row=rows[s]
+  return [
+   ['AUTO',null,[['FUEL',row[0]],['TOWER climbs',row[7]]]],
+   ['TELEOP',null,[['FUEL',r.fuel-row[0]],...[3,2,1].map(n=>['TOWER level '+n+' climbs',row.slice(8,11).filter(level=>level===n).length])]],
+   ['Match points',null,[['FUEL',null,r.fuel],['TOWER',null,r.tower]]],
+   ['Opponent fouls',r.credit,[]]
+  ]
+ },
  boundaries,teleopTick:231,
  phase:frame=>stages[frame.phase],
  clock:tick=>Math.ceil(Math.max(0,(tick<200?200:1630)-tick)/10),

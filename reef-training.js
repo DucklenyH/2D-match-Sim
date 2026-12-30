@@ -20,6 +20,17 @@ export const reefTraining={
  simulate:simulateReef,
  presets:reefPresets,
  describe:robot=>'L'+robot.maxLevel+' · '+(robot.coralIntake==='Both'||!robot.coralIntake?'Floor + station':robot.coralIntake)+' CORAL · NET '+Math.round(robot.netAccuracy*100)+'% · '+(robot.cage==='None'?'Park':robot.cage+' climb '+robot.dockTime.toFixed(1)+' s'),
+ // [title, points, [[label, count, points], ...]] for the results overview.
+ resultSections({results,frames},s){
+  const r=results[s]
+  return [
+   ['AUTO',null,[['LEAVE',r.leave/3,r.leave],['Score after AUTO',null,frames[180].score[s]]]],
+   ['CORAL, with AUTO',r.coral,[4,3,2,1].map(n=>['CORAL L'+n,r.levels[n-1]])],
+   ['ALGAE',r.algae,[['NET',r.net],['PROCESSOR',r.processor]]],
+   ['BARGE',r.barge,[]],
+   ['Opponent fouls',r.credit,[]]
+  ]
+ },
  boundaries,teleopTick:181,
  phase:(frame,tick)=>['AUTO','Transition','TELEOP','Endgame','Assessment','Final'][boundaries.findLastIndex(start=>tick>=start)],
  clock:tick=>Math.ceil(Math.max(0,tick<150?150-tick:1530-Math.max(180,tick))/10),
