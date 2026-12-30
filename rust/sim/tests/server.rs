@@ -160,7 +160,7 @@ fn page_matches_and_errors() {
     let mut fast = ask.clone();
     fast["project"]["robots"][0]["speed"] = json!(99);
     let mut other = ask.clone();
-    other["project"]["game"]["version"] = json!(1);
+    other["project"]["game"]["version"] = json!(-1);
     for (path, body) in [
         ("/match", fast.clone()),
         ("/validate", fast),
@@ -184,7 +184,7 @@ fn page_matches_and_errors() {
         "/..%2fCargo.toml",
         "/none.js",
         "/simulation-runs/..",
-        "/training?game=1",
+        "/training?game=-1",
     ] {
         assert_eq!(sim.get(path).0, 400, "{path}")
     }
