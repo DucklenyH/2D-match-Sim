@@ -29,7 +29,7 @@ you see, repeat. Keep a test only if it would catch a real fault.
 
 - **Blind:** the manual plus anything published before kickoff. Name the manual revision and the cutoff date.
   A later manual revision is fine for rules, but note what changed. Never open results, videos, robot reveals,
-  code or discussion from the season itself, or other branches and result folders of this repository. Log every source with its date, and list what you may already
+  code or discussion from the season itself, or other branches, result folders and run write-ups (`*-BLIND-RUN.md`) of this repository. Log every source with its date, and list what you may already
   remember about the season. Give each choice a reason that stands without that memory.
 - **Informed:** real matches are allowed. Do section 12 as well.
 
@@ -162,9 +162,11 @@ Fill in this worksheet before you design any robot. It tells you what good play 
 can recognise when the simulator disagrees. Use the speeds and handling times from the table in section 4.
 
 1. **Real value of each scoring option.** Points, minus what the opponent can gain from it, plus what it
-   unlocks, times its success chance. If the piece goes to an opponent, include their success chance.
+   unlocks, times its success chance. If the piece goes to an opponent, include their success chance. Then follow a miss:
+   where does the piece land, who gets it first, and what do they score with it?
 2. **Crossovers.** Where two options are close, find the success rate at which the better one flips. Those
-   rates are your most important assumptions. Test both sides of each flip.
+   rates are your most important assumptions. Test both sides of each flip. For these, do not simply take the middle value. Use
+   the value that fits the level you study, say why, and train with the other side of the flip too if you cannot decide.
 3. **Trip times.** For every pickup-to-target pair, distance and travel time at realistic speed.
 4. **Ceiling.** Two excellent robots and one average one, whole match: pieces scored, targets filled, points. Compare with
    the capacity of each target, and with how fast pieces come back into play. If the best targets fill up, what is the next best use of time?
@@ -246,6 +248,11 @@ fields with other distances, so copying them imports the old game's trip length.
 | Endgame success when tried, hard or in several stages | .70 to .90 | .30 to .70 | Thin. In 2022, 54% of Einstein robots got the top climb and 21% got none |
 | Endgame time once there | 1.5 to 5 s, plus 1.5 to 3 s for each further stage | 5 to 12 s | Thin |
 | AUTO pieces | As many as time and trips allow at elite handling, minus one | Preload plus one | Good |
+
+**People score too.** If human players throw, place or feed pieces, estimate them like robots, at the level you study. By the
+playoffs the best teams have picked their best thrower, who has practised the same few throws from the same spot for months. Ask how
+far, how high and how large the target is, and how often a trained person hits it. Early guesses are usually too low. Give
+playoff human players the upper value and test the lower one, not the other way round.
 
 For each estimate write a low, middle and high value. Elite robots sit between the middle and high
 values, because they are the best handful in the world after months of practice. No robot gets the high value for
@@ -345,7 +352,8 @@ measure the gain. Also raise handling speed and each success chance for one robo
   top team could build it.
 
 **C. Count repeats.** Follow single pieces through a match. If one piece scores more often than the rules
-make likely, test other landing places, recovery times and losses.
+make likely, test other landing places, recovery times and losses. When points come from a piece scored a second time after
+somebody's miss, that miss rate is deciding your results. Check it before you accept the strategy.
 
 **D. Value the first, second and third robot.** Idle the third robot, then also the second. If the third scorer is worth as
 much as the first, nothing is running out: no full targets, no queues, no traffic. Explain it or fix it.
@@ -561,6 +569,8 @@ Compare after the blind result is frozen and committed, so the comparison is hon
 - Opening a timed bonus while the alliance holds almost nothing.
 - Reading a lower average score as worse play without playing the robots against each other.
 - Assuming the same success and time at every target.
+- Giving championship human players an average person's accuracy.
+- Taking the middle of a range for a number that decides which option wins.
 - Testing a plan only against the weak starting strategy or only with random partners.
 - Trusting a robot's name. Check what it actually does.
 - Quoting the gain that got a change accepted. It is biased upward. Measure again on new seeds.
