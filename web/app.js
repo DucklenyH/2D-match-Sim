@@ -158,7 +158,7 @@ function builder(){
   if(crystalChoices[key])return crystalSelect(key,v)
   if(v===null||typeof v==='object'||key==='capacity')return ''
   const type=typeof v==='number'?'type="number" step="any" required':typeof v==='boolean'?'type="checkbox" '+(v?'checked':''):'required maxlength="36"'
-  return '<label>'+(key==='shotRange'?'CLASSIFIER shot range (m)':crystalLabels[key]??key)+'<input name="'+key+'" '+type+' value="'+esc(v)+'"></label>'
+  return '<label>'+(crystalLabels[key]??key)+'<input name="'+key+'" '+type+' value="'+esc(v)+'"></label>'
  }).join('')
  main.insertAdjacentHTML('beforeend','<section class="pad"><div class="row">'+p.robots.map((_,i)=>btn('edit:'+i,id(i),'',i===selected?'active':'')).join('')+'</div><h2>'+esc(robot.name)+'</h2><form><div class="grid">'+inputs+'</div>'+crystalController(robot)+'<div class="row"><button class="primary">Apply and play</button><button value="save">Save copy</button></div></form></section>')
  const form=$('form')

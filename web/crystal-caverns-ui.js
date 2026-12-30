@@ -6,10 +6,6 @@ const phaseIndex=tick=>tick<150?0:tick<180?1:tick<1380?2:tick<1530?3:4
 export const crystalPhase=tick=>phases[phaseIndex(tick)]
 export const crystalClock=tick=>Math.ceil(((tick<150?150:tick<180?180:tick<1530?1530:1560)-tick)/10)
 
-export const crystalGroups={
- scoring:['intake','mineTime','placeTime','placeAccuracy','shotRange','passAccuracy','maxCaveLevel'],
- climbing:['gemstoneTime','gemstoneChance']
-}
 export const crystalLabels={
  tier:'Draft tier',
  role:'Strategy preference',
@@ -18,7 +14,7 @@ export const crystalLabels={
  mineTime:'MINE loading time (s)',
  placeTime:'CAVE placement time (s)',
  placeAccuracy:'CAVE / place accuracy (0–1)',
- shotRange:'CLASSIFIER shot range (ft, 0 off)',
+ shotRange:'CLASSIFIER shot range (m, 0 off)',
  passAccuracy:'Passing accuracy (0–1)',
  maxCaveLevel:'Max CAVE level (1 or 2)',
  gemstoneTime:'GEMSTONE handle time (s, 0 off)',
@@ -29,8 +25,6 @@ export const crystalLabels={
  preloadColor:'Preload color',
  returnAt:'Climb lead time (s)'
 }
-export const crystalHidden=['autoPath','crystalTuning','learnedCrystalPolicy']
-export const crystalGuidance='Robots hold one CRYSTAL (Rule 3). They choose between the MINE, loose CRYSTALS, Level 2/Level 1 CAVE poles (color-matched for +1 pt), the CLASSIFIER (1 pt + recycles to MINE + race for the 30-pt GEMSTONE), passing, defense, GEMSTONE scoring, and CAVE EXIT climbing.'
 
 export function crystalSelect(key,value){
  return '<label>'+(crystalLabels[key]||key)+'<select name="'+key+'">'+crystalChoices[key].map(x=>'<option '+(x===value?'selected':'')+'>'+x+'</option>').join('')+'</select></label>'

@@ -23,9 +23,8 @@ export function normalizeRunsList(data){
  const list=Array.isArray(data)?data:Array.isArray(data?.runs)?data.runs:null
  if(!list)throw Error('Unexpected saved runs response format.')
  return list.slice().sort((a,b)=>{
-  const ta=Date.parse(a?.updatedAt??a?.createdAt??'')||0
-  const tb=Date.parse(b?.updatedAt??b?.createdAt??'')||0
-  return tb-ta
+  const time=run=>new Date(run?.updatedAt??run?.createdAt??0).getTime()||0
+  return time(b)-time(a)
  })
 }
 

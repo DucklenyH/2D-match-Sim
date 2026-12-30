@@ -6,7 +6,7 @@ export function trainingGame(){return game}
 export function configure({season,presets,descriptions}){
  const labels=new Map(presets.map((r,i)=>[r.name,descriptions[i]]))
  game={
- ...season.game,project:season,confidence:1,hallWinRate:.55,
+ ...season.game,project:season,
  presets:()=>structuredClone(presets),describe:r=>labels.get(r.name)??r.role,
  policyKey:'learnedCrystalPolicy',actions:crystalActions,tuningKey:'crystalTuning',
  tuningNames:['Classifier focus','Defense','Ferry'],

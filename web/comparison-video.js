@@ -119,7 +119,7 @@ async function encode(canvas,paint,last,speed,signal,progress){
  const config={codec:'avc1.42002a',width,height,framerate:fps,bitrate:5400000,latencyMode:'realtime'}
  if(!globalThis.VideoEncoder||!(await VideoEncoder.isConfigSupported(config)).supported)
   throw Error('H.264 export needs a browser with WebCodecs video encoding. Open this local page in Chrome or Edge.')
- const {Muxer,ArrayBufferTarget}=await import('./mp4-muxer.js').catch(()=>{throw Error('Run npm install in the simulator folder to enable MP4 export.')})
+ const {Muxer,ArrayBufferTarget}=await import('./mp4-muxer.js').catch(()=>{throw Error('web/mp4-muxer.js is missing, so MP4 export is not available.')})
  const target=new ArrayBufferTarget()
  const muxer=new Muxer({target,video:{codec:'avc',width,height,frameRate:fps},fastStart:'in-memory'})
  let failure
