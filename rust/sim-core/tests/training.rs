@@ -2,8 +2,11 @@
 //! `start` panics on an illegal robot, plan or alliance, which covers every match.
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sim_core::{training::Run, *};
-use std::{fs, path::PathBuf};
+use sim_core::{
+    training::{Run, Team},
+    *,
+};
+use std::{array::from_fn, fs, path::PathBuf};
 
 struct Toy;
 #[derive(Clone, Serialize, Deserialize)]
@@ -55,9 +58,21 @@ impl Game for Toy {
         }
         State {
             score: [0; 2],
-            chance: robots.map(|r| {
+            chance: from_fn(|i| {
+                let (r, team) = (robots[i], &robots[i / 3 * 3..][..3]);
                 Self::validate(r).unwrap();
-                r.skill * (0.4 + 0.3 * r.policy + 0.03 * r.plan.unwrap() as f64)
+                let suits = team.iter().all(|r| SPECIAL.contains(&r.name.as_str()));
+                let plan = match r.plan.unwrap() {
+                    1 => {
+                        if suits {
+                            0.3
+                        } else {
+                            -0.3
+                        }
+                    }
+                    n => 0.03 * n as f64,
+                };
+                r.skill * (0.4 + 0.3 * r.policy + plan)
             }),
             rng: Random(seed),
         }
@@ -90,7 +105,7 @@ impl Game for Toy {
         team.iter().filter(|r| r.third).count() == 1
     }
     fn plans() -> Vec<i32> {
-        vec![0, 2]
+        vec![0, 1, 2]
     }
     fn valid_plan(p: &i32) -> bool {
         (0..=5).contains(p)
@@ -125,6 +140,8 @@ fn folder(name: &str) -> PathBuf {
     let _ = fs::remove_dir_all(&dir);
     dir
 }
+/// Plan 1 helps this trio a lot and ruins every other one.
+const SPECIAL: [&str; 3] = ["Robot 1", "Robot 3", "Robot 6"];
 /// Everything in the checkpoint except the run's name and the time of saving.
 fn state(run: &Session) -> Value {
     let mut value = serde_json::to_value(run).unwrap();
@@ -165,6 +182,31 @@ fn a_resumed_run_equals_an_uninterrupted_one() {
 }
 
 #[test]
+fn every_alliance_finds_the_plan_that_suits_it() {
+    let dir = folder("suits");
+    let mut run = Session::new::<Toy>(Toy::presets(), true).unwrap();
+    while run.generation < 20 {
+        run.advance::<Toy>().unwrap()
+    }
+    run.save(&dir).unwrap();
+    // Read it the way the page does, from the file of the generation.
+    let file = fs::read(dir.join(&run.id).join("20.json")).unwrap();
+    let team: Team<Robot, i32> = serde_json::from_slice(&file).unwrap();
+    assert_eq!(team.trios.len(), 18);
+    for t in &team.trios {
+        let ids = [t[2], t[0], t[1]];
+        let special = ids.iter().all(|&i| SPECIAL.contains(&team.robots[i].name.as_str()));
+        let plan = *team.plan(ids).unwrap();
+        // Of the ordinary plans a higher one is a little better, but never as clearly.
+        assert!(if special { plan == 1 } else { plan >= 2 }, "{ids:?} plays {plan}");
+        assert!(team.alliance::<Toy>(ids).iter().all(|r| r.plan == Some(plan)))
+    }
+    let status = run.status::<Toy>(false);
+    let groups = status["plans"]["groups"].as_array().unwrap();
+    assert!(groups.iter().any(|g| g["description"] == "1" && g["alliances"] == json!([SPECIAL.join(", ")])));
+}
+
+#[test]
 fn rosters_without_legal_alliances_are_refused() {
     let presets = Toy::presets();
     for bad in [&presets[..0], &presets[..4], &presets[4..], &presets[..5]] {
@@ -184,7 +226,8 @@ fn damaged_checkpoints_are_refused() {
     for (key, value) in [
         ("version", json!(2)),
         ("stage", json!(99)),
-        ("current", json!(99)),
+        ("format", json!(1)),
+        ("trios", json!([[0, 1, 4, 0]])),
         ("id", json!("../elsewhere")),
         ("entries", json!([])),
     ] {
@@ -193,6 +236,10 @@ fn damaged_checkpoints_are_refused() {
         fs::write(&path, bad.to_string()).unwrap();
         assert!(Session::load::<Toy>(&dir).is_err(), "{key}")
     }
+    let mut bad = good.clone();
+    bad["trios"][0][3] = json!(99);
+    fs::write(&path, bad.to_string()).unwrap();
+    assert!(Session::load::<Toy>(&dir).is_err());
     let mut bad = good.clone();
     bad["entries"][0]["robot"]["policy"] = json!(7);
     fs::write(&path, bad.to_string()).unwrap();

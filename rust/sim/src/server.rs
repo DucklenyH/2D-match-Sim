@@ -1,6 +1,6 @@
 //! Loopback-only viewer. Keep the request dispatcher short while workers run a stage.
 use super::*;
-use sim_core::training::now;
+use sim_core::training::{Team, now};
 use std::{
     io::{Read, Write},
     path::Path,
@@ -112,7 +112,20 @@ impl App {
                 .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit() || b == b'-'))
                 .ok_or("Invalid run ID")?;
             let generation = body["generation"].as_u64().ok_or("Missing generation")?;
-            return load(&self.dir.join(id).join(format!("{generation}.json")));
+            let mut file = load(&self.dir.join(id).join(format!("{generation}.json")))?;
+            // With six robot numbers, also those robots as they play together: each side with the plan of that trio.
+            if !body["lineup"].is_null() {
+                let ids: [usize; 6] = serde_json::from_value(body["lineup"].clone()).map_err(error)?;
+                let team: Team<Robot, <GameImpl as Game>::Plan> =
+                    serde_json::from_value(file.clone()).map_err(error)?;
+                if ids.iter().any(|&i| i >= team.robots.len()) {
+                    return Err("Unknown robot in the lineup".into());
+                }
+                let sides = [[ids[0], ids[1], ids[2]], [ids[3], ids[4], ids[5]]];
+                file["lineup"] = json!(sides.map(|s| team.alliance::<GameImpl>(s)).concat());
+                file["lineupPlans"] = json!(sides.map(|s| team.plan(s).map(GameImpl::describe_plan)))
+            }
+            return Ok(file);
         }
         if body["id"] != view["id"] {
             return Err("Training run changed. Refresh the page.".into());

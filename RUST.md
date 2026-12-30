@@ -34,6 +34,31 @@ target\release\sim.exe serve --dir simulation-results\trial-01      # http://127
   a two-generation checkpoint too.
 - Comparison link: `/?compare=training&game=<version>&left=1&right=2`.
 
+## How training works
+
+Every alliance plays the plan that suits its three robots. `rust/sim-core/src/teams.rs` learns that from results, `training.rs` uses it in every
+match: robot tests, plan tests, opponents, the Hall and saved generations. No plan gets a bonus.
+
+A generation has one stage per robot, then four plan tests, then four stages that match plans to alliances:
+
+- **Robot.** One robot changes what it learned. 36 pairs of matches in random alliances, then 144 new pairs if the first ones look good.
+- **Plan test.** One plan changes. Up to six alliances that play the old form play the new one, against what each plays now. New matches decide.
+  An accepted plan is added. The other alliances keep theirs until their own tests favour the new one. With more than 24 plans, the one that is
+  furthest from being played goes.
+- **Matching.** An alliance plays its present plan and three others against the same opponents with the same seeds. Every plan is tried in every
+  alliance four times at first, later about once in 70 generations. The rest of the matches goes to plans that may well be better than the present one.
+  Old results fade by 2% per generation. A plan with few results in an alliance is judged by its results in others too.
+
+Every tenth generation also compares all alliances with their own plan and with the standard plan ("points against the starting plan").
+
+- Cost: with 10 robots, 60 alliances and 17 plans about 2,700 matches per generation until every plan has been tried everywhere (5 generations),
+  then about 1,800. The number of trials at the start grows with alliances × plans, so 32 robots need long runs. Prefer 6 to 12 robots.
+- A generation file has `robots`, `plans` and `trios` (`[robot, robot, robot, plan]`, robots in rising order). In code: `training::Team`. From the
+  server: `{"action":"replay","id","generation","lineup":[six numbers]}` also returns `lineup`, six robots with the plans of their alliances. A robot
+  shown alone carries the plan that most of its alliances play.
+- The result belongs to three robots, not to their stations. A plan with different jobs must therefore choose who does what by hardware.
+- Checkpoints of the older trainer (one plan for all) are refused. Their generation files still open.
+
 ## How to write a new game
 
 Start from [`rust/sim-core/tests/new_game.rs`](rust/sim-core/tests/new_game.rs), a complete small game with field, robots, plan, steering and
@@ -82,7 +107,7 @@ second, jobs, fouls, AUTO commands.
 | `plans()` | Starting plans, the standard one first |
 | `valid_plan`, `describe_plan` | Check and one readable line |
 | `mutate_plan(plan, other, rng)` | A changed copy. Must be able to reach every setting. The trainer drops results that are invalid or already known |
-| `assign(robot, plan)` | Put the plan on the robot |
+| `assign(robot, plan)` | Put the plan on the robot. The trainer puts the same plan on all three robots of an alliance, also before `mutate` |
 | `baseline(robot)` | Remove everything learned, keep hardware and plan. The result is the built-in opponent |
 | `action_count()` | Length of the list that `decisions` returns |
 | `mutate(robot, donor, generation, rng)` | Change what is learned, never the hardware. The result must pass `validate`, or the run cannot be resumed |

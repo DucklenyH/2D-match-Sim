@@ -258,14 +258,15 @@ fn training_starts_pauses_resumes_and_replays() {
     let paused = sim.wait("/training", |r| r["running"] == false);
     assert!(paused["error"].is_null());
     let matches = paused["matches"].as_u64().unwrap();
-    let gen0 = sim.ok(
-        "/training",
-        json!({"action": "replay", "id": id, "generation": 0}),
-    );
-    assert_eq!(
-        gen0["robots"].as_array().unwrap().len(),
-        presets.as_array().unwrap().len()
-    );
+    let gen0 = sim.ok("/training", json!({"action": "replay", "id": id, "generation": 0}));
+    assert_eq!(gen0["robots"].as_array().unwrap().len(), presets.as_array().unwrap().len());
+    // The comparison page asks for six robots as they play together.
+    let lineup = json!([0, 1, 2, 3, 4, 5]);
+    let shown = sim.ok("/training", json!({"action": "replay", "id": id, "generation": 0, "lineup": lineup}));
+    assert_eq!(shown["lineup"].as_array().unwrap().len(), 6);
+    let mut project = config["season"].clone();
+    project["robots"] = shown["lineup"].clone();
+    assert_eq!(sim.ok("/validate", json!({"project": project}))["valid"], true);
 
     // A restart shows the paused run and can carry on.
     let dir = sim.dir.clone();

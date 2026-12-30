@@ -49,7 +49,11 @@ export function mountTraining(main,{version,api,esc,tryAtR1,save,library,queued}
     <p data-verdict></p>
     <p>Every 10 generations, the full roster faces the champion on identical hardware and both colors. A challenger needs at least 55% wins and a positive average margin to replace it. Compare generations to watch archived champions.</p>
    </div>
-   <p data-plans hidden></p>
+   <div data-plans hidden>
+    <h3>Alliance plans</h3>
+    <p data-plan-tests></p>
+    <div data-groups></div>
+   </div>
    <h3>Current strategies</h3>
    <div class="result-table"><table><thead><tr><th>Robot</th><th>Promotions</th><th>Last individual challenger</th><th>Current strategy · decisions</th><th>Use strategy</th></tr></thead><tbody></tbody></table></div>
    <p>Challengers face <span data-trials></span> paired trials across all stations. A challenger that gains there must win again on 144 fresh pairs before it is kept.</p>
@@ -73,7 +77,7 @@ export function mountTraining(main,{version,api,esc,tryAtR1,save,library,queued}
  const start=q('[data-action=start]')
  const toggle=q('[data-action=toggle]')
  const selected=()=>Array.from(setup.querySelectorAll('input[value]:checked'),input=>choices[input.value])
- let run,editing=false,busy=false,timer,revision=0
+ let run,editing=false,busy=false,timer,revision=0,groupsShown
  function count(){
   const n=selected().length
   q('[data-count]').textContent=n+' selected · up to 32'
@@ -99,9 +103,17 @@ export function mountTraining(main,{version,api,esc,tryAtR1,save,library,queued}
   q('[data-generation]').textContent=!run.running&&!progress?run.generation+' completed':(run.generation+1)+' · '+progress+' / '+run.perGeneration+(run.perGenerationIsMinimum?'+':'')
   q('[data-plans]').hidden=!run.plans
   if(run.plans){
-   const {stats,current,progress}=run.plans
-   q('[data-plans]').textContent='Alliance plan · '+current.description+' · '+stats.tried+' plan tests, '+stats.accepted+' accepted'+
+   const {stats,groups,alliances,progress}=run.plans
+   q('[data-plan-tests]').textContent='Each of the '+alliances+' possible alliances plays the plan that suits it best · '+stats.tried+' changed plans tested, '+stats.accepted+' accepted'+
     (progress?' · '+(progress.mean>0?'+':'')+progress.mean.toFixed(1)+' ± '+progress.se.toFixed(1)+' points against the starting plan':'')
+   const shown=JSON.stringify(groups)
+   if(shown!==groupsShown){
+    groupsShown=shown
+    const open=new Set([...root.querySelectorAll('[data-groups] details[open] summary')].map(summary=>summary.dataset.plan))
+    q('[data-groups]').innerHTML=groups.map(({description,count,alliances:names})=>`<details ${open.has(description)?'open':''}>
+     <summary data-plan="${esc(description)}">${count} × ${esc(description)}</summary>
+     <p>${names.map(esc).join('<br>')}${count>names.length?'<br>and '+(count-names.length)+' more':''}</p></details>`).join('')
+   }
   }
   const hall=run.hall
   q('[data-hall]').hidden=!hall
@@ -262,11 +274,12 @@ export async function mountGenerationReplay(main,{requestJSON,api,season,esc,bad
  }
  async function loadPanel(panel,id){
   const generation=Number(panel.picker.value)
-  const snapshot=await requestJSON(endpoint,{action:'replay',id,generation})
-  const pool=snapshot.robots
+  const request={action:'replay',id,generation}
+  const {robots:pool}=await requestJSON(endpoint,request)
   // Prefer a benchmark from the opposing alliance when a sixth robot is needed.
-  const extra=pool.slice(0,3).find(robot=>robot.name==='Average')??pool[0]
-  const robots=Array.from({length:6},(_,i)=>pool[i]??(pool.length===5?extra:pool[i%pool.length]))
+  const extra=Math.max(0,pool.slice(0,3).findIndex(robot=>robot.name==='Average'))
+  const ids=Array.from({length:6},(_,i)=>i<pool.length?i:pool.length===5?extra:i%pool.length)
+  const {lineup:robots,lineupPlans:plans}=await requestJSON(endpoint,{...request,lineup:ids})
   const match=await api('match',{...season,robots}),{frames}=match
   panel.match=match
   panel.frames=frames
@@ -274,6 +287,7 @@ export async function mountGenerationReplay(main,{requestJSON,api,season,esc,bad
   panel.overview=game.resultSections&&resultsOverview(match,game.resultSections)
   if(panel.overview)panel.stage.append(panel.overview)
   panel.robots=robots
+  panel.plans.textContent=plans.map((plan,side)=>plan?['Red','Blue'][side]+' plan · '+plan:'').filter(Boolean).join('\n')
   panel.generation=generation
   panel.canvas.onclick=event=>{
    const rect=panel.canvas.getBoundingClientRect()
@@ -294,13 +308,14 @@ export async function mountGenerationReplay(main,{requestJSON,api,season,esc,bad
    ${generations.map(n=>`<option value="${n}">${generationName(n)}${hall?.champion===n?' · Champion':hall?.promotions.includes(n)?' · Hall of Fame':''}</option>`).join('')}
    </select><b class="push"></b></div>
    <div class="replay-stage"><canvas aria-label="${label} match field"></canvas>
+   <p class="alliance-plans" style="white-space:pre-line"></p>
    <div class="row replay-legend">Robot · Current decision<span class="push">Held / Scored</span></div>
    ${Array.from({length:6},()=>'<button></button>').join('')}<p></p></div>`
   grid.append(article)
   const picker=article.querySelector('select')
   picker.value=generation
   return {picker,stage:article.querySelector('.replay-stage'),canvas:article.querySelector('canvas'),rows:article.querySelectorAll('button'),
-   reason:article.querySelector('p'),score:article.querySelector('b')}
+   plans:article.querySelector('.alliance-plans'),reason:article.querySelector('.replay-stage>p:last-child'),score:article.querySelector('b')}
  }
  ready(false)
  try{
