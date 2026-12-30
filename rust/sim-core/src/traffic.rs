@@ -189,6 +189,17 @@ impl Forecast {
     }
 }
 pub fn steer(i: usize, drivers: &[Driver; 6], field: &Field, dt: f64, margin: f64) -> V {
+    steer_in(i, drivers, |p, r| field.clear(p, r), dt, margin)
+}
+/// The same with the game's own test of whether a robot of radius `r` fits at a place. For walls `Field` cannot
+/// describe, obstacles that only stop some robots, and lines that this robot may not cross now.
+pub fn steer_in(
+    i: usize,
+    drivers: &[Driver; 6],
+    clear: impl Fn(V, f64) -> bool,
+    dt: f64,
+    margin: f64,
+) -> V {
     let me = drivers[i];
     let a = me.b;
     let top = a.speed;
@@ -323,12 +334,12 @@ pub fn steer(i: usize, drivers: &[Driver; 6], field: &Field, dt: f64, margin: f6
     } else {
         hand.signum()
     };
-    let r = if field.clear(a.p, a.r) {
+    let r = if clear(a.p, a.r) {
         a.r
     } else {
         a.r * 0.9
     };
-    let solid = field.clear(a.p, r);
+    let solid = clear(a.p, r);
     best += 0.12 * want.dist(a.vel) / top;
     let mut choice = want;
     for n in 0..18 {
@@ -361,7 +372,7 @@ pub fn steer(i: usize, drivers: &[Driver; 6], field: &Field, dt: f64, margin: f6
             }
             if solid && n != 0 {
                 for (t, penalty) in [(0.14, 6.), (0.32, 3.5), (0.6, 1.)] {
-                    if !field.clear(a.p + path.at(t), r) {
+                    if !clear(a.p + path.at(t), r) {
                         cost += penalty;
                         break;
                     }
