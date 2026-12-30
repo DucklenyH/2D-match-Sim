@@ -311,6 +311,10 @@ running out: no full targets, no queues, no traffic. Explain it or fix it.
 **E. Force every strategy** from section 2 against the others, with suitable robots and settings, and partners doing their half.
 - When one does badly, first watch how well it is carried out: robots waiting, dropped passes, pieces nobody fetches, two robots at one
   spot. Fix that before you believe the result.
+- **Judge a plan against many other alliances, never only against a copy of itself.** Test it separately with weak, average and strong
+  alliances: an average hides plans that suit only some. Include plans that give up a target the alliance would lose anyway.
+- An option that looks worthless may only lack the plan in which it pays. If paper and engine disagree, measure where the time and the
+  pieces really go before you drop it.
 - For defence, measure what the opponents lose and what the defender gives up, fouls included. Let the third robot defend.
 - **Switch off every built-in role and habit, one at a time.** If the score rises, it must be off by default.
   A habit that costs 3 points shows only with about 150 seeds and ten line-ups.
@@ -325,6 +329,8 @@ is plausible.
 
 **H. Driving.** Run `sim contact --count 40`. Partners touching under 1% of TELEOP is reachable. Look at the longest stops and
 circles, and explain or fix each.
+Look for robots that change their mind at every decision, loaded robots that one defender keeps from their target for more than about
+10 seconds, and partners in the way at the endgame place. A good driver has a way out: the other side, another spot, another target.
 
 **I. Watch 5 to 10 recorded matches** from both colours with varied plans and robots, against the manual and not against your own code.
 Count the points of one full match by hand.
