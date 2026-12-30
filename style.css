@@ -500,38 +500,6 @@ button:focus-visible,summary:focus-visible{outline-offset:3px}
 .rs-results-card .sim-progress-text strong{width:auto;font-size:inherit;letter-spacing:0}
 .rs-queue-card{overflow:visible}
 
-.game-picker[hidden],.online-workspace [hidden]{display:none}
-.online-join{max-width:500px}
-.online-join form{display:grid;gap:14px}
-.online-join .row,.online-roster .row{margin:0;flex-wrap:wrap}
-.online-match{display:grid;grid-template-columns:minmax(0,1fr) minmax(235px,270px);gap:16px;align-items:start}
-.online-arena{padding-block:12px}
-.online-score{display:grid;grid-template-columns:1fr minmax(96px,1fr) 1fr;text-align:center;gap:8px;align-items:start;padding:4px 0 14px}
-.online-score span{color:inherit;font-weight:650}
-.online-score b{display:block;font-size:clamp(23px,3vw,36px);line-height:1.1}
-.online-score small{margin-top:5px;min-height:13px;letter-spacing:.06em}
-.online-field{position:relative;display:grid;place-items:center;min-height:100px;background:#081521;border-radius:8px}
-.online-field canvas{cursor:default}
-.online-field p{display:grid;place-items:center;margin:0;padding:10px 17px;background:#081521ec;color:#fff;border-radius:8px;font-weight:650}
-.online-field canvas:not([hidden])+p{position:absolute;inset:auto}
-.online-controls{padding-top:12px}
-.online-controls p{margin:9px 0 0}
-.online-drivers,.online-inputs{flex-wrap:wrap;margin-bottom:10px}
-.online-inputs button{min-height:38px;touch-action:none;user-select:none;justify-content:center}
-.online-inputs button.active{background:var(--brand);color:white}
-.online-dpad{display:grid;grid-template-columns:repeat(3,42px);gap:3px;margin-right:8px}
-.online-dpad button:first-child{grid-column:2}
-.online-dpad button:nth-child(2){grid-column:1}
-.online-inputs kbd{color:inherit;font-size:11px;opacity:.76}
-.online-roster{display:grid;gap:14px;padding:16px}
-.online-roster h2{margin:0 auto 0 0}
-.online-roster ul{list-style:none;padding:0;margin:0;display:grid;gap:5px}
-.online-roster li{display:flex;align-items:center;gap:9px;border-radius:6px;padding:4px}
-.online-roster li.online-you{background:var(--sub)}
-.online-roster li:nth-child(4){margin-top:8px}
-.online-roster li span{min-width:0;overflow-wrap:anywhere}
-.online-status:empty{display:none}
-@media(max-width:1050px){.online-match{grid-template-columns:1fr}}
 .training{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
 .training [role=alert]:empty{display:none}
 .training [role=alert]{color:var(--red)}

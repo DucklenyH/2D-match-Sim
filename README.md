@@ -12,20 +12,9 @@ npm start
 
 Open http://127.0.0.1:4173. On Windows, you can also double-click `start.cmd`. Keep the server running while using the app. No API keys are required. The only npm dependency is for MP4 export; run `npm install` once to enable it.
 
-### Play REBUILT online
+### Replay sounds
 
-Open **Online play**, create a room, and share its invite link with up to five other drivers. The first three seats are red and the next three are blue. The host can start with one to six drivers, and any empty seats fill with randomly selected AI robots. Each driver controls their own robot during AUTO and TELEOP. Use WASD or the arrow keys to drive, E to intake, Space to shoot, and C to climb. Hold the mechanism buttons to keep operating them. Touch controls are also available. The host can start a rematch after the final score.
-
-For LAN play, set `DRIVEBASE_HOST=0.0.0.0` before starting the server. In PowerShell, run:
-
-```powershell
-$env:DRIVEBASE_HOST = '0.0.0.0'
-npm start
-```
-
-Have everyone open the host computer's LAN address at port 4173 and create or share the room from that address. For internet play, run the server on an internet-reachable host or expose its online routes through an HTTPS reverse proxy, then share that public URL. Rooms live in memory and end when the server stops. Field Simulator, batch runs, and studies are available on the host computer at the loopback address.
-
-Live matches and REBUILT replays have timed match cues. The cue types and timing follow [REBUILT Table 5-4](https://firstfrc.blob.core.windows.net/frc2026/Manual/2026GameManual.pdf#page=36). The start cue is a new rendering of Daniel J. Canty's public-domain [“Charge,” no. 158](https://commons.wikimedia.org/wiki/File:Bugle_signals,_calls_%26_marches_for_Army,_Navy,_Marine_Corps,_Revenue_Cutter_Service_%26_National_Guard_(IA_buglesignalscall00cant_0).pdf) from his 1916 score. The buzzer is [BlastOButter42's public-domain recording](https://commons.wikimedia.org/wiki/File:Buzzer.ogg). The [Nixe steam whistle recording](https://commons.wikimedia.org/wiki/File:WWS_Steamwhistle.ogg) is by Work With Sounds / Konrad Gutkowski and Jonathan Nicolai, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), used without edits. These are alternate recordings for the FRC cues.
+REBUILT replays have timed match cues. The cue types and timing follow [REBUILT Table 5-4](https://firstfrc.blob.core.windows.net/frc2026/Manual/2026GameManual.pdf#page=36). The start cue is a new rendering of Daniel J. Canty's public-domain [“Charge,” no. 158](https://commons.wikimedia.org/wiki/File:Bugle_signals,_calls_%26_marches_for_Army,_Navy,_Marine_Corps,_Revenue_Cutter_Service_%26_National_Guard_(IA_buglesignalscall00cant_0).pdf) from his 1916 score. The buzzer is [BlastOButter42's public-domain recording](https://commons.wikimedia.org/wiki/File:Buzzer.ogg). The [Nixe steam whistle recording](https://commons.wikimedia.org/wiki/File:WWS_Steamwhistle.ogg) is by Work With Sounds / Konrad Gutkowski and Jonathan Nicolai, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), used without edits. These are alternate recordings for the FRC cues.
 
 ### Build the WebAssembly accelerators
 

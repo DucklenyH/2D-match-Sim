@@ -17,11 +17,8 @@ function stream(seed){
 const distance=(x,y)=>Math.sqrt(x*x+y*y)
 const turnError=(target,angle)=>Math.atan2(Math.sin(target-angle),Math.cos(target-angle))
 const rotate=(target,angle,step)=>angle+Math.max(-step,Math.min(step,turnError(target,angle)))
-// Shared 10 Hz match. Policies drive the slots in aiSlots. Every other slot is
-// driven by its entry in the inputs given to advance(). The project is copied once, here.
-function createMatch(p,{record=false,learning=null,aiSlots=[0,1,2,3,4,5]}={}){
+function createMatch(p,{record=false,learning=null}={}){
  p=checkSeason(p)
- const manual=p.robots.map((_,i)=>!aiSlots.includes(i)),anyAI=manual.includes(false)
  const config=p.robots,events=[],score=[0,0],rows=[Array(13).fill(0),Array(13).fill(0)]
  const tie=stream(p.seed^0x72b94a2d)()<.5?0:1
  let first=tie,tick=0,observed
@@ -588,54 +585,6 @@ function createMatch(p,{record=false,learning=null,aiSlots=[0,1,2,3,4,5]}={}){
   const allowance=n>=3&&n<=6&&tick-boundaries[n]<25
   shootHub(i,on?n-1:r.learnedPolicy&&!allowance?-1:n-2)
  }
- // Treat a missing or malformed input as neutral. Diagonals cannot exceed full speed.
- function readInput(input){
-  const axis=v=>Number.isFinite(v)?Math.max(-1,Math.min(1,v)):0
-  const x=axis(input?.x),y=axis(input?.y),scale=Math.max(1,distance(x,y))
-  return {x:x/scale,y:y/scale,intake:input?.intake===true,shoot:input?.shoot===true,climb:input?.climb===true}
- }
- function drive(i,n,input){
-  const b=bots[i],r=config[i],s=b.side,auto=n===0,t=auto?tick:tick-30
-  b.aimHeading=undefined;b.collectTo=0;b.wantX=b.wantY=0;b.mark=-1;b.target=b.x;b.ty=b.y
-  if(n===1||n===8){act(b,'Assessment');b.reason='Driving disabled during the assessment period';return}
-  if(b.docked||auto&&b.autoUp){act(b,'Climbed');b.reason='Holding on the TOWER';return}
-  if(t>=b.repair&&t<b.repair+r.recovery*10){act(b,'Repair');return}
-  const {x,y,intake,shoot,climb}=readInput(input)
-  if(intake){
-   b.collectTo=r.capacity
-   if(wallX(s,b.x)<1.65&&wallY(s,b.y)>6.5&&tick%3===0&&outpost[s]==='Feed on request')releaseFuel(s)
-  }
-  // Pushing into a touching opponent marks it, so the referee can call a pin.
-  let push=0
-  for(let j=s?0:3;j<(s?3:6);j++)if(contacts[i]&(1<<j)){
-   const dx=bots[j].x-b.x,dy=bots[j].y-b.y,toward=(x*dx+y*dy)/(distance(dx,dy)||1)
-   if(toward>push){push=toward;b.mark=j}
-  }
-  // One timed attempt per period, as in policy matches.
-  if(climb&&atTower(b)&&(auto?!b.autoTried:n===7&&r.level&&!b.attempted)){
-   if(b.v>.35){act(b,'Aligning');b.reason='Stopping at the TOWER before climbing';return}
-   act(b,'Climbing')
-   if(b.elapsed>=r.dockTime*10)finishClimb(i,auto)
-   return
-  }
-  const ground=surface(b.x,b.y),moving=Boolean(x||y)
-  const movingLimit=Math.min(hasTurret(r)?r.movingShotSpeed||0:0,r.speed*r.skill)
-  const blocked=!shoot?'':!b.load?'No FUEL to shoot':!active(n,s,first)?'HUB inactive':
-   wallX(s,b.x)>zone?'Outside the alliance zone':!withinShotRange(r,b)?'Outside shooting range':''
-  const shooting=shoot&&!blocked
-  // Holding shoot slows a turret robot to its moving-shot limit.
-  const speed=Math.min(r.speed*r.skill*(ground==='Bump'?.58:1),shooting&&movingLimit?movingLimit:Infinity)
-  b.wantX=x*speed;b.wantY=y*speed
-  if(shooting){
-   if(!turretReady(b))return
-   if(b.v>(movingLimit?movingLimit+1e-8:.35)){act(b,'Aiming');b.reason='Moving too fast to shoot';return}
-   act(b,'Scoring')
-   shootHub(i,auto?0:n-1)
-   return
-  }
-  act(b,intake?'Intaking':moving?ground==='Carpet'?'Driving':ground:'Ready')
-  b.reason=blocked||(intake?'Intake running':moving?'Manual drive':'Waiting for driver input')
- }
  function finishClimb(i,auto){
   const b=bots[i],r=config[i]
   if(auto)b.autoTried=true
@@ -653,11 +602,6 @@ function createMatch(p,{record=false,learning=null,aiSlots=[0,1,2,3,4,5]}={}){
   if(count)ref.launch(i)
   for(let k=0;k<count;k++){b.load--;fuel.launch(b,i,window,tick,b.aim()<shotAccuracy(r,b.side,b))}
  }
- // Contacts cannot push a player across the center line during AUTO.
- function settle(b,n){
-  constrain(b,b.r,true)
-  if(n===0&&manual[b.side*3+b.slot])b.x=wallX(b.side,Math.min(W/2-b.r,wallX(b.side,b.x)))
- }
  function motion(n){
   contacts.fill(0);shared.fill(0)
   for(let i=0;i<6;i++){
@@ -671,7 +615,7 @@ function createMatch(p,{record=false,learning=null,aiSlots=[0,1,2,3,4,5]}={}){
     const limit=Math.max(W/2-b.r,wallX(b.side,b.oldX))
     b.x=wallX(b.side,Math.min(limit,wallX(b.side,b.x)))
    }
-   settle(b,n)
+   constrain(b,b.r,true)
   }
   for(let pass=0;pass<64;pass++){
    let changed=false
@@ -685,7 +629,7 @@ function createMatch(p,{record=false,learning=null,aiSlots=[0,1,2,3,4,5]}={}){
     const factor=(overlap+.00001)/d
     a.x+=dx*factor*share;a.y+=dy*factor*share
     b.x-=dx*factor*(1-share);b.y-=dy*factor*(1-share)
-    settle(a,n);settle(b,n);changed=true
+    constrain(a,a.r,true);constrain(b,b.r,true);changed=true
    }
    if(!changed)break
   }
@@ -707,17 +651,13 @@ function createMatch(p,{record=false,learning=null,aiSlots=[0,1,2,3,4,5]}={}){
   }
   ref.observe(n,contacts,shared)
  }
- function advance(inputs){
+ function advance(){
   const n=period(tick)
   if(tick===230){
    for(const b of bots)if(b.autoUp){b.autoUp=false;b.task=b.load?'Shoot':'Fetch'}
   }
-  if(anyAI&&n>=2&&n<=7&&(!observed||tick%10===0||period(tick-1)!==n))observed=observeTeleop(n)
-  for(let j=0;j<6;j++){
-   const i=(tick+j)%6
-   if(manual[i])drive(i,n,inputs?.[i])
-   else decide(i,n)
-  }
+  if(n>=2&&n<=7&&(!observed||tick%10===0||period(tick-1)!==n))observed=observeTeleop(n)
+  for(let j=0;j<6;j++)decide((tick+j)%6,n)
   if(n!==1&&n!==8)motion(n)
   else for(const b of bots)b.v=b.vx=b.vy=0
   runOutposts(n)
@@ -749,17 +689,4 @@ export function simulateSeason(p,record=true,autoOnly=false,learning=null){
  }
  if(autoOnly)return {score:match.score,bots:match.bots,frames,events:match.events}
  return {frames,...match.finish()}
-}
-// Players share one match, with policies driving any zero-based robot slots in aiSlots. Inputs for
-// those slots are ignored. inputs[i] is {x,y,intake,shoot,climb} for robot i, with x and y
-// from -1 to 1 along the field axes. Each step() is 0.1 s and replaces frame with a new object.
-export function createLiveSeason(project,{aiSlots=[]}={}){
- if(!Array.isArray(aiSlots)||Array.from(aiSlots).some(i=>!Number.isInteger(i)||i<0||i>5))throw Error('Invalid aiSlots. Use robot slots from 0 to 5.')
- const match=createMatch(project,{aiSlots}),end=boundaries.at(-1)
- const live={tick:0,frame:match.capture(),done:false,step(inputs){
-  if(live.done)return
-  match.advance(inputs)
-  live.tick=match.tick;live.frame=match.capture();live.done=live.tick>=end
- }}
- return live
 }

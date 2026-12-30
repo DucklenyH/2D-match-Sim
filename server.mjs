@@ -1,7 +1,6 @@
 import {simulateReef} from './reefscape.js'
 import {simulateCrescendo} from './crescendo.js'
-import {createLiveSeason,simulateSeason} from './match2026.js'
-import {createOnlineRooms} from './online-rooms.mjs'
+import {simulateSeason} from './match2026.js'
 import {createTraining} from './strategy-training.mjs'
 import {trainingGame} from './training-games.js'
 import {season} from './season.js'
@@ -70,7 +69,6 @@ const runs=simulationRuns({
 const handleSimulationRuns=simulationRunHandler(runs)
 const handleRobotStudies=robotStudyHandler(runs)
 
-const online=createOnlineRooms({createLiveSeason,season})
 const trainings=new Map()
 function training(req){
  const version=Number(new URL(req.url,'http://localhost').searchParams.get('game')??2026)
@@ -79,8 +77,7 @@ function training(req){
 }
 const host=process.env.DRIVEBASE_HOST||'127.0.0.1'
 const port=Number(process.env.DRIVEBASE_PORT||4173)
-// Simulation and study endpoints are CPU and disk heavy. Only this computer may use
-// them, even when DRIVEBASE_HOST or a proxy exposes the online rooms to others.
+// Simulation and study endpoints are CPU and disk heavy. Keep them on loopback.
 function fromThisComputer(req){
  return /^(127\.|::1$|::ffff:127\.)/.test(req.socket.remoteAddress??'')&&
   /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(req.headers.host??'')&&
@@ -95,7 +92,7 @@ const files=new Map([
  'crescendo.js','crescendo-policy.js','crescendo-robots.js','crescendo-training.js','crescendo-view.js','crescendo-ui.js',
  'reef-planner.js','reef-lab.js','reef-field.js','reef-tactics.js','reef-robots.js','reef-training.js','sim-run-ui.js','rebuilt-physics-wasm.js','rebuilt_physics.wasm',
  'navigation-wasm.js','navigation.wasm','robot-study-ui.js','robot-study-model.js',
- 'online-ui.js','strategy-ui.js','training-games.js','rebuilt-training.js','match-cues.js','match-start.wav','auto-end.ogg','endgame.ogg'
+ 'strategy-ui.js','training-games.js','rebuilt-training.js','match-cues.js','match-start.wav','auto-end.ogg','endgame.ogg'
 ].map(name=>['/'+name,name]))
 files.set('/','index.html')
 files.set('/comparison-video.js','comparison-video.js')
@@ -115,7 +112,6 @@ createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store')
   res.setHeader('X-Content-Type-Options','nosniff')
   try{
-    if(await online.handle(req,res))return
     const local=fromThisComputer(req)
     if(local&&req.url.split('?')[0]==='/training'){
       res.setHeader('Content-Type','application/json')

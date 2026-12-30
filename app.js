@@ -24,7 +24,6 @@ import {hasTraining} from './training-games.js'
 import {studyProfiles} from './robot-study-model.js'
 import {initRebuiltPhysics} from './rebuilt-physics-wasm.js'
 import {createMatchCues} from './match-cues.js'
-import {createOnlineWorkspace,invitedRoom} from './online-ui.js'
 const $=s=>document.querySelector(s), main=$('main'), dialog=$('dialog')
 const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
 const icons={
@@ -33,7 +32,6 @@ const icons={
  Alliance:'M15 21v-2a6 5 0 0 0-12 0v2 M13 7a4 4 0 1 0-8 0a4 4 0 1 0 8 0 M17 4q6 3 0 7 M17 15q5 1 4 6',
  Strategy:'M8 17a3 3 0 1 0-6 0a3 3 0 1 0 6 0 M8 17h4q5 0 5-6V3 M12 8l5-5 5 5 M3 3l5 5 M8 3L3 8',
  Simulation:'M8 3h8 M10 3v7l-7 10q0 1 2 1h14q2 0 2-1l-7-10V3 M7 15h10',
- Online:'M3 9a14 14 0 0 1 18 0 M6 12a9 9 0 0 1 12 0 M9 15a4.5 4.5 0 0 1 6 0 M12 19h.01',
  Optimization:'M3 5h18 M3 12h18 M3 19h18 M7 3v4 M17 10v4 M9 17v4',
  Compare:'M4 20v-7 M11 20V4 M18 20V9',
  Saved:'M2 6h8l2 3h10l-2 11H2z',
@@ -62,6 +60,7 @@ async function initialize(){
   api('config'),
   initRebuiltPhysics().catch(()=>{})
  ])
+ if(local===false)throw Error('Open the simulator on the server computer at its loopback address.')
 const rebuilt=()=>p.game.version===2026
 const chargedUp=()=>p.game.version===2023
 const reef=()=>p.game.version===2025
@@ -69,7 +68,6 @@ const crescendo=()=>p.game.version===2024
 let directing=false
 let p=structuredClone(season),match=null,tick=0,selected=0,playing=false,speed=1,paths=true,page='Simulation',timer
 const matchCues=createMatchCues()
-let onlineWorkspace
 const gameSessions=new Map()
 const storageWarnings=new Set()
 function readSavedList(key,valid){
@@ -107,9 +105,8 @@ function nav(){
   catch(error){alertText(error.message)}
   finally{if(picker.isConnected){picker.value=p.game.version;picker.disabled=false}}
  }
- $('.game-picker').hidden=local===false||page==='Online play'
- const libraryNav=rebuilt()||local===false?{}:{Library:['Manual '+p.game.version]}
- const workspace=local===false?['Online play']:['Simulation',...(hasTraining(p.game.version)?['Strategy training']:[]),'Field Simulator','Online play',...(rebuilt()?[]:['Robot Builder'])]
+ const libraryNav=rebuilt()?{}:{Library:['Manual '+p.game.version]}
+ const workspace=['Simulation',...(hasTraining(p.game.version)?['Strategy training']:[]),'Field Simulator',...(rebuilt()?[]:['Robot Builder'])]
  $('aside').innerHTML=Object.entries({Workspace:workspace,...libraryNav}).map(([k,v])=>'<small>'+k+'</small>'+v.map(l=>btn('go:'+l,l,l.split(' ')[0],page===l?'active':'')).join('')).join('')+'<footer><i></i> Local engine</footer>'
 }
 function heading(extra=''){
@@ -806,17 +803,8 @@ async function openField(){
  }
 }
 function render(next=page){
- if(local===false)next='Online play'
- if(page==='Online play'&&next!==page)onlineWorkspace?.hide()
  if(next!==page){loadVersion++;window.scrollTo(0,0)}
  playing=false;page=next;document.body.classList.remove('focus');nav()
- if(page==='Online play'){
-  heading()
-  onlineWorkspace??=createOnlineWorkspace(matchCues)
-  main.append(onlineWorkspace.root)
-  onlineWorkspace.show()
-  return
- }
  if(page==='Field Simulator')return openField()
  if(page==='Manual 2023')return manualCharged()
  if(page==='Manual 2024'){heading();main.insertAdjacentHTML('beforeend',crescendoManual(metrics));return}
@@ -905,12 +893,12 @@ document.addEventListener('click',async e=>{
  }catch(err){alertText(err.message)}
 })
 const link=new URLSearchParams(location.search)
-if(local&&link.get('compare')==='training'){
+if(link.get('compare')==='training'){
  const linked=games.find(game=>game.version===Number(link.get('game'))&&hasTraining(game.version))
  if(linked)p=structuredClone(linked.project)
  compareGenerations()
 }
-else render(invitedRoom()?'Online play':page)
+else render()
 }
 initialize().catch(error=>{
  main.innerHTML='<section class="pad"><h1>Could not open the simulator</h1><p role="alert"></p><button type="button" class="primary">Try again</button></section>'

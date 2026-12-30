@@ -23,7 +23,7 @@ export function createMatchCues(){
   unlock(){
    if(unlocked)return
    unlocked=true
-   // Play muted in the initial gesture so later server-driven cues can play.
+   // Play muted in the initial gesture so later replay cues can play.
    for(const src of new Set(cues.map(([,path])=>path))){
     const clip=new Audio(src)
     clip.preload='auto'
