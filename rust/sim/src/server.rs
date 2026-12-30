@@ -1,11 +1,12 @@
 //! Loopback-only viewer. Keep the request dispatcher short while workers run a stage.
 use super::*;
+use sim_core::training::now;
 use std::{
     io::{Read, Write},
     path::Path,
     sync::Mutex,
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 use tiny_http::{Header, Method, Request, Response, Server};
 type Shared = Arc<Mutex<Value>>;
@@ -14,12 +15,6 @@ struct App {
     status: Shared,
     pause: Arc<AtomicBool>,
     busy: Arc<AtomicBool>,
-}
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as u64
 }
 fn error(e: impl ToString) -> String {
     e.to_string()
