@@ -15,6 +15,7 @@ Use Node 24 or later. Write rules, assumptions, checks and results in `<GAME>.md
 | Train and judge | 9 to 11 | Gains confirmed on unseen seeds, and explained |
 
 If you are asked only to set up a game, stop after section 8.
+If you are asked only for a design, do sections 0 to 4 and describe 5 and 6 in words, exact enough to build from without the manual.
 
 **What good looks like, in any game:** every robot is always doing something useful, drives smoothly and keeps out of the others'
 way. A strategy may differ from what you expected. Robots that bump, circle or stand around without a reason are always a fault.
@@ -37,6 +38,7 @@ would catch a real fault.
   A later revision is fine for rules, but note what changed. Never open results, videos, robot reveals, code or discussion from the
   season, or other branches, result folders and run write-ups (`*-BLIND-RUN.md`) of this project. An example game in this
   repository may be read for how the code works, never for robot numbers or strategy.
+  If a later manual contains facts from the season, such as raised bonus thresholds, record them and use them for no robot number.
 - **Informed:** real matches are allowed. Do section 12 as well.
 
 Log every source with its date. List what you may already remember about the season, and give each choice a reason that stands
@@ -49,6 +51,7 @@ and 2023 as examples. If you set up one of those games blind, ignore its own fig
 
 Record season, revision, digest and updates. For every fact give the page or rule ID and the units. Mark estimates and omitted
 rules. Never borrow another year's thresholds. If the manual refers to another manual for some rules, list which ones you used.
+If that other manual is missing, assume the ordinary size, contact and safety rules of the sport and list each one as an assumption.
 
 - **Look at the drawings as images**, not only at extracted text. Many positions exist only in figures.
 - Draw the field in metres: starts, pieces, obstacles, clear widths and heights, targets with height and opening, protected zones.
@@ -58,6 +61,8 @@ rules. Never borrow another year's thresholds. If the manual refers to another m
 - For every award and deadline write the exact moment at which it is judged, and whether it can still be lost afterwards.
 - Give every target its capacity, and what blocks, unlocks or empties it.
 - Follow each piece after it is scored, missed or dropped. Who can use it next, and how often can it score?
+  Who returns it, through which opening, after how long, and how much of it can robots really pick up again?
+- For points that need a state (owned, balanced, full), write what happens at the exact limits, and what a sensor counts after the buzzer.
 - Count supplies and preloads. List possession, robot classes, size, reach and human player limits.
 - For each foul note the trigger, protected party, duration, reset and award.
 - When two passages disagree, quote both, choose one, and list it as an assumption.
@@ -126,6 +131,14 @@ from section 4.
 6. **Ways to divide the work** between two very good robots and a weaker one, from the chains in section 2. What would make each win?
 7. **Predictions.** The scoring mix you expect from a very strong and from a good regional alliance, category by category, with a
    range. Commit it before you run any match.
+8. **Many small pieces.** Single trips say little when there are hundreds. Model the flow: pieces in each zone, pickup rate falling with
+   density, hopper size, launch rate, return time. Run it with ideal, medium and heavy losses, because one ideal number misleads.
+9. **Targets that open and close, or points that can be taken back.** Work out what to prepare while a target is closed, when to be ready,
+   and when an attack can no longer be answered. Points nobody can take back are worth more early, attacks more late.
+
+**Test the sheet itself.** Make one input absurd and see whether the result moves as it should. A total can be right because two mistakes
+cancel, so compare category by category. A sheet without positions and traffic cannot judge defence, blocking or queues. Never drop
+those because it says "about zero".
 
 If you correct a rule or the field later, keep the old sheet with its date and make a new one. Compare results only with the new one.
 
@@ -134,7 +147,17 @@ If you correct a rule or the field later, keep the old sheet with its date and m
 **Start from what one robot can do.** List every job. Design your first robot to do **all** the important ones, then check that it is
 buildable inside the size, height and class limits. For each limit you add, name the rule, space or physics that forces it.
 "Doing two things makes it slow" and "a specialist would be faster" are guesses. Test them against each other. The same holds for third
-robots: at the top level a third robot is a complete robot that is slower and less reliable, not one that lacks a whole mechanism. Kickoff estimates
+robots: at the top level a third robot is a complete robot that is slower and less reliable, not one that lacks a whole mechanism. Three
+checks that are easy to forget:
+
+- **Is a limit really forced?** Size limits hold at one moment. Can the robot fold, expand, tilt or carry a net, and be small only where
+  it must? Write "A or B, not both" only after you tried a shape that changes during the match.
+- **What does an extra mechanism cost?** Weight, room and seconds. Always include one elite robot that leaves out the most expensive side
+  job and spends the room on the main one, and compare them. A side job that earns less per second than the main job may vanish.
+- **How fast could the main job be?** Design the extreme robot for it: widest intake, largest store, everything released at once. If
+  emptying takes 5 seconds, ask what 2 seconds would need. Late-season robots go there.
+
+Kickoff estimates
 are usually too low and too specialised: in 2019 and 2023 top teams scored 25 to 38% more at Championship than at their first event.
 
 **Roster of ten:**
@@ -162,6 +185,7 @@ the next three are legal alliances. For a second level (district championship), 
 | Pickup + alignment + release, together | 1.5 to 3 s, part of it while still driving | 4 to 7 s | Thin |
 | Success, placing by contact | .93 to .98 | .85 to .93 | Thin |
 | Success, shooting or throwing | .90 to .98, falling with distance | .60 to .85 | Thin |
+| Rate, many small pieces | Launch width x feed speed / piece size, less 15 to 40% | Half of that | Compute it |
 | Endgame success when tried, simple | .85 to .97 | .50 to .85 | Medium |
 | Endgame success when tried, hard or in stages | .70 to .90 | .30 to .70 | Thin |
 | Endgame time once there | 1.5 to 5 s, plus 1.5 to 3 s for each further stage | 5 to 12 s | Thin |
@@ -171,7 +195,7 @@ the next three are legal alliances. For a second level (district championship), 
 distance, height and opening from your own field coordinates, write them next to the value, and ask how often a trained person hits
 that. Early guesses are usually too low. Give playoff human players the upper value and test the lower one, not the other way round.
 
-For each estimate write a low, middle and high value and one line of reason. Elite robots sit between middle and high, but no robot gets
+For each estimate write a low, middle and high value and one line of reason. For shots give a success at a near and a far distance. Elite robots sit between middle and high, but no robot gets
 the high value for everything. **For a number that decides which option wins,** use the value that fits the level you study, say why, and
 report the other side of the flip too.
 
@@ -220,8 +244,9 @@ Give no action a made-up reward. Give it three settings that shift its prioritie
 - Do not start a trip that cannot finish before time runs out.
 
 **Put the choices in a plan:** a small JSON object with jobs, where and to whom pieces go, when jobs change, bonus and endgame policy,
-and each robot's AUTO start and route. The engine gives each job to the robot that suits it. Write several clearly different starting
-plans, from the list in section 2. Every setting needs validation, a readable description, a starting plan that uses it, and a mutation
+and each robot's AUTO start and route. If a robot's class is declared for each match, the class is a plan setting too. The engine gives each job to the robot that suits it. Write several clearly different starting
+plans, from the list in section 2. **Go through the action table once more: every *Build* row needs a plan setting and a starting plan, also defence. Blocking
+a passage is a choice of its own, with place, time and robot. A top robot may be the best defender, so let every robot take that job.** Every setting needs validation, a readable description, a starting plan that uses it, and a mutation
 that can switch it on, off and change it. When two conditions are true at once, say which wins.
 
 **AUTO is a list of choices, checked again after every step, not a script.** The partners share out the pieces before the start and again
