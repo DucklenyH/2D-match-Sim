@@ -10,6 +10,8 @@ mod motion;
 mod plans;
 mod replay;
 mod rules;
+#[cfg(test)]
+mod tests;
 pub use plans::Plan;
 use plans::*;
 pub struct Crystal;
