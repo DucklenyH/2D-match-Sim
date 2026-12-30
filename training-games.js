@@ -11,8 +11,8 @@ import {reefTraining} from './reef-training.js'
 //                           errors, instead of requiring two thirds of trials to improve
 // mutation                  optional multiplier on mutation size, default 1
 // allianceAllowed(robots)   optional; true if these three robots could be one drafted alliance.
-//                           Solo trials and championships then use only such alliances.
-//                           Group challenges ignore it.
+//                           Training and championships then use only such alliances. Group
+//                           challenges in runs saved before this was fixed still ignore it.
 // groups                    optional, e.g. {perGeneration:4,trioShare:.25,complementary:.5}
 //                           New runs with six or more entries opt in. trioShare
 //                           and complementary are probabilities per group.

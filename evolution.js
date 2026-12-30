@@ -33,6 +33,8 @@ export function createEvolution(robots,game=trainingGame()){
  const state={version:game.version,trials:game.trials,...(game.confidence?{confidence:game.confidence}:{}),matches:0,generation:0,generationStart:0,entries,last:null,challenge:null}
  if(game.groups&&entries.length>=6)state.groups={...game.groups,extra:0,recent:[],
   stats:{tested:0,screened:0,accepted:0,byKind:{},bySize:{},matches:0}}
+ // Groups in earlier checkpoints ignored the draft rule. They keep their original lineups.
+ if(state.groups&&game.allianceAllowed)state.groups.drafted=true
  return state
 }
 
@@ -144,6 +146,17 @@ function propose(entry,donor,random,generation,game,imitate){
  return {tuning}
 }
 
+// Draw without replacement until the pool is exhausted, including for small rosters.
+function drawLineup(available,random,slot,index){
+ const pool=[],ids=[]
+ for(let i=0;i<6;i++){
+  if(i===slot){ids.push(index);continue}
+  if(!pool.length)pool.push(...available)
+  ids.push(pool.splice(Math.floor(random()*pool.length),1)[0])
+ }
+ return ids
+}
+
 function startPair(state,index,trial){
  const {entries,matches,generation}=state,game=gameOf(state)
  const random=seededRandom(Math.imul(matches/2+1,0x9e3779b9))
@@ -161,16 +174,7 @@ function startPair(state,index,trial){
  }
  const side=(generation+index+trial)%2
  const slot=side*3+(index+trial)%3
- // Draw without replacement until the pool is exhausted, including for small rosters.
- const lineup=drafted(()=>{
-  const pool=[],ids=[]
-  for(let i=0;i<6;i++){
-   if(i===slot){ids.push(index);continue}
-   if(!pool.length)pool.push(...others)
-   ids.push(pool.splice(Math.floor(random()*pool.length),1)[0])
-  }
-  return ids
- },entries.map(entry=>entry.robot),game)
+ const lineup=drafted(()=>drawLineup(others,random,slot,index),entries.map(entry=>entry.robot),game)
  return {...challenge,slot,lineup,seed:Math.floor(random()*2147483648)}
 }
 
@@ -292,7 +296,9 @@ function startGroup(state){
  const number=groups.stats.tested%groups.perGeneration
  const random=seededRandom(groupSeed(state,number,0))
  const size=random()<groups.trioShare?3:2
- const pool=entries.map((_,i)=>i)
+ // Members come from one legal alliance of a legal lineup, so every trial can be completed.
+ const pool=groups.drafted?drafted(()=>drawLineup(entries.map((_,i)=>i),random),entries.map(entry=>entry.robot),game).slice(0,3):
+  entries.map((_,i)=>i)
  const members=Array.from({length:size},()=>pool.splice(Math.floor(random()*pool.length),1)[0])
  const originals=members.map(id=>{
   const {tuning,policy}=entries[id]
@@ -352,15 +358,18 @@ function groupJob(state,trial,arm){
  const seed=groupSeed(state,number,offset),random=seededRandom(seed)
  const side=(state.generation+number+trial)%2
  const slots=members.map((_,i)=>side*3+(number+trial+i)%3)
- const pool=entries.map((_,i)=>i).filter(id=>!members.includes(id))
- const robots=Array.from({length:6},(_,slot)=>{
+ const draw=()=>{
+  const pool=entries.map((_,i)=>i).filter(id=>!members.includes(id))
+  return Array.from({length:6},(_,slot)=>members[slots.indexOf(slot)]??pool.splice(Math.floor(random()*pool.length),1)[0])
+ }
+ const lineup=state.groups.drafted?drafted(draw,entries.map(entry=>entry.robot),game):draw()
+ const robots=lineup.map((id,slot)=>{
   const i=slots.indexOf(slot)
   if(i>=0){
    // Audit arms after the full group each swap in just one candidate.
    const strategies=arm===1||arm===2+i?candidates:originals
-   return strategyRobot(entries[members[i]],strategies[i],game)
+   return strategyRobot(entries[id],strategies[i],game)
   }
-  const id=pool.splice(Math.floor(random()*pool.length),1)[0]
   return teammateOrOpponent(state,id,slot,slots[0],seed,trial,game)
  })
  return {robots,seed,slot:slots[0],slots}

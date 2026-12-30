@@ -348,3 +348,32 @@ test('GET reports a variable schedule and retains the last success beyond the re
  assert.deepEqual(status.groups.lastAccepted,state.groups.recent[0])
  assert.ok(!JSON.stringify(status.groups).includes('weights'))
 })
+
+test('group challenges follow the draft rule in new runs and old checkpoints replay unchanged',async t=>{
+ toy(t)
+ const legal=team=>team.filter(robot=>robot.third).length===1
+ Object.assign(game,{simulate:undefined,groupProposal:undefined,trials:12,confidence:1,groups:{perGeneration:4,trioShare:.5,complementary:0},allianceAllowed:legal})
+ const robots=Array.from({length:10},(_,i)=>({name:'Robot '+i,third:i>6}))
+ const fake=({seed,slot,slots,robots})=>{
+  const actions=game.actions.map((_,i)=>(seed+i)%7)
+  return {red:seed%19+Number(!!robots[slot][game.tuningKey]),blue:seed%13+Number(!!robots[slot][game.policyKey]),
+   actions:slots?slots.map(()=>actions):actions}
+ }
+ let illegal=0
+ const watch=job=>{
+  illegal+=Number(![0,3].every(start=>legal(job.robots.slice(start,start+3))))
+  return fake(job)
+ }
+ const old=createEvolution(robots,game)
+ delete old.groups.drafted
+ while(old.generation<3)await evaluateChallenger(old,watch)
+ // Captured before the rule applied to groups.
+ assert.equal(createHash('sha256').update(JSON.stringify(old)).digest('hex'),'eaf8c34951477d285be596848d09cbe30a506675099839ebdfbf2779968a8289')
+ assert.ok(illegal>0)
+ illegal=0
+ const state=createEvolution(robots,game)
+ while(state.generation<10)await evaluateChallenger(state,watch)
+ assert.equal(state.groups.stats.tested,40)
+ assert.ok(state.groups.stats.bySize[2]&&state.groups.stats.bySize[3])
+ assert.equal(illegal,0)
+})
