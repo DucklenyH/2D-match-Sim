@@ -248,7 +248,7 @@ impl State<'_> {
             let features = self.features(i, &a);
             let mut best = f64::NEG_INFINITY;
             let mut act = NoneYet;
-            for (k, weights) in policy.weights.chunks_exact(40).enumerate() {
+            for (k, weights) in policy.weights.as_chunks::<40>().0.iter().enumerate() {
                 if !allowed[k] {
                     continue;
                 }

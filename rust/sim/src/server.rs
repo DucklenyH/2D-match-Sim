@@ -359,18 +359,17 @@ pub fn serve(dir: PathBuf) -> Result<()> {
                 .strip_prefix("/simulation-runs/")
                 .and_then(|s| s.strip_suffix("/results"))
                 .and_then(|s| run_id(s).ok())
+            && let Ok(file) = fs::File::open(app.dir.join("runs").join(id).join("results.ndjson"))
         {
-            if let Ok(file) = fs::File::open(app.dir.join("runs").join(id).join("results.ndjson")) {
-                let _ = req.respond(
-                    Response::from_file(file)
-                        .with_header(header("Content-Type", "application/x-ndjson"))
-                        .with_header(header(
-                            "Content-Disposition",
-                            "attachment; filename=results.ndjson",
-                        )),
-                );
-                continue;
-            }
+            let _ = req.respond(
+                Response::from_file(file)
+                    .with_header(header("Content-Type", "application/x-ndjson"))
+                    .with_header(header(
+                        "Content-Disposition",
+                        "attachment; filename=results.ndjson",
+                    )),
+            );
+            continue;
         }
         let response = app.dispatch(&mut req).unwrap_or_else(|e| {
             response(

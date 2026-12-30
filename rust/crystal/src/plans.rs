@@ -357,17 +357,16 @@ impl Game for Crystal {
         {
             return Err("Invalid alliance plan".into());
         }
-        if let Some(p) = &r.learned_crystal_policy {
-            if p.version != 1
+        if let Some(p) = &r.learned_crystal_policy
+            && (p.version != 1
                 || p.weights.len() != 520
                 || p.weights.iter().any(|w| w.abs() > 20.)
-                || p.interval != if p.adviser.is_null() { 2. } else { 0.5 }
-            {
-                return Err("Invalid learned policy".into());
-            }
+                || p.interval != if p.adviser.is_null() { 2. } else { 0.5 })
+        {
+            return Err("Invalid learned policy".into());
         }
-        if let Some(path) = &r.auto_path {
-            if path.len() > 24
+        if let Some(path) = &r.auto_path
+            && (path.len() > 24
                 || path.iter().any(|c| match *c {
                     Command::Wing { slot } => slot >= 4,
                     Command::Midline { slot } => slot >= 8,
@@ -376,10 +375,9 @@ impl Game for Crystal {
                         !(0.5..=W / 2. - 0.5).contains(&x) || !(0.5..=H - 0.5).contains(&y)
                     }
                     _ => false,
-                })
-            {
-                return Err("Invalid autonomous command".into());
-            }
+                }))
+        {
+            return Err("Invalid autonomous command".into());
         }
         Ok(())
     }

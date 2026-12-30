@@ -83,7 +83,7 @@ fn measure(rows: &[ResultRow]) -> Gain {
     let mut sum = 0.;
     let mut squares = 0.;
     let mut improved = 0;
-    for pair in rows.chunks_exact(2) {
+    for pair in rows.as_chunks::<2>().0 {
         let d = (pair[1].margin - pair[0].margin) as f64;
         sum += d;
         squares += d * d;
