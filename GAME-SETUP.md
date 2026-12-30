@@ -14,7 +14,7 @@ Use Node 24 or later. Write rules, assumptions, checks and results in `<GAME>.md
 | Check | 8 | Every check passes on the exact version you will train |
 | Train and judge | 9 to 11 | Gains confirmed on unseen seeds, and explained |
 
-If you are asked only to set up a game, stop after section 8.
+If you are asked only to set up a game, stop after section 8. Always hand over `FIELD-TESTS.md` (end of section 4) as well.
 If you are asked only for a design, do sections 0 to 4 and describe 5 and 6 in words, exact enough to build from without the manual.
 
 **What good looks like, in any game:** every robot is always doing something useful, drives smoothly and keeps out of the others'
@@ -198,6 +198,49 @@ that. Early guesses are usually too low. Give playoff human players the upper va
 For each estimate write a low, middle and high value and one line of reason. For shots give a success at a near and a far distance. Elite robots sit between middle and high, but no robot gets
 the high value for everything. **For a number that decides which option wins,** use the value that fits the level you study, say why, and
 report the other side of the flip too.
+
+### Ask people to measure what you cannot know: `FIELD-TESTS.md`
+
+This work happens around kickoff, when the team soon has a few real game pieces and simple wooden copies of the targets. Some
+of your numbers cannot be found in the manual, only guessed, but a few people can measure them in an hour. **Give the team a short list of such tests.**
+It is a result of the setup, as important as the simulator. Write a first version as soon as the paper sums are done, because the team can start
+the same day. Update it after checks B and G, when you know which numbers really change the strategy.
+
+**What belongs on it.** A number that is uncertain, that can change which strategy wins, and that people can measure by hand with pieces,
+a mock-up, a tape measure, a scale and a stopwatch. Go through these questions for every piece and target:
+
+- **How much really fits?** Place pieces by hand, neatly and then carelessly, until they fall off. How many stay on, and does one more push others out?
+- **How does it get harder as it fills up?** Try each next piece 10 to 20 times: success with the target empty, half full and nearly full.
+- **How good and how fast are the human players?** The real throw or hand-over from the real place, by several people, also after practice and when
+  tired: hit rate, and pieces per minute.
+- **What does a piece do after a miss, a drop or a throw?** Where does it bounce and roll, how long until it lies still, can it get stuck?
+- **How do pieces behave together?** Do they jam, stick, stack or wedge in a hopper, a chute, a corner or under a robot-sized box?
+- **How hard are they to hold and to pull away?** Grip, squeeze, weight, wear after many uses, difference between new and used pieces.
+- **How does a moving target react?** How many pieces or how much weight tip it, how long until it settles, does it swing back?
+- **What fits past what?** Push a box of robot size through the gaps, under the bars and beside a second box.
+
+**What does not belong on it.** Anything that needs a finished robot or a full match ("test whether defence works"), anything the
+manual already answers, and numbers that change nothing. Keep it to the 5 to 10 tests that matter most, the most important first.
+
+**Write each test so that a student can do it without asking you:**
+
+| Part | Example of the level of detail |
+| --- | --- |
+| Question | How many pieces stay on the raised plate? |
+| Why it matters | I assume 16. If it is 10 or fewer, the first alliance to fill it cannot be overtaken, and the plan changes from X to Y |
+| You need | 12 or more pieces, a plate of the size on manual page N at the right height, 2 people |
+| Do this | Numbered steps, how often to repeat, what counts as a success |
+| Write down | A small empty table to fill in |
+| I assume now | Low, used and high value, and the value at which the best strategy changes |
+
+**Use the answers.** Keep each of these numbers in one named place in the code, so that a measurement can replace the guess in a minute. Measurements by the
+own team are allowed in a blind run: log them with date, number of tries and who measured. Careful people by hand are better than a robot at some
+things and worse at others, so say how you turn their result into a robot's number. Then repeat the checks that depend on it, and train again if the
+best strategy changes. Until a test is done, call every conclusion that rests on it open.
+
+**A target seldom goes from easy to full at one exact number.** Let the success chance fall with every piece already there, and let a careless or late
+piece fall off or push another one out. If you assume that the last piece goes in as easily as the first, you miss races in which the first alliance to
+fill a target has won it.
 
 ## 5. Build a match engine you can trust
 
@@ -394,6 +437,7 @@ Copy this list into `<GAME>.md` with the evidence for each line. The work is not
 - [ ] Field drawing compared with the manual for both alliances, after the last change of geometry.
 - [ ] Every action has a verdict. Every built one works, can be chosen and changed by training, and has a forced result.
 - [ ] Every number that decides a strategy has a reason, a range and the value where the answer flips. Human players included.
+- [ ] `FIELD-TESTS.md` lists the 5 to 10 numbers that people should measure with real pieces and mock-ups, the most important first, with the value at which the strategy changes.
 - [ ] No built-in habit loses points. The winning part of the winning plan is named.
 - [ ] AUTO uses the best targets, carries on when a piece is gone, and has a time budget for each robot.
 - [ ] Partners rarely touch, and every long stop or circle is explained.
