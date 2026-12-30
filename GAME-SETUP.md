@@ -3,7 +3,7 @@
 This guide works for any robotics game with alliances, such as FRC. It takes an agent from a game manual to a simulator whose
 robots, alliances and strategies look like late-season playoffs, and shows how to notice when they do not.
 
-The simulator is written in Rust (`cargo build --release`); only the page in `web/` is JavaScript. `RUST.md` lists the commands. Write rules, assumptions, checks and results in `<GAME>.md`.
+The simulator is written in Rust (`cargo build --release`); only the page in `web/` is JavaScript. `RUST.md` lists the commands and explains how to write a new game. Write rules, assumptions, checks and results in `<GAME>.md`.
 
 **The order matters.** Each part uses the one before it.
 
@@ -202,7 +202,7 @@ report the other side of the flip too.
 ## 5. Build a match engine you can trust
 
 Write the game as its own crate next to `rust/crystal`, implementing the `Game` and `Match` traits in `rust/sim-core/src/lib.rs`: seeded
-randomness, fixed steps, every scoring category in the results. Keep drawing out of game decisions. Read the example crate for the pattern.
+randomness, fixed steps, every scoring category in the results. Keep drawing out of game decisions. Start from the skeleton that `RUST.md` describes, and read the example crate for the pattern.
 
 **Keep it fast,** because training plays hundreds of thousands of matches: plain structs, small enums and fixed arrays; no allocation, text
 or map lookup in the step loop; routes on the fixed field computed once; no replay data unless recording. Measure with `sim benchmark`.

@@ -1,38 +1,149 @@
-# State and next steps
+# The simulator in Rust
 
-- The Cargo workspace builds the native match, replay JSON, benchmark, contact measurements, batch and head-to-head commands. Build with `cargo build --release`.
-- The engine uses f64, cached field graphs, fixed-step seeded games, static dispatch and Rayon. Four worker threads by default.
-- Checked 400 paired fixtures. Native training, pause and resume work. The loopback server and viewer work. Next add regression tests, retire the old example simulator and finish copy instructions.
-- From the root use `target/release/sim serve --dir scratch` and open http://127.0.0.1:4520/. Use one writer per results directory. The web directory includes the existing MP4 muxer 5.2.2 and its license. No Node install or web build is needed.
-- Browser checks included single playback, field, seek, event jumps, final breakdown, training progress, `/?compare=training&game=2027&left=1&right=2`, synchronized comparison, an 8× MP4 (1920×1080, 22.5 seconds), saved run creation, reload, NDJSON and replay.
-- `sim train start --until 2 --dir scratch --threads 4` runs two generations. Stop at a stage boundary with Ctrl+C or `--stages 4`, then use `train resume` with the same directory and absolute generation target.
-- Two generations took 6.06 s at 12 workers (333 matches/s). A 16-worker run stopped at stage four and resumed at 402–404 matches/s. All 2,016 matches produced the same checkpoint across these runs except for ID and save time.
+The engine, controller, trainer and server are Rust. The page in `web/` is plain JavaScript that only draws: no Node, no web build.
 
-## Migration checks
+| Folder | What it does |
+| --- | --- |
+| `rust/sim-core` | Shared by every game: geometry, routes, steering, contact, playing a match, training |
+| `rust/crystal` | Example game |
+| `rust/sim` | The program `sim`: commands and the server for the page. It contains one game at a time |
+| `web/` | The page. `sim serve` reads it from the folder you start in, so start in the repository root |
 
-The reference was commit `8567a13`, Node 24.24.0. Seeds 1000–1399 used the
-same six legal preset IDs on each side of the comparison. The original
-contact study's draft generator started at 7. The table shows Rust minus
-reference, averaged over the two alliances per match. Half-widths are
-1.96 times the standard error across 400 paired differences. These are
-implementation checks, with no ranking of designs or strategies.
+## Commands
 
-| Metric | Change | Half-width |
-|---|---:|---:|
-| Total points | +0.101 | 1.164 |
-| Leave and all autonomous categories | 0 | 0 |
-| Driver-controlled piece points | +0.095 | 0.669 |
-| Lower, upper and classifier counts | +0.055, −0.022, −0.016 | 0.200, 0.106, 0.228 |
-| Climb points and counts | 0, 0 | 0.673, 0.034 |
-| Endgame piece points | +0.113 | 0.525 |
-| Foul credit | −0.106 | 0.201 |
-| Fouls per match | −0.033 | 0.044 |
-| Partner contact, percentage points | +0.004 | 0.012 |
-| Idle, percentage points | +0.015 | 0.081 |
+```powershell
+cargo build --release                 # the real thing, about a minute
+cargo build --profile quick           # while developing: target\quick\sim.exe
+cargo test                            # about 30 s, uses four threads
+target\release\sim.exe match --output match.json
+target\release\sim.exe batch --count 400 --project project.json
+target\release\sim.exe versus --left plan-or-robots.json --right other.json --count 400
+target\release\sim.exe contact --count 40
+target\release\sim.exe benchmark --count 600 --threads 4
+target\release\sim.exe train start --until 10 --dir simulation-results\trial-01
+target\release\sim.exe train resume --until 200 --dir simulation-results\trial-01
+target\release\sim.exe serve --dir simulation-results\trial-01      # http://127.0.0.1:4520/
+```
 
-Two swapped staged piece colors explained the first autonomous discrepancy.
-Correcting their order restored exact autonomous totals. All 400 inventories
-balanced. No remaining mean shift exceeded its paired interval. Individual
-trajectories differ due to floating-point evaluation and steering thresholds.
-The native idle sampler also includes the final active frame. This test
-does not establish parity for evolved policies.
+- Every command takes `--threads` (4 unless you say otherwise), `--seed` and `--output`. `serve` takes `--port`.
+- `versus` gives both sides the same project. A file with a plan changes the plan of that side, a file with three robots replaces them.
+- `fixtures --input list.json` plays a list of `{"ids":[six preset numbers],"seed":1}`.
+- Training saves after every stage. Stop it with Ctrl+C. A resumed run gives the same checkpoint as one that never stopped.
+  Only one program may write to a results folder at a time.
+- After work on speed, `benchmark` must print the same `points` as before for the same `--count`. Then compare a saved `contact` output and
+  a two-generation checkpoint too.
+- Comparison link: `/?compare=training&game=<version>&left=1&right=2`.
+
+## How to write a new game
+
+Start from [`rust/sim-core/tests/new_game.rs`](rust/sim-core/tests/new_game.rs), a complete small game with field, robots, plan, steering and
+tests. `cargo test` plays it, so it always fits the current traits. Read `rust/crystal` for the larger pattern: a survey of the options, points per
+second, jobs, fouls, AUTO commands.
+
+### Steps
+
+1. Create `rust/<game>/Cargo.toml`:
+
+   ```toml
+   [package]
+   name = "<game>"
+   version = "0.1.0"
+   edition.workspace = true
+
+   [dependencies]
+   serde.workspace = true
+   serde_json.workspace = true
+   sim-core.workspace = true
+   ```
+
+2. Copy the skeleton to `rust/<game>/src/lib.rs` and rename `Shuttle`. Split it when it grows. The example uses `lib.rs` (types, field,
+   start), `rules.rs` (clock, scoring, actions), `controller.rs` (decisions), `motion.rs` (driving, contact, fouls, defence), `plans.rs`
+   (plans and `impl Game`), `replay.rs` (`impl Match`), `presets.json` and `plans.json`.
+3. Register it: add `"rust/<game>"` to `members` in `Cargo.toml`, replace the `crystal` line in `rust/sim/Cargo.toml` by `<game> = { path = "../<game>" }`, and change the
+   line `use crystal::Crystal as GameImpl;` in `rust/sim/src/main.rs`. Nothing else in `rust/sim` or `rust/sim-core` names a game.
+4. Run `cargo test`, then `sim match`, `sim contact` and `sim batch`.
+5. Write the page files (below) and watch a match.
+6. Pick a new `VERSION` and use the same number in `project()`. Checkpoints of another version are refused.
+
+### Trait `Game`: the game as trainer, commands and server see it
+
+| Item | What it must do |
+| --- | --- |
+| `Robot`, `Plan` | Plain data that survives a round trip through JSON. Name the fields in camelCase (`#[serde(rename_all = "camelCase")]`). Optional fields need `skip_serializing_if` |
+| `State<'a>` | One running match. Borrows the six robots |
+| `VERSION` | One number for the game, also in `project()` |
+| `STEPS`, `AUTO_STEPS` | Match length and end of AUTO with its pause, in steps of 0.05 s. Both even |
+| `start(robots, seed, record)` | The match before the first step. Robots 0 to 2 are red, 3 to 5 blue. All chance comes from `seed`. Collect events only if `record` |
+| `presets()` | The roster. The first three and the next three are legal alliances |
+| `project()` | `{"game":{version,name,width,height,auto,teleop,endgame},"seed","robots":[six]}`. The numbers in `game` must match when a project comes back |
+| `validate(robot)` | Every range, every name of a choice, the plan and the learned values. Everything from the page, a file or a checkpoint passes through here |
+| `describe`, `name` | Short text for the page |
+| `legal(three robots)` | The draft rule. The trainer only plays alliances that pass |
+| `plans()` | Starting plans, the standard one first |
+| `valid_plan`, `describe_plan` | Check and one readable line |
+| `mutate_plan(plan, other, rng)` | A changed copy. Must be able to reach every setting. The trainer drops results that are invalid or already known |
+| `assign(robot, plan)` | Put the plan on the robot |
+| `baseline(robot)` | Remove everything learned, keep hardware and plan. The result is the built-in opponent |
+| `action_count()` | Length of the list that `decisions` returns |
+| `mutate(robot, donor, generation, rng)` | Change what is learned, never the hardware. The result must pass `validate`, or the run cannot be resumed |
+
+### Trait `Match`: one running match
+
+| Method | What it must do |
+| --- | --- |
+| `step(tick)` | Move everything 0.05 s forward. `tick` counts from 0 |
+| `score()` | `[red, blue]`, right after every step and at the end |
+| `decisions(slot)` | How often this robot chose each action |
+| `observation()` | Place, radius, `docked` (hanging or parked), `defending`, and a `progress` number that changes with every pickup, score or pass. `sim contact` counts touching, idling and the longest time without progress from it |
+| `frame()` | One picture for the page. Only called when recording, every second step |
+| `finish()` | The result as JSON |
+
+`finish()` needs `score`, `results` (two objects with `total` and every scoring category), `bonus` (two booleans), `bots` (six, each with `fouls`),
+`events` (`{"i":robot,"msg":text,"tick":frame number}`) and `inventory`. If it has `paths`, the page adds them to the AUTO frames.
+`frame()` needs `score` and `bots` with `x`, `y`, `angle`, `v`, `load`, `action`, `intent`, `points`, `collected`, `scored`, `passed` and `fouls`, plus
+whatever your drawing uses.
+
+### Order inside a step
+
+1. Clock, awards with a deadline, pieces that land.
+2. Shared state of each alliance, a few times a second.
+3. Each robot: decide if its last choice is finished or no longer possible, then act. The action sets the wanted velocity.
+4. Steer all robots from one snapshot: `steer(i, &view, field, DT, 0.15)`. `view` holds partners with their true goals, and opponents with
+   `guessed: true` and a goal only where a driver could guess it. `fixed` is a robot that will not move away.
+   `ignore` skips one, such as the robot you defend or an opponent who has held you up for long.
+5. `advance`, `field.contain`, then `field.resolve` for every pair. `resolve` returns the direction of the contact, for fouls.
+
+### Page files
+
+| File in `web/` | What to change |
+| --- | --- |
+| `drawing-data.js` | Field positions, the options of each choice in the robot editor (`crystalChoices`), action names in the order of `decisions` |
+| `crystal-caverns-view.js` | Draws field, pieces and flight. Blends two frames for smooth playback |
+| `crystal-caverns-ui.js` | Phases and clock in frames of 0.1 s, field labels, status bar, final summary, controller settings |
+| `field.js` | Draws the robots and calls the view |
+| `training-games.js` | `configure`: rows of the results overview, phase borders, `teleopTick`, names of the learned fields (`policyKey`, `tuningKey`, `tuningNames`) |
+| `app.js` | The imports at the top, `Possession` in `paint`, and in `builder` the fields that are not edited and the line that reads the controller settings |
+
+`strategy-ui.js`, `sim-run-ui.js` and `comparison-video.js` work for every game. Use your own file names, and import them where the old ones were.
+
+### Common mistakes
+
+- **Chance from one shared source.** One extra draw then changes everybody's luck, and paired comparisons become noise. Give each robot, and each
+  kind of chance, its own `Random` made from the seed.
+- **Draws that depend on `record`.** The recorded match then differs from the trained one.
+- **Always serving robot 0 first.** Red wins every tie. Change the order, and test both colours with the same seeds.
+- **Fouls through steering.** Steering round somebody can push a robot over a line it may not cross. Limit the velocity near that line.
+- **Slot-dependent luck.** Starting places, piece colours and preloads that suit one side. Test every lineup the other way round too.
+- **`mutate` that `validate` refuses,** or a plan setting that `mutate_plan` never touches. Nobody warns you: it is just never trained.
+- **`baseline` that forgets a learned field.** The built-in opponent then changes during training.
+- **Partners with the same working spot.** They push each other forever. Space the spots by the real robot size.
+- **Body goal not set.** `steer` needs `body.goal` to see who has to wait and to slow down behind an occupied spot. Clear it when the robot stands still.
+- **`Graph::new` in the step loop.** It is slow. Keep one per robot radius for the whole program, as `graph` in the skeleton does.
+- **Building JSON or text while not recording.** It can halve the speed. Check `record` first.
+- **Changing rules without a new `VERSION`.** Old checkpoints then load and give wrong comparisons.
+
+## Tests
+
+`cargo test` checks routes, steering, contact, drafting and resuming (`rust/sim-core/tests`), the example game (`rust/crystal/src/tests.rs`), and
+the real server over HTTP (`rust/sim/tests/server.rs`). The server tests use whatever game `sim` contains.
+`cargo clippy --all-targets` is clean.
