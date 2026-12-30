@@ -37,11 +37,12 @@ export function upgradePolicy(policy){
  upgraded.episodes=policy.episodes
  return upgraded
 }
-export function policyChoice(policy,features,allowed,random){
+export function policyChoice(policy,features,allowed,random,actionOnly=false){
  policy=upgradePolicy(policy)
  const n=policyFeatures.length
  const logits=policyActions.map((_,a)=>allowed[a]?features.reduce((s,x,j)=>s+x*policy.weights[a*n+j],0):-Infinity)
  const high=Math.max(...logits)
+ if(actionOnly&&!random&&Number.isFinite(high))return {action:logits.indexOf(high)}
  const probs=logits.map(v=>Number.isFinite(v)?Math.exp(v-high):0),total=probs.reduce((s,p)=>s+p,0)
  if(!total)throw Error('Policy has no available action')
  probs.forEach((_,i)=>probs[i]/=total)

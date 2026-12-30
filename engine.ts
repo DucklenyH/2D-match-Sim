@@ -1,4 +1,5 @@
 import {checkReef,simulateReef} from './reefscape.js'
+import {checkCrescendo,simulateCrescendo} from './crescendo.js'
 import {simulateSeason} from './match2026.js'
 import {checkSeason} from './season.js'
 import {checkCharged,simulateCharged} from './chargedup.js'
@@ -28,6 +29,7 @@ export function validate(p:Project){
   if(p?.game?.version===2026)return checkSeason(p)
   if(p?.game?.version===2023)return checkCharged(p)
   if(p?.game?.version===2025)return checkReef(p)
+  if(p?.game?.version===2024)return checkCrescendo(p)
   function check(obj:any, template:any){
     if(!obj || Object.keys(obj).length!==Object.keys(template).length) throw Error('Unexpected or missing fields')
     for(const key in template){
@@ -60,6 +62,7 @@ export function simulate(p:Project,record=true){
   if(p?.game?.version===2026)return simulateSeason(p,record)
   if(p?.game?.version===2023)return simulateCharged(p,record)
   if(p?.game?.version===2025)return simulateReef(p,record)
+  if(p?.game?.version===2024)return simulateCrescendo(p,record)
   validate(p)
   const {game:g, robots}=p, total=g.auto+g.teleop+g.endgame, dt=.1
   let seed=p.seed

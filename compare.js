@@ -1,7 +1,9 @@
 import {display,internal} from './units.js'
-import {choices,ranges,outpostPlans,shotLimit,fuelCapacity} from './season.js'
+import {choices,ranges,outpostPlans,shotLimit,fuelCapacity,effectiveCapacity} from './season.js'
 import {draw} from './field.js'
 import {replayFrame} from './motion.js'
+
+const comparisonBatchSize=16
 
 export function seasonStats(rows,baseline,metrics){
  const n=rows.length
@@ -127,7 +129,13 @@ export function setupCombinationSearch(section,project,api,getLibrary,saveBuild,
   const invalid=inputs.find(el=>!el.validity.valid)
   if(invalid){if(invalid.closest('details'))invalid.closest('details').open=true;invalid.reportValidity();return}
   const [budget,screen,n,learningMatches]=fields.map(el=>+el.value)
-  const normalize=robot=>({...robot,capacity:fuelCapacity(robot),preload:Math.min(robot.preload,fuelCapacity(robot))})
+  const normalize=robot=>{
+   const normalized={...robot}
+   if(normalized.storageLimit!==undefined)normalized.storageLimit=Math.min(normalized.storageLimit,fuelCapacity(normalized))
+   normalized.capacity=effectiveCapacity(normalized)
+   normalized.preload=Math.min(normalized.preload,normalized.capacity)
+   return normalized
+  }
   const bases=project.robots.slice(0,3).map(r=>normalize({...r,movingShotSpeed:r.movingShotSpeed??0,throughput:Math.min(r.throughput,shotLimit(r))}))
   const levels={}
   for(const row of axes){
@@ -141,7 +149,7 @@ export function setupCombinationSearch(section,project,api,getLibrary,saveBuild,
   const keys=[...Object.keys(levels),...Object.keys(strategies)]
   const configKey=robot=>JSON.stringify([...keys.map(key=>robot[key]),robot.policy??null,robot.learnedPolicy??null])
   const id=({team})=>JSON.stringify(team.map(configKey))
-  const compatible=r=>r.capacity===fuelCapacity(r)&&r.throughput<=shotLimit(r)&&r.preload<=r.capacity&&(r.height<=.5652||r.route!=='Trench')
+  const compatible=r=>r.capacity===effectiveCapacity(r)&&r.throughput<=shotLimit(r)&&r.preload<=r.capacity&&(r.height<=.5652||r.route!=='Trench')
   const pool=new Map()
   const current={team:bases}
   const firstPass=Math.min(budget,Math.max(1,budget-Math.floor(budget/4)))
@@ -229,11 +237,11 @@ export function setupCombinationSearch(section,project,api,getLibrary,saveBuild,
    const result={...candidate,plan,wins:0,ties:0,margin:0,by:[],outcomes:[],human:{released:0,thrown:0,scored:0}}
    for(const [i,opponent] of foes.entries()){
     let wins=0
-    for(let j=0;j<count;j+=5){
+    for(let j=0;j<count;j+=comparisonBatchSize){
      if(cancelled)throw Error('Search stopped.')
      status.textContent=stage+' · '+played.toLocaleString()+' matches'
      const seed=(project.seed+offset+i*10000+j)%2147483648
-     const {rows}=await api('batch',{...project,seed,robots:[...candidate.team,...opponent],outpost:[plan,baseOutpost[1]]},Math.min(5,count-j))
+     const {rows}=await api('batch',{...project,seed,robots:[...candidate.team,...opponent],outpost:[plan,baseOutpost[1]]},Math.min(comparisonBatchSize,count-j))
      played+=rows.length
      for(const row of rows){
       const {score,humanPlayers}=row
@@ -665,10 +673,10 @@ export function setupRobotMatchup(section,project,api,getLibrary,getAlliances){
     const matchup={first,second,wins:0,ties:0,margin:0,fuel:[0,0]}
     for(const swap of [false,true]){
      const lineup=swap?[...teamB,...teamA]:[...teamA,...teamB]
-     for(let j=0;j<pairs;j+=5){
+     for(let j=0;j<pairs;j+=comparisonBatchSize){
       if(cancelled)throw Error('Matchup stopped.')
       status.textContent=played.toLocaleString()+' / '+planned.toLocaleString()+' matches complete'
-      const {rows}=await api('batch',{...project,robots:lineup,outpost:swap?[humanPlans[1],humanPlans[0]]:humanPlans,seed:(project.seed+j)%2147483648},Math.min(5,pairs-j))
+      const {rows}=await api('batch',{...project,robots:lineup,outpost:swap?[humanPlans[1],humanPlans[0]]:humanPlans,seed:(project.seed+j)%2147483648},Math.min(comparisonBatchSize,pairs-j))
       if(cancelled)throw Error('Matchup stopped.')
       for(const {score,results:scoring} of rows){
        const side=Number(swap),margin=score[side]-score[1-side]

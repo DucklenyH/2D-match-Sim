@@ -1,6 +1,6 @@
 # REBUILT 2026 qualification simulator
 
-Drivebase starts with REBUILT. Run start.cmd and open http://127.0.0.1:4173. The only season reference is the supplied 2026GameManual.pdf revision TU22. Manual 2026 can check the file fingerprint. No online game data, prior-season profiles, team results or third-party strategy findings are used. All hypothetical performance and policy choices below are estimates to vary in experiments.
+Drivebase starts with REBUILT. Run start.cmd and open http://127.0.0.1:4173. The only season reference is the supplied 2026GameManual.pdf revision TU22. No online game data, prior-season profiles, team results or third-party strategy findings are used. All hypothetical performance and policy choices below are estimates to vary in experiments.
 
 ## Program AUTO
 
@@ -73,4 +73,4 @@ The 2026GameManual.pdf TU22 tables on pp. 47–49 set the points. Minor and majo
 | G418, p. 72 | A marked defender in direct contact suppressing opponent translation below 1.25 ft/s approximates a pin. Counted pressure over 3 s draws a minor, then a major per further 3 s. Distance and displacement thresholds pause the count and reset after more than 3 s at 72 in separation or displacement. Reversed pinning clears the original count. |
 | G420, p. 73 | End game contact with an opponent touching its TOWER, directly or through a common floor piece, draws a major. An already suspended robot receives level 3. |
 
-The pin proxy can overcall stationary contact or miss indirect pins. The detector does not adjudicate intent, strategic conduct, collusion, damage, cards or disqualifications. Use Manual 2026 for independently assessed scores. No empirical match data was used to tune these parameters.
+The pin proxy can overcall stationary contact or miss indirect pins. The detector does not adjudicate intent, strategic conduct, collusion, damage, cards or disqualifications. No empirical match data was used to tune these parameters.

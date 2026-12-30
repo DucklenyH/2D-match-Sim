@@ -1,6 +1,7 @@
-import {reefField as f,reefTarget,localToWorld,compileReefAuto,reefStart} from './reefscape.js'
+import {reefField as f,localToWorld,compileReefAuto,reefStart} from './reefscape.js'
+import {barge,coralMarks,branchName} from './reef-field.js'
 const routeCache=new WeakMap()
-function routes(r,i){const key=JSON.stringify([r.autoPath,r.size,i]),old=routeCache.get(r);if(old?.key===key)return old.value;const value=compileReefAuto(r,i);routeCache.set(r,{key,value});return value}
+function routes(r,i){const key=JSON.stringify([r.autoRoutes?.[i%3]??r.autoPath,r.size,i]),old=routeCache.get(r);if(old?.key===key)return old.value;const value=compileReefAuto(r,i);routeCache.set(r,{key,value});return value}
 export function drawReef(c,frame,robots,paths){
  const w=f.width*100,h=f.height*100
  const line=(a,b,color,width=2,dash=[])=>{c.beginPath();c.moveTo(a.x*100,a.y*100);c.lineTo(b.x*100,b.y*100);c.strokeStyle=color;c.lineWidth=width;c.setLineDash(dash);c.stroke();c.setLineDash([])}
@@ -14,7 +15,7 @@ export function drawReef(c,frame,robots,paths){
  line({x:8.775,y:.1},{x:8.775,y:7.95},'#e0e2dc',2)
  for(let s=0;s<2;s++){
   const col=s?'#559deb':'#f16d76',p=x=>localToWorld(x,s)
-  polygon([p({x:8.19,y:4.33}),p({x:9.36,y:4.33}),p({x:9.36,y:8.05}),p({x:8.19,y:8.05})],col+'25',col,3)
+  polygon([p({x:8.19,y:0}),p({x:9.36,y:0}),p({x:9.36,y:barge.length}),p({x:8.19,y:barge.length})],col+'25',col,3)
   hex(s,1.371,col+'22',col);hex(s,.959,'#9ca6aa','#f0eeee',4);hex(s,.73,'#36414a','#c5cfd3',2)
   for(let face=0;face<6;face++){
    const a=face*Math.PI/3
@@ -26,7 +27,7 @@ export function drawReef(c,frame,robots,paths){
     }
    }
    if(frame.reefAlgae?.[s]?.[face]){const point=p({x:4.49+Math.cos(a)*.72,y:4.025+Math.sin(a)*.72});circle(point.x,point.y,.206,'#50d6ab','#b3ffe6')}
-   const point=p({x:4.49+Math.cos(a)*1.23,y:4.025+Math.sin(a)*1.23});label(point,String.fromCharCode(65+face*2)+' / '+String.fromCharCode(66+face*2),col,12)
+   const point=p({x:4.49+Math.cos(a)*1.23,y:4.025+Math.sin(a)*1.23});label(point,branchName(face*2)+' / '+branchName(face*2+1),col,12)
   }
   label(p({x:4.49,y:4.04}),'REEF',col,18)
   line(p({x:7.56,y:.08}),p({x:7.56,y:7.97}),'#1b2025',5)
@@ -35,12 +36,12 @@ export function drawReef(c,frame,robots,paths){
    const a=p({x:0,y:lower?6.45:1.6}),b=p({x:1.6,y:lower?8.05:0});line(a,b,col,18);line(a,b,'#e3e8e9',4)
    label(p({x:1.7,y:lower?7.47:.58}),'CORAL STATION',col,14)
   }
-  for(const y of [2.35,4.025,5.7]){const pt=p({x:1.22,y});line({x:pt.x-.07,y:pt.y},{x:pt.x+.07,y:pt.y},'#d0d5d6',2);line({x:pt.x,y:pt.y-.07},{x:pt.x,y:pt.y+.07},'#d0d5d6',2)}
+  for(const mark of coralMarks){const pt=p(mark);line({x:pt.x-.07,y:pt.y},{x:pt.x+.07,y:pt.y},'#d0d5d6',2);line({x:pt.x,y:pt.y-.07},{x:pt.x,y:pt.y+.07},'#d0d5d6',2)}
   line(p({x:5.625,y:8.02}),p({x:6.335,y:8.02}),col,22);label(p({x:5.98,y:7.65}),'PROCESSOR',col,14)
   // NET is overhead. The transparent mesh does not obstruct floor travel.
-  polygon([p({x:8.17,y:4.3}),p({x:9.39,y:4.3}),p({x:9.39,y:7.96}),p({x:8.17,y:7.96})],col+'0c',col+'88')
-  for(let y=4.4;y<8;y+=.2)line(p({x:8.17,y}),p({x:9.39,y}),col+'22',1)
-  for(let k=0;k<3;k++){const pt=p({x:8.775,y:4.025+[1.05,2.14,3.24][k]});c.fillStyle='#202b30';c.fillRect(pt.x*100-10,pt.y*100-10,20,20);c.strokeStyle=col;c.lineWidth=3;c.strokeRect(pt.x*100-10,pt.y*100-10,20,20);label({x:pt.x+.35,y:pt.y+.05},'C'+(k+1),col,12)}
+  polygon([p({x:8.17,y:.09}),p({x:9.39,y:.09}),p({x:9.39,y:3.75}),p({x:8.17,y:3.75})],col+'0c',col+'88')
+  for(let y=.2;y<3.7;y+=.2)line(p({x:8.17,y}),p({x:9.39,y}),col+'22',1)
+  for(let k=0;k<3;k++){const pt=p({x:8.775,y:4.025-barge.cages[k]});c.fillStyle='#202b30';c.fillRect(pt.x*100-10,pt.y*100-10,20,20);c.strokeStyle=col;c.lineWidth=3;c.strokeRect(pt.x*100-10,pt.y*100-10,20,20);label({x:pt.x+.35,y:pt.y+.05},'C'+(k+1),col,12)}
  }
  circle(8.775,4.025,.29,'#89969b','#e4e9e7')
  if(paths)robots.forEach((r,i)=>{let prev=reefStart(i);const col=i<3?'#ffd7a0':'#9de0ff';routes(r,i).forEach((command,k)=>{for(const p of command.route){line(prev,p,col,2,[8,6]);prev=p}if(command.action!=='wait'){circle(command.target.x,command.target.y,.09,col);label({x:command.target.x,y:command.target.y-.14},String(k+1),col,13)}})})

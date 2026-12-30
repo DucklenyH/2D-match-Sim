@@ -1,14 +1,15 @@
 import {reefStrategy} from './reefscape.js'
+import {crescendoHardware,crescendoStrategy} from './crescendo.js'
 export function designKeys(version){
- return ['name','size',...(version===2026?['height']:[]),'speed','acceleration','skill',
-  'capacity','intake','throughput','accuracy','alignment',...(version===2025?['maxLevel','algaeTime','netAccuracy']:[]),...(version===1?['range']:[]),
+ return ['name','size',...(version===2026?['height','storageLimit','shotRange']:[]),'speed','acceleration','skill',
+  'capacity','intake','throughput','accuracy','alignment',...(version===2025?['maxLevel','algaeTime','netAccuracy']:[]),...(version===2024?crescendoHardware:[]),...(version===1?['range']:[]),
   'dockTime','dockChance','failure','recovery']
 }
 export function designOf(robot,version){
  return Object.fromEntries(designKeys(version).filter(key=>robot[key]!==undefined).map(key=>[key,robot[key]]))
 }
 export function strategyKeys(version){
- return version===2025?reefStrategy:version===2026?['role','source','route','preload','auto','autoClimb','autoReturn','level','returnAt']:
+ return version===2025?reefStrategy:version===2024?crescendoStrategy:version===2026?['role','source','route','preload','auto','autoClimb','autoReturn','level','returnAt']:
   version===2023?['role','auto','autoPath','preload','dock','returnAt','preloadType','nodePreference','feedPlan','dropToHybrid']:['role','auto','dock','returnAt','guard']
 }
 export function presetOf(r,version){
@@ -35,7 +36,7 @@ export function saveDesign(list,robot,version,index=-1){
  updated[index<0?list.length:index]=design
  return updated
 }
-import {fuelCapacity} from './season.js'
+import {effectiveCapacity} from './season.js'
 export function assignDesign(station,design,version){
  const robot={...structuredClone(station),...presetOf(design,version)}
  if(design.role&&design.turret===undefined)delete robot.turret
@@ -44,11 +45,13 @@ export function assignDesign(station,design,version){
  if(design.role&&!design.teleopTuning)delete robot.teleopTuning
  if(design.role&&!design.policy)delete robot.policy
  if(design.role&&!design.learnedPolicy)delete robot.learnedPolicy
- if(design.role&&!design.learnedReefPolicy)delete robot.learnedReefPolicy
+ for(const key of ['learnedReefPolicy','reefTuning','coralIntake','autoRoutes','learnedCrescendoPolicy','crescendoTuning'])if(design.role&&!design[key])delete robot[key]
  if(design.role&&!sameDesign(station,design,version))delete robot.orders
  const changes=[]
  if(version===2026){
-  robot.capacity=fuelCapacity(robot)
+  if((design.role||('size' in design&&'height' in design))&&design.storageLimit===undefined)delete robot.storageLimit
+  if((design.role||('size' in design&&'height' in design))&&design.shotRange===undefined)delete robot.shotRange
+  robot.capacity=effectiveCapacity(robot)
  robot.alignment=.1;robot.intake=.05;robot.returnAt=Math.min(8,robot.returnAt)
   if(robot.height>.5652&&robot.route==='Trench'){
    robot.route='Bump'

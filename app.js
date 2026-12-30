@@ -1,17 +1,29 @@
-import {reefChoices,reefRanges} from './reefscape.js'
+import {reefChoices,reefRanges,coralIntakes} from './reefscape.js'
+import {reefPresets,reefPresetBasis} from './reef-robots.js'
 import {mountReefPlanner} from './reef-planner.js'
 import {reefLab} from './reef-lab.js'
+import {crescendoChoices,crescendoRanges} from './crescendo.js'
+import {crescendoRobots} from './crescendo-robots.js'
+import {crescendoReplay} from './crescendo-view.js'
+import {crescendoTraining} from './crescendo-training.js'
+import {crescendoClock,crescendoController,crescendoGroups,crescendoGuidance,crescendoHidden,crescendoInventory,crescendoLab,crescendoLabels,crescendoManual,crescendoPhase,crescendoSelect,crescendoStatus,crescendoSummary,readCrescendoController} from './crescendo-ui.js'
 import {chargedLab} from './charged-lab.js'
 import {mountChargedPlanner} from './charged-planner.js'
 import {replayFrame} from './motion.js'
 import {mountPlanner} from './planner.js'
 import {presetOf,strategyKeys,sameDesign,saveDesign,assignDesign} from './robots.js'
-import {choices,ranges,stages,boundaries,outpostPlans,shotLimit,terrain,fuelCapacity} from './season.js'
+import {choices,ranges,stages,boundaries,outpostPlans,hasTurret,shotLimit,terrain,fuelCapacity,effectiveCapacity} from './season.js'
 import {setupCombinationSearch,setupRobotMatchup} from './compare.js'
-import {display,limitsFor,readInput,internal,imperialRules} from './units.js'
+import {display,limitsFor,readInput,internal} from './units.js'
 import {neutralCount} from './arena.js'
 import {draw} from './field.js'
-import {calculate,rules} from './rebuilt.js'
+import {createSimRunPanel} from './sim-run-ui.js'
+import {createRobotStudyWorkspace} from './robot-study-ui.js'
+import {mountTraining,mountGenerationReplay,resultsOverview,overviewTicks} from './strategy-ui.js'
+import {hasTraining,trainingGame} from './training-games.js'
+import {studyProfiles} from './robot-study-model.js'
+import {initRebuiltPhysics} from './rebuilt-physics-wasm.js'
+import {createMatchCues} from './match-cues.js'
 const $=s=>document.querySelector(s), main=$('main'), dialog=$('dialog')
 const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
 const icons={
@@ -33,20 +45,29 @@ const icons={
  path:'M3 18h5q5 0 5-5t5-5h3 M17 4l4 4-4 4',chev:'M8 5l7 7-7 7'}
 function icon(k){return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[k]+'"/></svg>'}
 function btn(action,label,symbol='',cls=''){return '<button type="button" class="'+cls+'" data-a="'+action+'" title="'+(label||action)+'">'+(symbol?icon(symbol):'')+label+'</button>'}
-async function api(path,project,count){
- const res=await fetch('/'+path,project?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project,count})}:{})
+function api(path,project,count){
+ return requestJSON(path,project?{project,count}:undefined)
+}
+async function requestJSON(path,body){
+ const res=await fetch('/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
  const data=await res.json().catch(()=>null)
  if(!res.ok)throw Error(data?.error??'The simulator returned HTTP '+res.status+'.')
  if(data===null)throw Error('The simulator returned an unreadable response.')
  return data
 }
 async function initialize(){
- const {defaults,limits,roles,season,games}=await api('config')
+ const [{defaults,limits,roles,season,games,local}]=await Promise.all([
+  api('config'),
+  initRebuiltPhysics().catch(()=>{})
+ ])
+ if(local===false)throw Error('Open the simulator on the server computer at its loopback address.')
 const rebuilt=()=>p.game.version===2026
 const chargedUp=()=>p.game.version===2023
 const reef=()=>p.game.version===2025
+const crescendo=()=>p.game.version===2024
 let directing=false
-let p=structuredClone(season),match=await api('match',p),tick=0,selected=0,playing=false,speed=1,paths=true,page='Field Simulator',timer
+let p=structuredClone(season),match=null,tick=0,selected=0,playing=false,speed=1,paths=true,page='Simulation',timer
+const matchCues=createMatchCues()
 const gameSessions=new Map()
 const storageWarnings=new Set()
 function readSavedList(key,valid){
@@ -80,21 +101,22 @@ function nav(){
   const picker=e.target,game=games.find(game=>game.version===+picker.value)
   if(!game||game.version===p.game.version)return
   picker.disabled=true
-  try{await load(structuredClone(gameSessions.get(game.version)?.project??game.project))}
+  try{await load(structuredClone(gameSessions.get(game.version)?.project??game.project),page==='Field Simulator'?page:'Simulation')}
   catch(error){alertText(error.message)}
   finally{if(picker.isConnected){picker.value=p.game.version;picker.disabled=false}}
  }
- const manualPage='Manual '+p.game.version
- $('aside').innerHTML=Object.entries({'Workspace':['Field Simulator','Robot Builder'],Analysis:['Simulation'],Library:[manualPage]}).map(([k,v])=>'<small>'+k+'</small>'+v.map(l=>btn('go:'+l,l,l.split(' ')[0],page===l?'active':'')).join('')).join('')+'<footer><i></i> Local engine</footer>'
+ const libraryNav=rebuilt()?{}:{Library:['Manual '+p.game.version]}
+ const workspace=['Simulation',...(hasTraining(p.game.version)?['Strategy training']:[]),'Field Simulator',...(rebuilt()?[]:['Robot Builder'])]
+ $('aside').innerHTML=Object.entries({Workspace:workspace,...libraryNav}).map(([k,v])=>'<small>'+k+'</small>'+v.map(l=>btn('go:'+l,l,l.split(' ')[0],page===l?'active':'')).join('')).join('')+'<footer><i></i> Local engine</footer>'
 }
 function heading(extra=''){
  main.innerHTML='<div class="title"><h1>'+page+'</h1><div class="push"></div>'+extra+'</div>'
 }
 function field(){
  directing=false
- heading()
+ heading((hasTraining(p.game.version)?btn('generations','Compare generations','Strategy'):'')+(rebuilt()?btn('match-sound',matchCues.enabled?'Sound on':'Sound off')+btn('lineups','Edit lineups','Alliance'):''))
  const last=match.frames.length-1
- main.insertAdjacentHTML('beforeend','<div class="layout"><section class="arena"><div id="score"></div><canvas aria-label="Match field"></canvas><div class="controls"><div class="row"><span id="elapsed"></span><input type="range" aria-label="Match timeline" id="seek" min="0" max="'+last+'"><span>'+clock(last/10)+'</span></div><div class="row">'+btn('reset','','reset')+btn('play','','play','primary')+btn('step','','step')+'<select id="speed" aria-label="Playback speed">'+[.5,1,2,4,8,16].map(n=>'<option '+(n===speed?'selected':'')+' value="'+n+'">'+n+'×</option>').join('')+'</select><div class="push"></div>'+btn('paths','Paths','path',paths?'active':'')+btn('expand','','expand')+'</div></div></section><div class="rail"><section><h3>Alliance monitor</h3><div id="list"></div></section><section id="inspect"></section></div></div>')
+ main.insertAdjacentHTML('beforeend','<div class="layout"><section class="arena"><div id="score"></div><div class="replay-stage"><canvas aria-label="Match field"></canvas></div><div class="controls"><div class="row"><span id="elapsed"></span><input type="range" aria-label="Match timeline" id="seek" min="0" max="'+last+'"><span>'+clock(last/10)+'</span></div><div class="row">'+btn('reset','','reset')+btn('play','','play','primary')+btn('step','','step')+'<select id="speed" aria-label="Playback speed">'+[.5,1,2,4,8,16].map(n=>'<option '+(n===speed?'selected':'')+' value="'+n+'">'+n+'×</option>').join('')+'</select><div class="push"></div>'+btn('paths','Paths','path',paths?'active':'')+btn('expand','','expand')+'</div></div></section><div class="rail"><section><h3>Alliance monitor</h3><div id="list"></div></section><section id="inspect"></section></div></div>')
  if(rebuilt())$('.arena').insertAdjacentHTML('beforeend',strategyTimelineMarkup(match,p.robots))
  alliancePanel()
  if(rebuilt()){
@@ -104,6 +126,9 @@ function field(){
  }else if(reef()){
   $('#score').insertAdjacentHTML('afterend','<div class="statusbar"></div><div class="inventory"></div>')
   main.insertAdjacentHTML('beforeend',reefSummary())
+ }else if(crescendo()){
+  $('#score').insertAdjacentHTML('afterend','<div class="statusbar"></div><div class="inventory"></div>')
+  main.insertAdjacentHTML('beforeend',crescendoSummary(match,metrics))
  }else if(chargedUp()){
   $('#score').insertAdjacentHTML('afterend','<div class="statusbar"></div><div class="inventory charged-inventory"></div>')
   main.insertAdjacentHTML('beforeend',chargedSummary())
@@ -114,6 +139,8 @@ function field(){
   if(segment){directing=false;playing=false;selected=Number(segment.dataset.strategyRobot);tick=Number(segment.dataset.strategyTick);paint()}
  })
  $('#speed').onchange=e=>speed=+e.target.value
+ const sections=hasTraining(p.game.version)?trainingGame(p.game.version).resultSections:chargedUp()?chargedSections:null
+ if(sections&&match.results)$('.replay-stage').append(resultsOverview(match,sections))
  $('canvas').onclick=async e=>{
   const box=e.target.getBoundingClientRect()
   if(directing){
@@ -137,7 +164,7 @@ function drawReplay(){
   const next=match.frames[tick+1]
   frame={...frame,bots:frame.bots.map((b,i)=>({...b,x:b.x+(next.bots[i].x-b.x)*mix,y:b.y+(next.bots[i].y-b.y)*mix,angle:b.angle+(next.bots[i].angle-b.angle)*mix}))}
  }
- draw($('canvas'),p.game,rebuilt()?replayFrame(match.frames,tick,mix,selected):frame,p.robots,paths)
+ draw($('canvas'),p.game,rebuilt()?replayFrame(match.frames,tick,mix,selected):crescendo()?crescendoReplay(match.frames,tick,mix):frame,p.robots,paths)
 }
 const strategyKinds=['AUTO','Collect','Shoot','Ferry','Defend','Travel','Align','Wait','Recover','Climb','Other']
 function strategyKind(frame,robot){
@@ -183,18 +210,26 @@ function strategyTimelineMarkup(data,robots){
  const ticks=labels.map(([at,label])=>'<span style="left:'+at/last*100+'%">'+label+'</span>').join('')
  return '<section class="strategy-timeline"><div class="strategy-timeline-head"><h3>Robot strategy timeline</h3><span>Click a segment to jump to that match moment</span></div><div class="strategy-legend">'+strategyKinds.map(kind=>'<span><i class="kind-'+kind.toLowerCase()+'"></i>'+kind+'</span>').join('')+'</div><div class="strategy-lanes">'+lanes+'</div><div class="strategy-tick-row">'+ticks+'</div></section>'
 }
+function chargedSections({results,frames},s){
+ const r=results[s]
+ return [['AUTO',null,[['Score after AUTO',null,frames[180].score[s]]]],['GRID',r.grid,[['Links',r.links]]],['Other points',null,[['Mobility',null,r.mobility],['Charge Station',null,r.charge]]]]
+}
 function paint(reset=true){
  if(reset)mix=0
  const g=p.game,f=match.frames[tick],last=match.frames.length-1
  drawReplay()
- const phase=rebuilt()?stages[f.phase]:(chargedUp()||reef())?tick<150?'Autonomous':tick<180?'Transition':tick<1530?tick>=(reef()?1330:1230)?'Endgame':'Teleop':'Final':tick===last?'Final':tick<g.auto*10?'Autonomous':tick<(g.auto+g.teleop)*10?'Teleop':'Endgame'
- const remaining=reef()?(tick<150?150:tick<180?180:tick<1530?1530:1560)-tick:rebuilt()?(tick<230||tick>=1630?(boundaries[f.phase+1]??1660):1630)-tick:last-tick
+ const phase=rebuilt()?stages[f.phase]:crescendo()?crescendoPhase(tick):(chargedUp()||reef())?tick<150?'Autonomous':tick<180?'Transition':tick<1530?tick>=(reef()?1330:1230)?'Endgame':'Teleop':'Final':tick===last?'Final':tick<g.auto*10?'Autonomous':tick<(g.auto+g.teleop)*10?'Teleop':'Endgame'
+ const remaining=crescendo()?crescendoClock(tick)*10:reef()?(tick<150?150:tick<180?180:tick<1530?1530:1560)-tick:rebuilt()?(tick<230||tick>=1630?(boundaries[f.phase+1]??1660):1630)-tick:last-tick
  if(rebuilt())$('.statusbar').innerHTML='<b class="red">Red HUB '+(f.active[0]?'active':'off')+'</b><span>'+ (f.phase===9?'Complete':Math.ceil((boundaries[f.phase+1]-tick)/10)+'s left in '+phase)+(f.phase===2?' · '+(f.first?'Blue':'Red')+' off first':'')+'</span><b class="blue">Blue HUB '+(f.active[1]?'active':'off')+'</b>'
  $('#score').innerHTML='<div class="red"><em></em>Red<span>'+f.score[0]+'</span></div><center>'+clock(Math.ceil(remaining/10))+'<small>'+phase+'</small></center><div class="blue"><span>'+f.score[1]+'</span>Blue<em></em></div>'
  if(rebuilt())$('.inventory').innerHTML='<strong><i></i>'+neutralCount(f)+' neutral FUEL</strong><span>4 BUMPs · 15°</span><span>4 TRENCHES · 22.25 in clearance</span>'
  if(reef()){
   $('.statusbar').innerHTML='<b>REEFSCAPE</b><span>15 s AUTO · 3 s transition · 2:15 TELEOP</span><b>'+phase+'</b>'
   $('.inventory').innerHTML='<strong>Live supply</strong><span>Red '+f.supply[0]+' CORAL</span><span>Blue '+f.supply[1]+' CORAL</span><span>'+f.pieces.filter(piece=>piece[2]==='Algae').length+' floor ALGAE</span>'
+ }
+ if(crescendo()){
+  $('.statusbar').innerHTML=crescendoStatus(f,tick)
+  $('.inventory').innerHTML=crescendoInventory(f)
  }
  if(chargedUp()){
   const phaseName=tick<150?'AUTO':tick<180?'TRANSITION':tick<1230?'TELEOP':tick<1530?'ENDGAME':'SCORING ASSESSMENT'
@@ -203,6 +238,7 @@ function paint(reset=true){
   const cones=pieces.filter(piece=>piece[2]==='Cone').length+held.cones,cubes=pieces.filter(piece=>piece[2]==='Cube').length+held.cubes
   $('.charged-inventory').innerHTML='<strong>GAME PIECES</strong><span><i class="cone-piece"></i> CONES <b>'+cones+'</b></span><span><i class="cube-piece"></i> CUBES <b>'+cubes+'</b></span><span>54 CONES · 44 CUBES AT START</span>'
  }
+ if($('.result-overview'))$('.result-overview').hidden=tick<last-overviewTicks
  $('#elapsed').textContent=clock(tick/10);$('#seek').value=tick
  $('#seek').style.setProperty('--done',tick/last*100+'%')
  if(rebuilt()){
@@ -220,7 +256,7 @@ function paint(reset=true){
   $('.orders').innerHTML=btn('direct',directing?'Cancel':(tick===0?'8 s override ':'Drive ')+id(selected),'path',directing?'active':'')+(!directing&&(tick===0||tick>=230&&tick<1630)?btn('collect','Drive + intake','plus'):'')+(tick===0?btn('go:Robot Builder','Edit AUTO','path'):'')+'<span>'+(directing?'Click the field for an 8 s target':(r.orders?.length||0)+(r.orders?.length===1?' order':' orders')+' · 8 s each')+'</span>'+(r.orders?.length?btn('clear','Clear '+id(selected)):'')
   $('canvas').style.cursor=directing?'crosshair':'pointer'
  }
- $('#inspect').innerHTML='<h3>'+badge(selected)+esc(r.name)+'<div class="push"></div>'+btn('go:Robot Builder','Edit','chev')+'</h3>'+metrics({'Speed':display('speed',Math.abs(b.v)).toFixed(1)+' ft/s','Possession':reef()?(b.coral??0)+' CORAL · '+(b.algae??0)+' ALGAE':b.load+' / '+r.capacity,'Scored':b.scored,'Decision':b.intent||b.mode||r.role,...(rebuilt()?{'Why':b.reason||'Following the current TELEOP role','Collected':b.collected,...(b.transferred?{'Relayed':b.transferred}:{}),'Fouls':b.fouls,'Surface':b.surface}:{})})
+ $('#inspect').innerHTML='<h3>'+badge(selected)+esc(r.name)+'<div class="push"></div>'+btn('go:Robot Builder','Edit','chev')+'</h3>'+metrics({'Speed':display('speed',Math.abs(b.v)).toFixed(1)+' ft/s','Possession':reef()?(b.coral??0)+' CORAL · '+(b.algae??0)+' ALGAE':b.load+' / '+r.capacity,'Scored':b.scored,'Decision':b.intent||b.mode||r.role,...(crescendo()?{'Why':b.reason||'Following the match plan','Collected':b.collected,'Passed':b.passed,'Fouls':b.fouls}:{}),...(rebuilt()?{'Why':b.reason||'Following the current TELEOP role','Collected':b.collected,...(b.transferred?{'Relayed':b.transferred}:{}),'Fouls':b.fouls,'Surface':b.surface}:{})})
 }
 function metrics(data){return '<div class="metrics">'+Object.entries(data).map(([k,v])=>'<div><span>'+k+'</span><b>'+v+'</b></div>').join('')+'</div>'}
 function run(now){
@@ -232,19 +268,23 @@ function run(now){
   const steps=Math.floor(mix)
   mix-=steps
   if(steps){
+   const previous=tick
    tick=Math.min(match.frames.length-1,tick+steps)
+   if(rebuilt())matchCues.advance(previous,tick)
    if(tick===match.frames.length-1){playing=false;mix=0}
    paint(false)
-  }else if((rebuilt()||chargedUp()||reef())&&now-(run.drawn||0)>33){drawReplay();run.drawn=now}
+  }else if((rebuilt()||chargedUp()||reef()||crescendo())&&now-(run.drawn||0)>33){drawReplay();run.drawn=now}
  }
  requestAnimationFrame(run)
 }
 requestAnimationFrame(run)
 const labels={maxLevel:'Highest CORAL level (1–4)',algaeTime:'ALGAE removal time (s)',netAccuracy:'NET scoring success (0–1)',humanAccuracy:'Human NET accuracy (0–1)',turret:'Rotating turret (12 FUEL/s max)',movingShotSpeed:'Moving shot limit (ft/s, 0 off)',name:'Robot name',capacity:'Capacity',accuracy:'Scoring success (0–1)',auto:'Run AUTO',role:'Strategy preference',route:'Preferred crossing',preload:'Preload one game piece',height:'Stowed height (in)',source:'First supply',autoClimb:'AUTO L1 attempt',autoReturn:'AUTO return lead (s)',level:'Final climb level (0 off)',dockTime:'Charge Station time (s)',dockChance:'Charge Station success (0–1)',returnAt:'Endgame return lead (s)',speed:'Top speed (ft/s)',acceleration:'Acceleration (ft/s²)',size:'Bumper width (in)',skill:'Driver speed factor',intake:'Intake cycle (s)',throughput:'Scoring cycles per second',alignment:'Alignment (s)',range:'Shot distance (ft)',guard:'Guard distance (ft)',failure:'Failure probability',recovery:'Recovery (s)',start:'Start distance (ft)',width:'Field length (ft)',blockSize:'Block side (ft)',protectedDepth:'Protected depth (ft)'}
-const unitKey=k=>!rebuilt()&&k==='height'?'fieldHeight':k
-const bounds=k=>reef()&&k==='preload'?[0,1,1]:reef()&&reefRanges[k]?reefRanges[k]:k==='movingShotSpeed'?[0,3]:chargedUp()&&k==='returnAt'?[1,30]:(rebuilt()?ranges[k]:null)||limits[k]
+const unitKey=k=>!rebuilt()&&!crescendo()&&k==='height'?'fieldHeight':k
+const bounds=k=>crescendo()&&k==='preload'?[0,1,1]:crescendo()&&crescendoRanges[k]?crescendoRanges[k]:reef()&&k==='preload'?[0,1,1]:reef()&&reefRanges[k]?reefRanges[k]:k==='movingShotSpeed'?[0,3]:chargedUp()&&k==='returnAt'?[1,30]:(rebuilt()?ranges[k]:null)||limits[k]
 function input(key,val){
- if(key==='autoPath'||key==='learnedReefPolicy')return ''
+ if(['autoPath','learnedReefPolicy','reefTuning','autoRoutes',...crescendoHidden].includes(key))return ''
+ if(key==='coralIntake')return '<label>CORAL pickup<select name="coralIntake"><option value="">Original play style</option>'+coralIntakes.map(x=>'<option '+(x===val?'selected':'')+'>'+x+'</option>').join('')+'</select><small>A pickup choice turns on the playoff controller.</small></label>'
+ if(crescendo()&&crescendoChoices[key])return crescendoSelect(key,val)
  if(reef()&&reefChoices[key])return '<label>'+({coralLevel:'Preferred CORAL level',algaeGoal:'ALGAE goal',stationPreference:'Supply station',cage:'Cage height',humanPlan:'Human-player ALGAE plan',role:'Strategy preference'}[key]||key)+'<select name="'+key+'">'+reefChoices[key].map(x=>'<option '+(x===val?'selected':'')+'>'+x+'</option>').join('')+'</select></label>'
  if(rebuilt()&&choices[key])return '<label>'+(labels[key]||key)+'<select name="'+key+'">'+choices[key].map(x=>'<option '+(x===val?'selected':'')+'>'+x+'</option>').join('')+'</select></label>'
  if(chargedUp()&&key==='feedPlan')return '<label>Human player supply<select name="feedPlan">'+['Hold for handoff','Single station feed'].map(x=>'<option '+(x===val?'selected':'')+'>'+x+'</option>').join('')+'</select></label>'
@@ -253,7 +293,7 @@ function input(key,val){
  const [min,max,int]=limitsFor(unitKey(key),bounds(key))
  val=display(unitKey(key),val)
  const base='name="'+key+'" '
- return '<label>'+( (!rebuilt()&&key==='height'?'Field width (ft)':(reef()&&key==='dockTime'?'Cage climb time (s)':reef()&&key==='dockChance'?'Cage climb success (0–1)':labels[key]))||key.replace(/[A-Z]/g,l=>' '+l.toLowerCase()))+(key==='role'?'<select '+base+'>'+roles.map(r=>'<option '+(val===r?'selected':'')+'>'+r+'</option>').join('')+'</select>':typeof val==='boolean'?'<input '+base+'type="checkbox" '+(val?'checked':'')+'>':'<input required '+base+(min!=null?'type="number" min="'+min+'" max="'+max+'" step="'+(int||'any')+'"':'maxlength="36"')+' value="'+esc(val)+'">')+'</label>'
+ return '<label>'+(crescendo()&&crescendoLabels[key]?crescendoLabels[key]:(!rebuilt()&&!crescendo()&&key==='height'?'Field width (ft)':(reef()&&key==='dockTime'?'Cage climb time (s)':reef()&&key==='dockChance'?'Cage climb success (0–1)':labels[key]))||key.replace(/[A-Z]/g,l=>' '+l.toLowerCase()))+(key==='role'?'<select '+base+'>'+roles.map(r=>'<option '+(val===r?'selected':'')+'>'+r+'</option>').join('')+'</select>':typeof val==='boolean'?'<input '+base+'type="checkbox" '+(val?'checked':'')+'>':'<input required '+base+(min!=null?'type="number" min="'+min+'" max="'+max+'" step="'+(int||'any')+'"':'maxlength="36"')+' value="'+esc(val)+'">')+'</label>'
 }
 function humanPlayerSummary(){
  const humans=match.frames.at(-1)?.humans
@@ -264,11 +304,11 @@ function summary(){
  return match.results.map((r,s)=>'<h3 class="'+(s?'blue':'red')+'">'+(s?'Blue':'Red')+' · '+r.total+' pts</h3>'+metrics({FUEL:r.fuel,TOWER:r.tower,'Foul credit':r.credit,RP:r.rp,Energized:r.bonus[0]?'Yes':'No',Supercharged:r.bonus[1]?'Yes':'No',Traversal:r.bonus[2]?'Yes':'No'})).join('')
 }
 function reefSummary(){
- return '<section class="pad"><h2>REEFSCAPE · Qualification result</h2>'+match.results.map((r,s)=>'<h3 class="'+(s?'blue':'red')+'">'+(s?'Blue':'Red')+' · '+r.total+' points</h3>'+metrics({'CORAL':r.coral,'ALGAE':r.algae,'LEAVE':r.leave,'BARGE':r.barge,'Foul credit':r.credit,'Ranking points':r.rp,'L1 / L2 / L3 / L4':r.levels.join(' / '),'PROCESSOR / NET':r.processor+' / '+r.net,'Coopertition':r.coop?'Yes':'No'})).join('')+'<p>Rules from your supplied 2025 manual. Navigation, mechanism success and human-player accuracy are simulation assumptions.</p></section>'
+ return '<section class="pad"><h2>REEFSCAPE · Match result</h2>'+match.results.map((r,s)=>'<h3 class="'+(s?'blue':'red')+'">'+(s?'Blue':'Red')+' · '+r.total+' points</h3>'+metrics({'CORAL':r.coral,'ALGAE':r.algae,'LEAVE':r.leave,'BARGE':r.barge,'Foul credit':r.credit,'Ranking points':r.rp,'L1 / L2 / L3 / L4':r.levels.join(' / '),'PROCESSOR / NET':r.processor+' / '+r.net,'Coopertition':r.coop?'Yes':'No'})).join('')+'<p>Rules from the 2025 manual with Team Updates. Navigation, mechanism success and human-player accuracy are simulation assumptions.</p></section>'
 }
 function manualReef(){
  heading()
- main.insertAdjacentHTML('beforeend','<section class="pad"><h2>2025 REEFSCAPE · supplied manual</h2><p>Only your supplied 2025GameManual.pdf is used. No online game results or strategies are imported.</p>'+metrics({'Field':'57 ft 6⅞ in × 26 ft 5 in','Match':'15 s AUTO + 3 s transition + 135 s TELEOP','CORAL at start':'126','ALGAE at start':'18','Possession':'1 CORAL and 1 ALGAE','AUTO CORAL L1–L4':'3 / 4 / 6 / 7','TELEOP CORAL L1–L4':'2 / 3 / 4 / 5','PROCESSOR / NET':'6 / 4','LEAVE':'3 per robot','Park / shallow / deep':'2 / 6 / 12','Minor / major foul':'2 / 6'})+'<h3>Qualification bonuses</h3><p>AUTO: all three robots LEAVE and at least one CORAL. CORAL: seven at each level, or seven at three levels with Coopertition. Coopertition: two ALGAE in each PROCESSOR. BARGE: 16 points. Win: 3 RP; tie: 1 RP. These are the thresholds in the supplied edition (pages 47–50).</p><h3>What the model simplifies</h3><p>Nominal layout comes from pages 19–28 and staging from pages 45–46. REEF clearance uses a conservative circular collision envelope around the hexagon. Robot dynamics use planar acceleration, braking and bumper separation. Placement, NET shots and cage attachment use editable success probabilities; there is no 3D manipulator or hanging-body solver. Failed CORAL lands on the floor. Human players receive ALGAE from the opposing PROCESSOR and hold, return or shoot it during TELEOP.</p><p>Automatic contact checks cover protected REEF/BARGE zones, protected cage interaction, AUTO crossing contact and multiple defenders. Subjective referee judgments, cards, entanglement and pin adjudication are not fully modeled. The search evolves builds and AUTO routes, then learns TELEOP decisions through self-play against baseline and archived alliances. Learned policies are checked against the untrained finalists on fresh seeds. The search ranks policies inside this model; it does not establish real-world optimality.</p></section>')
+ main.insertAdjacentHTML('beforeend','<section class="pad"><h2>2025 REEFSCAPE · manual</h2><p>Rules follow the 2025 game manual with Team Updates 01–21. Playoff presets are approximations built from public match data and team documents, listed in REEFSCAPE.md.</p>'+metrics({'Field':'57 ft 6⅞ in × 26 ft 5 in','Match':'15 s AUTO + 3 s transition + 135 s TELEOP','CORAL at start':'126','ALGAE at start':'18','Possession':'1 CORAL and 1 ALGAE','AUTO CORAL L1–L4':'3 / 4 / 6 / 7','TELEOP CORAL L1–L4':'2 / 3 / 4 / 5','PROCESSOR / NET':'6 / 4','LEAVE':'3 per robot','Park / shallow / deep':'2 / 6 / 12','Minor / major foul':'2 / 6'})+'<h3>Qualification bonuses</h3><p>AUTO: all three robots LEAVE and at least one CORAL. CORAL: seven at each level, or seven at three levels with Coopertition. Coopertition: two ALGAE in each PROCESSOR. BARGE: 16 points. Win: 3 RP; tie: 1 RP. These are the thresholds in the supplied edition (pages 47–50).</p><h3>What the model simplifies</h3><p>Nominal layout comes from pages 19–28 and staging from pages 45–46. REEF clearance uses a conservative circular collision envelope around the hexagon. Robot dynamics use planar acceleration, braking and bumper separation. Placement, NET shots and cage attachment use editable success probabilities; there is no 3D manipulator or hanging-body solver. Failed CORAL lands on the floor. Human players receive ALGAE from the opposing PROCESSOR and hold, return or shoot it during TELEOP.</p><p>Automatic contact checks cover protected REEF/BARGE zones, protected cage interaction, AUTO crossing contact and multiple defenders. Subjective referee judgments, cards and entanglement are not modeled. Pins count only while a defender holds a robot still. The search evolves builds and AUTO routes, then learns TELEOP decisions through self-play against baseline and archived alliances. Learned policies are checked against the untrained finalists on fresh seeds. The search ranks policies inside this model; it does not establish real-world optimality.</p></section>')
 }
 
 function chargedSummary(){
@@ -290,7 +330,7 @@ function saveSearchBuild(robot,version=2026){
 }
 const allianceKey=(version=p.game.version)=>'drivebase.alliances.'+version
 function savedAlliances(version=p.game.version){
- return readSavedList(allianceKey(version),entry=>typeof entry?.name==='string'&&(version===2025?reefChoices.humanPlan:outpostPlans).includes(entry.plan)&&
+ return readSavedList(allianceKey(version),entry=>typeof entry?.name==='string'&&(version===2025?reefChoices.humanPlan:version===2024?['Standard']:outpostPlans).includes(entry.plan)&&
   Array.isArray(entry.robots)&&entry.robots.length===3&&entry.robots.every(robot=>robot===null||isNamedRobot(robot)))
   .map(entry=>({...entry,id:entry.id??'legacy:'+entry.name}))
 }
@@ -308,11 +348,11 @@ function saveSearchAlliance(team,plan,version=2026){
  return name
 }
 function designStats(r){
- return display('speed',r.speed).toFixed(1)+' ft/s · '+r.capacity+' capacity · '+(rebuilt()?Math.min(r.throughput,shotLimit(r)):r.throughput)+' shots/s · '+Math.round(r.accuracy*100)+'% accuracy'
+ return display('speed',r.speed).toFixed(1)+' ft/s · '+r.capacity+' capacity · '+(rebuilt()?Math.min(r.throughput,shotLimit(r)):r.throughput)+(reef()?' placements/s · ':' shots/s · ')+Math.round(r.accuracy*100)+'% accuracy'
 }
 function robotBuilder(openIndex=-1,template=p.robots[selected],allianceSlot=null){
  const list=library(),version=p.game.version
- const alliances=[2025,2026].includes(version)?savedAlliances():[]
+ const alliances=[2024,2025,2026].includes(version)?savedAlliances():[]
  const alliance=allianceSlot?alliances[allianceSlot.index]:null
  const allianceRobot=alliance?.robots[allianceSlot.slot]
  const original=alliance?allianceRobot??{...games.find(g=>g.version===version).project.robots[allianceSlot.slot],name:''}:openIndex<0?template:list[openIndex]
@@ -321,20 +361,21 @@ function robotBuilder(openIndex=-1,template=p.robots[selected],allianceSlot=null
  heading(btn('lineups','Edit alliances','Alliance'))
  const groups=[
   ['Drivetrain',['size','height','speed','acceleration','skill']],
-  ['Intake and scoring',['throughput','accuracy',...(reef()?['intake','alignment','maxLevel','algaeTime','netAccuracy']:[]),...((chargedUp()||reef())?[]:['range']),'turret','movingShotSpeed']],
-  ['Climbing and reliability',['dockTime','dockChance','failure','recovery']],
+  ['Intake and scoring',['throughput','accuracy',...(reef()?['intake','alignment','maxLevel','algaeTime','netAccuracy']:crescendo()?crescendoGroups.scoring:[]),...((chargedUp()||reef()||crescendo())?[]:['range']),'turret','movingShotSpeed']],
+  ['Climbing and reliability',['dockTime','dockChance',...(crescendo()?crescendoGroups.climbing:[]),'failure','recovery']],
   ['Match strategy',strategyKeys(version)]
  ]
  if(rebuilt()){
-  model.capacity=fuelCapacity(model);model.alignment=.1;model.intake=.05;model.returnAt=Math.min(8,model.returnAt)
+  model.capacity=effectiveCapacity(model);model.alignment=.1;model.intake=.05;model.returnAt=Math.min(8,model.returnAt)
   model.preload=Math.min(model.preload,model.capacity)
   model.turret??=Boolean(model.movingShotSpeed)
   model.movingShotSpeed??=internal('movingShotSpeed',4)
   model.throughput=Math.min(model.throughput,shotLimit(model))
  }
+ if(reef())model.coralIntake??=''
  const r=model
- const guidance=reef()?'REEFSCAPE robots align to individual branches, clear ALGAE, cycle through CORAL STATIONS, and time their cage climb. One CORAL and one ALGAE may be held at once. The alliance human-player plan is taken from its first robot. AUTO executes only your programmed commands.':rebuilt()?'Robots read FUEL supply, teammate activity and opposing shooters to choose their next job. The strategy preference guides those choices. Cycle fills capacity. Rapid targets six FUEL. Stockpile collects and stages for the next scoring window. Raid favors far-side FUEL. Defense tracks an opponent. Hybrid scores when active and defends when inactive. Relay launches FUEL from its current location toward the home zone. Robots can shoot anywhere in their alliance zone; longer shots lose accuracy. Turrets can shoot while driving. Intake is fixed at 0.05 s and auto-alignment at 0.1 s.':chargedUp()?'Robots collect one CONE or CUBE at a time outside the COMMUNITY and LOADING ZONE, carry it to a compatible GRID NODE, then score. Node preference, AUTO, mobility, and endgame Charge Station behavior are modeled for CHARGED UP.':'Cycle fills capacity. Rapid delivers one piece. Defense guards after AUTO. Adaptive defends when ahead by more than eight points.'
-  const policy=reef()&&r.learnedReefPolicy?'<p><b>Learned TELEOP policy</b> · '+r.learnedReefPolicy.episodes+' self-play matches. Decisions use time remaining, score, held pieces, REEF availability and teammate activity. AUTO remains your programmed route.</p>':rebuilt()?'<h3>TELEOP decisions</h3>'+(r.learnedPolicy?'<p><b>Learned policy active</b> · '+r.learnedPolicy.episodes+' training matches. It chooses fuel regions, shooting, defensive targets, and ferrying from live match conditions, and commits for about three seconds. Motion and aiming still use the simulator controllers. Hardware and AUTO remain editable.</p>':r.teleopTuning?'<p>Uses decision priorities tested in Simulation.</p>':'')+'<label class="adaptive"><input type="checkbox" name="adaptive" '+(r.policy?'checked':'')+'>Use a custom playbook by HUB activity and score</label><div class="grid modes">'+
+ const guidance=crescendo()?crescendoGuidance:reef()?'REEFSCAPE robots align to individual branches, clear ALGAE, cycle through CORAL STATIONS, and time their cage climb. One CORAL and one ALGAE may be held at once. The alliance human-player plan is taken from its first robot. AUTO executes only your programmed commands.':rebuilt()?'Robots read FUEL supply, teammate activity and opposing shooters to choose their next job. The strategy preference guides those choices. Cycle fills capacity. Rapid targets six FUEL. Stockpile collects and stages for the next scoring window. Raid favors far-side FUEL. Defense tracks an opponent. Hybrid scores when active and defends when inactive. Relay launches FUEL from its current location toward the home zone. Longer shots lose accuracy. Turrets can shoot while driving. Intake is fixed at 0.05 s and auto-alignment at 0.1 s.':chargedUp()?'Robots collect one CONE or CUBE at a time outside the COMMUNITY and LOADING ZONE, carry it to a compatible GRID NODE, then score. Node preference, AUTO, mobility, and endgame Charge Station behavior are modeled for CHARGED UP.':'Cycle fills capacity. Rapid delivers one piece. Defense guards after AUTO. Adaptive defends when ahead by more than eight points.'
+  const policy=crescendo()?crescendoController(r):reef()&&r.learnedReefPolicy?'<p><b>Learned TELEOP policy</b> · '+r.learnedReefPolicy.episodes+' self-play matches. '+(r.learnedReefPolicy.version===2?'It chooses CORAL levels, pickups, ALGAE, defense and the climb':'Decisions use time remaining, score, held pieces, REEF availability and teammate activity')+'. AUTO remains your programmed route.</p>':rebuilt()?'<h3>TELEOP decisions</h3>'+(r.learnedPolicy?'<p><b>Learned policy active</b> · '+r.learnedPolicy.episodes+' training matches. It chooses fuel regions, shooting, defensive targets, and ferrying from live match conditions, and commits for about three seconds. Motion and aiming still use the simulator controllers. Hardware and AUTO remain editable.</p>':r.teleopTuning?'<p>Uses decision priorities tested in Simulation.</p>':'')+'<label class="adaptive"><input type="checkbox" name="adaptive" '+(r.policy?'checked':'')+'>Use a custom playbook by HUB activity and score</label><div class="grid modes">'+
     ['Active · tied or ahead','Active · behind','Inactive · tied or ahead','Inactive · behind'].map((name,j)=>'<label>'+name+'<select name="mode'+j+'">'+choices.role.map(x=>'<option '+(x===(r.policy?.[j]||r.role)?'selected':'')+'>'+x+'</option>').join('')+'</select></label>').join('')+'</div>':''
  const options=list.map((r,i)=>'<div class="saved-robot-row"><button type="button" data-design="'+i+'" class="'+(openIndex===i?'active':'')+'">'+esc(r.name)+'</button><button type="button" class="remove-design" data-remove-design="'+i+'" aria-label="Delete '+esc(r.name)+'">×</button></div>').join('')
  const allianceOptions=alliances.map((entry,index)=>'<div class="alliance-design-group"><div class="saved-alliance-row"><b>'+esc(entry.name)+(entry.robots.every(Boolean)?'':' · Incomplete')+'</b><button type="button" class="rename-alliance" data-rename-alliance="'+index+'" aria-label="Rename '+esc(entry.name)+'" title="Rename alliance">'+icon('pencil')+'</button><button type="button" class="remove-design" data-remove-alliance="'+index+'" aria-label="Delete '+esc(entry.name)+'">×</button></div>'+entry.robots.map((robot,slot)=>
@@ -344,8 +385,10 @@ function robotBuilder(openIndex=-1,template=p.robots[selected],allianceSlot=null
  const libraryPanel='<section class="designs"><h3>Saved robots</h3><button id="fresh">'+icon('plus')+'New robot</button>'+options+
   (list.length?'':'<p>Save your first design to use it on either alliance.</p>')+
   (allianceOptions?'<h3>Saved alliance robots</h3>'+allianceOptions:'')+
+  (reef()?'<h3>Playoff presets</h3>'+reefPresets().map((r,i)=>'<button data-preset="'+i+'">'+esc(r.name)+'</button>').join(''):'')+
   '<h3>Copy from lineup</h3>'+p.robots.map((r,i)=>'<button data-copy="'+i+'">'+badge(i)+esc(r.name)+'</button>').join('')+'</section>'
- const fields=groups.map(([title,keys])=>'<h3>'+title+'</h3>'+(title==='Match strategy'?'<p>'+guidance+'</p>':'')+'<div class="grid">'+keys.filter(k=>k in model).map(k=>input(k,model[k])).join('')+'</div>').join('')
+ const shotRangeField=rebuilt()?'<label>Shooting range (ft)<input type="number" name="shotRange" min="0" max="'+display('shotRange',ranges.shotRange[1])+'" step="any" value="'+(display('shotRange',model.shotRange)??'')+'" placeholder="Default"><small>0 removes the distance limit. All shots must start in the alliance zone.</small></label>':''
+ const fields=groups.map(([title,keys])=>'<h3>'+title+'</h3>'+(title==='Match strategy'?'<p>'+guidance+'</p>':'')+'<div class="grid">'+keys.filter(k=>k in model).map(k=>input(k,model[k])).join('')+(title==='Intake and scoring'?shotRangeField:'')+'</div>').join('')
  main.innerHTML+='<div class="workshop">'+libraryPanel+'<section class="pad"><h2>'+(alliance?'Edit '+esc(alliance.name)+' · R'+(allianceSlot.slot+1):openIndex<0?'New design':'Edit saved robot')+'</h2>'+
   (alliance?'<p>'+(allianceRobot?'Edits save automatically to this station in the saved alliance.':'Build a robot for this empty station. The alliance is available for matches when all three stations are filled.')+'</p>':'<p>Hardware and strategy are saved together in this browser. Assign a saved design in Field Simulator. Existing lineups keep their copies.</p>')+
   '<form id="designForm">'+input('name',model.name)+fields+(rebuilt()?'<p data-capacity-readout></p>':'')+policy+'<div class="row">'+(editing?'<span id="autosaveStatus" role="status">Edits save automatically</span>':'<button class="primary">'+icon('save')+'Save robot</button>')+
@@ -353,6 +396,7 @@ function robotBuilder(openIndex=-1,template=p.robots[selected],allianceSlot=null
  function show(index,source,slot=null){main.innerHTML='';robotBuilder(index,source,slot)}
  $('#fresh').onclick=()=>show(-1,{...(rebuilt()?season.robots[0]:p.robots[selected]),name:''})
  for(const el of main.querySelectorAll('[data-copy]'))el.onclick=()=>show(-1,p.robots[+el.dataset.copy])
+ for(const el of main.querySelectorAll('[data-preset]'))el.onclick=()=>show(-1,reefPresets()[+el.dataset.preset])
  for(const el of main.querySelectorAll('[data-design]'))el.onclick=()=>show(+el.dataset.design)
  for(const button of main.querySelectorAll('[data-remove-design]'))button.onclick=()=>{
   const index=+button.dataset.removeDesign,saved=library(version)
@@ -436,8 +480,9 @@ function robotBuilder(openIndex=-1,template=p.robots[selected],allianceSlot=null
    if(f.turret.checked&&+f.throughput.value>12)f.throughput.value=12
    model.size=internal('size',+f.size.value,model.size)
    model.height=internal('height',+f.height.value,model.height)
-   model.capacity=fuelCapacity(model)
-   form.querySelector('[data-capacity-readout]').textContent=model.capacity+' FUEL · size-derived · 0.05 s intake · 0.1 s auto-alignment'
+   const physical=fuelCapacity(model)
+   model.capacity=Math.min(physical,model.storageLimit??physical)
+   form.querySelector('[data-capacity-readout]').textContent=model.capacity+' FUEL · '+(model.storageLimit===undefined?'size-derived':'storage limit')+' · 0.05 s intake · 0.1 s auto-alignment'
    f.preload.max=Math.min(8,model.capacity)
   }
   form.addEventListener('input',sync)
@@ -452,17 +497,29 @@ function robotBuilder(openIndex=-1,template=p.robots[selected],allianceSlot=null
  function read(){
   const r={...model}
   for(const k of Object.keys(model)){
-   if(k==='policy'||k==='autoPath'||k==='teleopTuning'||k==='learnedPolicy'||k==='learnedReefPolicy')continue
-   if(rebuilt()&&['capacity','intake','alignment'].includes(k))continue
+   if(k==='policy'||k==='autoPath'||k==='teleopTuning'||k==='learnedPolicy'||k==='learnedReefPolicy'||k==='reefTuning'||k==='autoRoutes'||crescendoHidden.includes(k))continue
+   if(rebuilt()&&['capacity','intake','alignment','shotRange'].includes(k))continue
    const field=form.elements.namedItem(k)
    if(!field)continue
    r[k]=field.type==='checkbox'?field.checked:field.type!=='number'?field.value:readInput(unitKey(k),field.valueAsNumber,model[k],bounds(k))
   }
-  if(rebuilt()){r.capacity=fuelCapacity(r);r.intake=.05;r.alignment=.1}
+  if(rebuilt()){
+   if(r.storageLimit!==undefined)r.storageLimit=Math.min(r.storageLimit,fuelCapacity(r))
+   r.capacity=effectiveCapacity(r);r.intake=.05;r.alignment=.1
+   const range=form.elements.shotRange
+   if(range.value==='')delete r.shotRange
+   else r.shotRange=readInput('shotRange',range.valueAsNumber,model.shotRange,ranges.shotRange)
+  }
   if(rebuilt()&&form.elements.adaptive.checked)r.policy=Array.from({length:4},(_,j)=>form.elements.namedItem('mode'+j).value)
   else delete r.policy
   if(!r.turret){delete r.turret;delete r.movingShotSpeed}
+  if(crescendo()&&form.elements.tuning0)r.crescendoTuning=readCrescendoController(form)
   if(planner){delete r.autoPath;if(planner.path)r.autoPath=planner.path}
+  if(reef()){
+   if(!r.coralIntake)delete r.coralIntake
+   // An edited route replaces the preset's routes for all three starting positions.
+   if(planner?.changed)delete r.autoRoutes
+  }
   return r
  }
  if(allianceRobot||openIndex>=0)$('#duplicate').onclick=()=>{if(form.reportValidity()){const robot=read();show(-1,{...robot,name:robot.name.trim().slice(0,29)+' copy'})}}
@@ -517,7 +574,8 @@ function robotBuilder(openIndex=-1,template=p.robots[selected],allianceSlot=null
 }
 function alliancePanel(){
  const list=library(),version=p.game.version
- const alliances=[2025,2026].includes(version)?completeAlliances():[]
+ const profiles=version===2026?Object.values(studyProfiles()):version===2025?reefPresets():version===2024?crescendoRobots:[]
+ const alliances=[2024,2025,2026].includes(version)?completeAlliances():[]
  const staged=[null,null]
  function savedLineupSelector(side){
   if(!alliances.length)return ''
@@ -525,16 +583,20 @@ function alliancePanel(){
  }
  function station(r,i){
   const current=list.findIndex(d=>sameDesign(d,r,version))
+  const profile=profiles.findIndex(d=>sameDesign(d,r,version))
+  const profileOptions=profiles.map((d,j)=>'<option value="profile:'+j+'" '+(current<0&&profile===j?'selected':'')+'>'+esc(d.name)+'</option>').join('')
+  const savedOptions=list.map((d,j)=>'<option value="'+j+'" '+(current===j?'selected':'')+'>'+esc(d.name)+'</option>').join('')
   return '<div class="station"><div class="row">'+badge(i)+'<select aria-label="'+id(i)+' robot" id="slot'+i+'">'+
-   (current<0?'<option value="-1">Current · '+esc(r.name)+'</option>':'')+
-   list.map((d,j)=>'<option value="'+j+'" '+(current===j?'selected':'')+'>'+esc(d.name)+'</option>').join('')+
+   (current<0&&profile<0?'<option value="-1">Current · '+esc(r.name)+'</option>':'')+
+   (profileOptions?'<optgroup label="'+(version===2025?'Playoff presets':'Concept presets')+'">'+profileOptions+'</optgroup>':'')+
+   (profiles.length&&savedOptions?'<optgroup label="Saved robots">'+savedOptions+'</optgroup>':savedOptions)+
    '</select></div><p id="spec'+i+'"></p><div id="warn'+i+'"></div></div>'
  }
- main.insertAdjacentHTML('beforeend','<section class="pad alliance-panel" id="alliancePanel"><h2>Alliance lineups</h2><p>'+(list.length?'Choose a robot for each station. You can use the same design more than once. Saved strategies follow each robot. Replacing a robot clears that station’s drive orders.'+(version===2026?' Human player plans run in TELEOP.':''):'Save designs in Robot Builder to add them to the six selectors below. Your current lineup is still available.')+'</p><form id="lineup"><div class="lineups">'+
+ main.insertAdjacentHTML('beforeend','<section class="pad alliance-panel" id="alliancePanel"><h2>Alliance lineups</h2><p>'+(profiles.length?'Choose a preset or saved robot for any station. Keep the same seed and lineup to compare one swap at a time.':list.length?'Choose a robot for each station. You can use the same design more than once. Saved strategies follow each robot. Replacing a robot clears that station’s drive orders.':'Save designs in Robot Builder to add them to the six selectors below. Your current lineup is still available.')+'</p><form id="lineup"><div class="lineups">'+
   [0,3].map(start=>'<section><h3 class="'+color(start)+'">'+(start?'Blue':'Red')+' alliance</h3>'+savedLineupSelector(start/3)+(version===2026?
     '<label class="outpost-picker">Human player strategy<select id="outpost'+(start/3)+'">'+outpostPlans.map(plan=>'<option '+(plan===(p.outpost?.[start/3]??outpostPlans[0])?'selected':'')+'>'+plan+'</option>').join('')+'</select></label>':'')+p.robots.slice(start,start+3).map((r,i)=>station(r,start+i)).join('')+'</section>').join('')+
   '</div><details class="match-conditions"><summary>Match settings</summary><div class="grid">'+input('seed',p.seed)+(version===2026?input('event',p.game.event):'')+'</div></details>'+
-  '<div class="row alliance-actions"><button class="primary">Apply and simulate</button>'+btn('go:Robot Builder','Robot Builder','Robot')+'</div></form></section>')
+  '<div class="row alliance-actions"><button class="primary">Apply and simulate</button>'+(version===2026?btn('go:Simulation','Robot concepts','Robot'):btn('go:Robot Builder','Robot Builder','Robot'))+'</div></form></section>')
  const next=structuredClone(p)
  const form=$('#lineup')
  function preview(){
@@ -547,11 +609,17 @@ function alliancePanel(){
   p.robots.forEach((r,i)=>{
    const selection=$('#slot'+i).value
    const fromAlliance=selection==='saved-alliance'
-   const design=fromAlliance?staged[Math.floor(i/3)].robots[i%3]:list[+selection]||r
+   const design=fromAlliance?staged[Math.floor(i/3)].robots[i%3]:
+    selection.startsWith('profile:')?profiles[Number(selection.slice(8))]:list[+selection]||r
    const {robot,changes}=assignDesign(r,design,version)
    if(fromAlliance)delete robot.orders
    next.robots[i]=robot
    $('#spec'+i).textContent=designStats(robot)+' · '+robot.role+(robot.policy?' · Adaptive TELEOP':'')
+   if(version===2025&&design.name)$('#spec'+i).textContent+=reefPresetBasis(design.name)?' · '+reefPresetBasis(design.name):''
+   else if(profiles.length){
+    const range=robot.shotRange>0?display('shotRange',robot.shotRange)+' ft range':'No distance limit'
+    $('#spec'+i).textContent+=' · '+range+(hasTurret(robot)?' · Turret':'')
+   }
    $('#warn'+i).textContent=changes.join(' ')
    adjustments ||= changes.length>0
   })
@@ -592,33 +660,6 @@ function alliancePanel(){
   finally{form.querySelector('.primary').disabled=false}
  }
 }
-function manual(){
- heading()
- const labels=['AUTO','Transition','Shift 1','Shift 2','Shift 3','Shift 4','End game','AUTO L1 robots','Robot 1 final level','Robot 2 final level','Robot 3 final level','Minor fouls committed','Major fouls committed']
- main.insertAdjacentHTML('beforeend','<section class="pad"><h2>REBUILT qualification calculator</h2><p>Enter FUEL by HUB activation window, including processing allowances (pp. 44–46). Use assessed climbs only. Each minor or major foul gives the opponent 5 or 15 points (p. 49). Cards and exceptional rulings are excluded.</p><div class="row"><select id="event">'+Object.keys(rules.thresholds.events).map(e=>'<option>'+e+'</option>').join('')+'</select>FMS selection if AUTO ties<select id="tie"><option value="0">Red</option><option value="1">Blue</option></select></div><div id="calc"></div><table><thead><tr><th>Window or climb</th><th class="red">Red</th><th class="blue">Blue</th></tr></thead><tbody>'+labels.map((label,i)=>'<tr><td>'+label+(i<7?' · '+rules.periods.seconds[i]+' s':'')+'</td>'+[0,1].map(s=>'<td><input aria-label="'+label+' '+(s?'blue':'red')+'" class="side'+s+'" type="number" min="0" max="'+(i<7||i>10?100000:i===7?2:3)+'" value="0"><span></span></td>').join('')+'</tr>').join('')+'</tbody></table><p id="threshold"></p><p>Approx. 651.2 × 317.7 in (p. 18). 504 FUEL, 24 per depot and chute, up to 8 preloaded per robot, 360–408 neutral (p. 43). The 3 s AUTO delay is separate from driving time. FUEL diameter is 5.91 in. Possession is unlimited after the start (p. 32).</p><h3>Source verification</h3><p>Check a local PDF against the exact TU22 file used here. Other editions and seasons do not change these rules. The file stays in this browser.</p><div class="row"><input type="file" id="pdf" accept=".pdf">'+btn('rules','Export rule subset')+'</div><p id="verified"></p></section>')
- $('#pdf').onchange=async e=>{
-  const file=e.target.files[0]
-  if(!file)return
-  const status=$('#verified')
-  try{
-   const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer())
-   if(e.target.files[0]!==file)return
-   const hex=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')
-   status.textContent=hex===rules.sha256?'Exact match to the supplied TU22 manual.':'Different document. Rules unchanged. Review this edition separately.'
-  }catch(error){if(e.target.files[0]===file)status.textContent='Could not read the PDF. '+error.message}
- }
- function update(){
-  const inputs=[0,1].map(s=>Array.from(document.querySelectorAll('.side'+s)))
-  const event=$('#event').value
-  try{
-   const result=calculate(inputs.map(row=>row.map(el=>el.valueAsNumber)),event,+$('#tie').value)
-   $('#calc').innerHTML=result.map((r,s)=>metrics({[s?'Blue':'Red']:r.total,Fuel:r.fuel,Tower:r.tower,Credit:r.credit,RP:r.rp})).join('')
-   inputs.forEach((row,s)=>row.slice(0,7).forEach((el,i)=>el.nextElementSibling.textContent=result[s].active[i]?' Active':' Inactive'))
-   $('#threshold').textContent='Tables 6-4 and 6-5 (pp. 47–48) · Energized / Supercharged / Traversal thresholds · '+rules.thresholds.events[event].join(' / ')
-  }catch(err){$('#calc').textContent=err.message;inputs.flat().forEach(el=>el.nextElementSibling.textContent='')}
- }
- $('.pad').oninput=update;update()
-}
 function manualCharged(){
  heading()
  const rows=[
@@ -632,68 +673,169 @@ function manualCharged(){
  ]
  main.insertAdjacentHTML('beforeend','<section class="pad"><h2>CHARGED UP · 2023 Game Manual</h2><p>This game is modeled from the 2023 manual you supplied. No online game data or 2023 strategy findings are used.</p><div class="metrics">'+rows.map(([name,value])=>'<div><span>'+name+'</span><b>'+value+'</b></div>').join('')+'</div><h3>Simulation assumptions</h3><p>Robot speed, intake, scoring success, node preference, AUTO choices, and Charge Station success are model inputs. Charge Station engagement, scoring order, and robot navigation are simplified. This is a comparison simulator, not an official scorekeeper.</p></section>')
 }
-let labView,labProject,refreshMatchup
-function lab(){
- heading()
+let labView,labProject,refreshMatchup,simRunPanel,studyWorkspace,advancedToolsOpen=false
+function ensureSimRunPanel(){
+ if(!simRunPanel){
+  simRunPanel=createSimRunPanel({
+   getCurrentProject:()=>p,
+   getLibrary:version=>version===2025?[...library(version),...reefPresets()]:library(version),
+   getAlliances:version=>[2024,2025,2026].includes(version)?completeAlliances(version):[],
+   onOpenProject:next=>load(next,'Field Simulator'),
+   onNotify:alertText
+  })
+ }
+ return simRunPanel
+}
+function renderLab(container){
  if(labView){
-  main.append(labView)
+  container.prepend(labView)
   if(labView.querySelector('[data-lab-update]'))labView.querySelector('[data-lab-update]').hidden=labProject===p
   refreshMatchup?.()
+ }else{
+  labProject=p
+  labView=document.createElement('div')
+  container.prepend(labView)
+  const $=selector=>labView.querySelector(selector)
+  const project=labProject
+  const isRebuilt=project.game.version===2026
+  labView.insertAdjacentHTML('beforeend','<div class="row" data-lab-update hidden><p>This lab is using a previous lineup.</p><button type="button" id="updateLab">Use current lineup</button></div>')
+  $('#updateLab').onclick=()=>{
+   if($('[data-search]')?.disabled||$('[data-start]')?.disabled||$('[data-stop-matchup]:not([hidden])'))return alertText('Stop the active lab runs or let them finish before changing lineups.')
+   labView.remove();labView=null;renderLab(container)
+  }
+  refreshMatchup=null
+  if(project.game.version===2025){
+   reefLab(labView,project,api,()=>library(2025),robot=>saveSearchBuild(robot,2025),(team,plan)=>saveSearchAlliance(team,plan,2025),next=>load(next,'Field Simulator'),()=>completeAlliances(2025))
+  }else if(project.game.version===2024){
+   crescendoLab(labView,{getLibrary:()=>library(2024),save:robot=>saveSearchBuild(robot,2024),saveAlliance:team=>saveSearchAlliance(team,'Standard',2024),tryAtR1,describe:crescendoTraining.describe,esc,notify:alertText})
+  }else if(!isRebuilt){
+   chargedLab(labView,project,api,()=>library(2023),robot=>{const list=library(2023);let name=robot.name+' optimized',n=1;while(list.some(r=>r.name===name))name=robot.name.slice(0,20)+' optimized '+n++;localStorage.setItem(libraryKey(2023),JSON.stringify(saveDesign(list,{...robot,name},2023)))},next=>load(next,'Field Simulator'))
+  }else{
+   labView.insertAdjacentHTML('beforeend','<section class="pad lab-workspace"><div class="row lab-switch" aria-label="Simulation views"><button type="button" id="labSearch" aria-pressed="true">Automatic build search</button><button type="button" id="labMatchup" aria-pressed="false">Robot matchup</button></div><section id="labSearchView"><div id="buildSearch"></div></section><section id="labMatchupView" hidden></section></section>')
+   setupCombinationSearch($('#buildSearch'),project,api,()=>library(2026),saveSearchBuild,saveSearchAlliance,replay=>load(replay,'Field Simulator'))
+   refreshMatchup=setupRobotMatchup($('#labMatchupView'),project,api,()=>library(2026),completeAlliances)
+   function showMatchup(show){
+    $('#labSearchView').hidden=show
+    $('#labMatchupView').hidden=!show
+    $('#labSearch').setAttribute('aria-pressed',String(!show))
+    $('#labMatchup').setAttribute('aria-pressed',String(show))
+    if(show)refreshMatchup()
+   }
+   $('#labSearch').onclick=()=>showMatchup(false)
+   $('#labMatchup').onclick=()=>showMatchup(true)
+  }
+ }
+ const panel=ensureSimRunPanel()
+ container.append(panel.element)
+ panel.refresh()
+}
+async function tryAtR1(robot){
+ const next=structuredClone(p)
+ next.robots[0]=assignDesign(next.robots[0],robot,p.game.version).robot
+ delete next.robots[0].orders
+ if(await load(next,'Field Simulator')){selected=0;paint()}
+}
+function lab(){
+ if(!rebuilt()){
+  heading(btn('jump-runs','Large runs','Saved'))
+  renderLab(main)
   return
  }
- labProject=p
- labView=document.createElement('div')
- main.append(labView)
- const $=selector=>labView.querySelector(selector)
- const project=labProject
- const isRebuilt=project.game.version===2026
- labView.insertAdjacentHTML('beforeend','<div class="row" data-lab-update hidden><p>This lab is using a previous lineup.</p><button type="button" id="updateLab">Use current lineup</button></div>')
- $('#updateLab').onclick=()=>{
-  if($('[data-search]')?.disabled||$('[data-start]')?.disabled||$('[data-stop-matchup]:not([hidden])'))return alertText('Stop the active lab runs or let them finish before changing lineups.')
-  labView=null;lab()
+ heading()
+ if(!studyWorkspace){
+  studyWorkspace=createRobotStudyWorkspace({
+   getLibrary:()=>library(2026),
+   openOnField:tryAtR1,
+   saveRobot(robot,{previousName}={}){
+    const list=library(2026)
+    const index=previousName===undefined?-1:list.findIndex(item=>item.name.toLowerCase()===previousName.toLowerCase())
+    if(previousName!==undefined&&index<0)throw Error('This robot is no longer in the library.')
+    const updated=saveDesign(list,robot,2026,index)
+    localStorage.setItem(libraryKey(2026),JSON.stringify(updated))
+    return {...robot,name:updated[index<0?updated.length-1:index].name}
+   },
+   openAdvanced(){
+    const tools=$('#advancedSimulation')
+    if(!tools)return
+    tools.open=true
+    tools.scrollIntoView({block:'start',behavior:'smooth'})
+   },
+   onNotify:alertText,
+  })
  }
- refreshMatchup=null
- if(project.game.version===2025){
-  reefLab(labView,project,api,()=>library(2025),robot=>saveSearchBuild(robot,2025),(team,plan)=>saveSearchAlliance(team,plan,2025),next=>load(next,'Field Simulator'),()=>completeAlliances(2025))
-  return
+ main.append(studyWorkspace.root)
+ studyWorkspace.refresh()
+ const tools=document.createElement('details')
+ tools.id='advancedSimulation'
+ tools.className='pad'
+ tools.open=advancedToolsOpen
+ tools.innerHTML='<summary>Advanced simulation tools</summary><div class="row">'+
+  btn('go:Robot Builder','Advanced robot editor','Robot')+btn('jump-runs','Saved lineup runs','Saved')+
+  '</div><div data-advanced-lab></div>'
+ main.append(tools)
+ const mount=()=>{
+  const container=tools.querySelector('[data-advanced-lab]')
+  if(!container.firstChild)renderLab(container)
  }
- if(!isRebuilt){
-  chargedLab(labView,project,api,()=>library(2023),robot=>{const list=library(2023);let name=robot.name+' optimized',n=1;while(list.some(r=>r.name===name))name=robot.name.slice(0,20)+' optimized '+n++;localStorage.setItem(libraryKey(2023),JSON.stringify(saveDesign(list,{...robot,name},2023)))},next=>load(next,'Field Simulator'))
-  return
+ if(tools.open)mount()
+ tools.addEventListener('toggle',()=>{
+  advancedToolsOpen=tools.open
+  if(tools.open)mount()
+ })
+}
+function compareGenerations(){
+ playing=false
+ loadVersion++
+ page='Field Simulator'
+ document.body.classList.remove('focus')
+ nav()
+ heading(btn('go:Strategy training','Strategy training','Strategy')+btn('go:Field Simulator','Single field','Field'))
+ window.scrollTo(0,0)
+ mountGenerationReplay(main,{requestJSON,api,season:games.find(game=>game.version===p.game.version).project,esc,badge,clock})
+}
+async function openField(){
+ if(match){field();return}
+ const version=++loadVersion
+ heading()
+ main.insertAdjacentHTML('beforeend','<p class="pad" role="status">Simulating the field replay…</p>')
+ try{
+  const data=await api('match',p)
+  if(version!==loadVersion||page!=='Field Simulator')return
+  match=data
+  field()
+ }catch(error){
+  if(version!==loadVersion||page!=='Field Simulator')return
+  main.querySelector('[role=status]').textContent=error.message
+  main.append(document.createRange().createContextualFragment(btn('go:Field Simulator','Retry replay')))
  }
- labView.insertAdjacentHTML('beforeend','<section class="pad lab-workspace"><div class="row lab-switch" aria-label="Simulation views"><button type="button" id="labSearch" aria-pressed="true">Automatic build search</button><button type="button" id="labMatchup" aria-pressed="false">Robot matchup</button></div><section id="labSearchView"><div id="buildSearch"></div></section><section id="labMatchupView" hidden></section></section>')
- setupCombinationSearch($('#buildSearch'),project,api,()=>library(2026),saveSearchBuild,saveSearchAlliance,replay=>load(replay,'Field Simulator'))
- refreshMatchup=setupRobotMatchup($('#labMatchupView'),project,api,()=>library(2026),completeAlliances)
- function showMatchup(show){
-  $('#labSearchView').hidden=show
-  $('#labMatchupView').hidden=!show
-  $('#labSearch').setAttribute('aria-pressed',String(!show))
-  $('#labMatchup').setAttribute('aria-pressed',String(show))
-  if(show)refreshMatchup()
- }
- $('#labSearch').onclick=()=>showMatchup(false)
- $('#labMatchup').onclick=()=>showMatchup(true)
 }
 function render(next=page){
  if(next!==page){loadVersion++;window.scrollTo(0,0)}
  playing=false;page=next;document.body.classList.remove('focus');nav()
- if(page==='Field Simulator')return field()
- if(page==='Manual 2026')return manual()
+ if(page==='Field Simulator')return openField()
  if(page==='Manual 2023')return manualCharged()
+ if(page==='Manual 2024'){heading();main.insertAdjacentHTML('beforeend',crescendoManual(metrics));return}
  if(page==='Manual 2025')return manualReef()
  if(page==='Robot Builder')return robotBuilder()
  if(page==='Simulation')return lab()
+ if(page==='Strategy training'&&hasTraining(p.game.version)){
+  heading()
+  return mountTraining(main,{
+   version:p.game.version,api:requestJSON,esc,tryAtR1,save:robot=>saveSearchBuild(robot,p.game.version),library:library(),
+   queued:rebuilt()?studyWorkspace?.queuedRobots()??[]:[]
+  })
+ }
  heading()
  main.insertAdjacentHTML('beforeend','<section class="pad"></section>')
 }
 async function load(project,destination='Field Simulator'){
  const version=++loadVersion
  if(project.game.version===2026)for(const robot of project.robots){
-  robot.capacity=fuelCapacity(robot)
+  robot.capacity=effectiveCapacity(robot)
   robot.alignment=.1;robot.intake=.05;robot.returnAt=Math.min(8,robot.returnAt)
   robot.preload=Math.min(robot.preload,robot.capacity)
  }
- const data=await api('match',project)
+ const data=destination==='Field Simulator'?await api('match',project):null
  if(version!==loadVersion)return false
  if(project.game.version!==p.game.version){
   gameSessions.set(p.game.version,{project:structuredClone(p),labView,labProject,refreshMatchup})
@@ -703,9 +845,6 @@ async function load(project,destination='Field Simulator'){
  p=project;match=data;tick=0;render(destination)
  return true
 }
-function download(name,data){
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
-}
 document.addEventListener('click',async e=>{
  const el=e.target.closest('[data-a]')
  if(!el)return
@@ -713,7 +852,6 @@ document.addEventListener('click',async e=>{
  try{
   if(a!=='direct'&&a!=='collect')directing=false
   switch(a){
-   case 'rules':download('2026-TU22.json',JSON.stringify(imperialRules(rules),null,2));break
    case 'rebuilt':await load(structuredClone(season));break
    case 'collect':case 'direct':
     if(!directing&&((tick>0&&tick<230)||tick>=1630)){alertText('Plan AUTO at 0:00 or drive during TELEOP (0:23 to 2:43).');break}
@@ -726,15 +864,34 @@ document.addEventListener('click',async e=>{
    case 'jump':playing=false;tick=+k;paint();$('canvas').scrollIntoView({block:'center'});break
    case 'theme':localStorage.mode=localStorage.mode==='dark'?'light':'dark';nav();break
    case 'lineups':{
-    if(page!=='Field Simulator')render('Field Simulator')
+    if(page!=='Field Simulator')await render('Field Simulator')
     const panel=$('#alliancePanel')
-    panel.scrollIntoView({block:'start',behavior:'smooth'})
+    panel?.scrollIntoView({block:'start',behavior:'smooth'})
+    break
+   }
+   case 'jump-runs':{
+    const panel=$('#simRunsPanel')
+    panel?.scrollIntoView({block:'start',behavior:'smooth'})
     break
    }
    case 'go':render(k);break
+   case 'generations':compareGenerations();break
    case 'bot':selected=i;if(page==='Field Simulator')paint(false);else render();break
    case 'reset':playing=false;tick=0;paint();break
-   case 'play':if(tick===match.frames.length-1)tick=0;playing=!playing;run.last=performance.now();paint(false);break
+   case 'match-sound':{
+    matchCues.setEnabled(!matchCues.enabled);matchCues.unlock()
+    el.textContent=matchCues.enabled?'Sound on':'Sound off';el.title=el.textContent
+    break
+   }
+   case 'play':{
+    if(tick===match.frames.length-1)tick=0
+    playing=!playing
+    if(rebuilt()&&playing){
+     matchCues.unlock()
+     if(tick===0)matchCues.advance(-1,0)
+    }
+    run.last=performance.now();paint(false);break
+   }
    case 'step':playing=false;tick=Math.min(match.frames.length-1,tick+1);paint();break
    case 'paths':paths=!paths;el.classList.toggle('active',paths);paint(false);break
    case 'expand':document.body.classList.toggle('focus');break
@@ -742,7 +899,13 @@ document.addEventListener('click',async e=>{
   }
  }catch(err){alertText(err.message)}
 })
-render()
+const link=new URLSearchParams(location.search)
+if(link.get('compare')==='training'){
+ const linked=games.find(game=>game.version===Number(link.get('game'))&&hasTraining(game.version))
+ if(linked)p=structuredClone(linked.project)
+ compareGenerations()
+}
+else render()
 }
 initialize().catch(error=>{
  main.innerHTML='<section class="pad"><h1>Could not open the simulator</h1><p role="alert"></p><button type="button" class="primary">Try again</button></section>'

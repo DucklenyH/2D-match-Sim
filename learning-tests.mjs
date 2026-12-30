@@ -57,14 +57,16 @@ test('training uses outcome updates, frozen checkpoints, paired colors and disjo
   return {score:[10,5]}
  }
  const r=await trainPolicies(p,{matches:4,validation:2},()=>{},()=>false,play)
- assert.equal(r.matches,28)
+ // 4 training matches, then 4 checkpoints and 2 reports against each opponent team
+ // with and without the learner's policies: 2 seeds x 2 teams x 2 colors = 8 each.
+ assert.equal(r.matches,4+(4+2)*8)
  assert.ok(r.team.every(bot=>validPolicy(bot.learnedPolicy)))
  assert.ok(r.team.some(bot=>bot.learnedPolicy.weights.some(w=>Math.abs(w)>.02)))
  assert.deepEqual(p,season)
  assert.ok(calls.slice(0,4).every(c=>c.learning))
  assert.ok(calls.slice(4).every(c=>!c.learning&&c.seed>=1000000))
  const report=calls.filter(c=>c.seed>=2000000)
- assert.equal(report.length,8)
- assert.deepEqual(report.slice(0,4).map(c=>c.seed),report.slice(4).map(c=>c.seed))
+ assert.equal(report.length,16)
+ assert.deepEqual(report.slice(0,8).map(c=>c.seed),report.slice(8).map(c=>c.seed))
  await assert.rejects(trainPolicies(p,{matches:4,validation:1},()=>{},()=>true,play),/stopped/)
 })

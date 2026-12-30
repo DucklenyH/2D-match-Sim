@@ -1,3 +1,4 @@
+import {chargedSegment,chargedWasmRoute} from './navigation-wasm.js'
 // CHARGED UP model facts come only from the user-supplied 2023 Game Manual.
 // Robot performance and action choices are simulator assumptions, not manual rules.
 const W=16.54,H=8.02
@@ -117,6 +118,8 @@ export function simulateCharged(p,record=true){
   b.angle+=clamp(delta,-3*dt,3*dt);b.v=b.vx=b.vy=0
   return Math.abs(delta)<.08
  }
+ // Static obstacles cannot change a failed search until its exact inputs change.
+ const unreachable=new WeakMap()
  const move=(b,r,x,y,dt)=>{
   // Clearance includes the bumper envelope. Route around the station unless docking.
   // TELEOP steering yields around traffic; AUTO keeps its programmed targets.
@@ -132,21 +135,30 @@ export function simulateCharged(p,record=true){
    if(!b.approachingStation&&Math.abs(xx-3.94)<.965+margin&&Math.abs(py-5.27)<1.235+margin)return true
    return false
   })
-  const clear=(tx,ty)=>{const n=Math.ceil(Math.hypot(tx-b.x,ty-b.y)/.12);for(let j=1;j<=n;j++)if(blocked(b.x+(tx-b.x)*j/n,b.y+(ty-b.y)*j/n))return false;return true}
+  const clear=(tx,ty)=>{const wasm=chargedSegment(b,tx,ty,margin,!!b.approachingStation,.12);if(wasm!==undefined)return !!wasm;const n=Math.ceil(Math.hypot(tx-b.x,ty-b.y)/.12);for(let j=1;j<=n;j++)if(blocked(b.x+(tx-b.x)*j/n,b.y+(ty-b.y)*j/n))return false;return true}
   if(!clear(x,y)){
    const key=[x.toFixed(2),y.toFixed(2),b.approachingStation].join(':')
    if(b.navKey!==key||!b.nav?.length){
-    const points=[{x:b.x,y:b.y},{x,y}]
-    for(const side of [0,1])for(const xx of [1.43+margin+.12,2.975-margin-.12,4.905+margin+.12,3.36+margin+.12])for(const yy of [2.52-margin-.2,2.52+margin+.2,4.035-margin-.12,6.505+margin+.12]){
-     const px=sideX(side,xx);if(yy>margin&&yy<H-margin&&!blocked(px,yy))points.push({x:px,y:yy})
+    const last=unreachable.get(b),approach=!!b.approachingStation
+    const repeat=last&&last.x===x&&last.y===y&&last.bx===b.x&&last.by===b.y&&last.approach===approach&&last.margin===margin
+    const wasmRoute=repeat?[]:chargedWasmRoute(b,{x,y},margin,approach)
+    if(!repeat&&wasmRoute?.length===0)unreachable.set(b,{x,y,bx:b.x,by:b.y,approach,margin})
+    if(wasmRoute){
+     b.nav=wasmRoute
+    }else{
+     const points=[{x:b.x,y:b.y},{x,y}]
+     for(const side of [0,1])for(const xx of [1.43+margin+.12,2.975-margin-.12,4.905+margin+.12,3.36+margin+.12])for(const yy of [2.52-margin-.2,2.52+margin+.2,4.035-margin-.12,6.505+margin+.12]){
+      const px=sideX(side,xx);if(yy>margin&&yy<H-margin&&!blocked(px,yy))points.push({x:px,y:yy})
+     }
+     const visible=(a,z)=>{const n=Math.ceil(Math.hypot(a.x-z.x,a.y-z.y)/.1);for(let j=1;j<=n;j++)if(blocked(a.x+(z.x-a.x)*j/n,a.y+(z.y-a.y)*j/n))return false;return true}
+     const costs=points.map(()=>Infinity),prev=points.map(()=>-1),done=new Set();costs[0]=0
+     while(done.size<points.length){let u=-1;for(let j=0;j<points.length;j++)if(!done.has(j)&&(u<0||costs[j]<costs[u]))u=j
+      if(u<0||!Number.isFinite(costs[u])||u===1)break;done.add(u)
+      for(let v=0;v<points.length;v++)if(!done.has(v)&&visible(points[u],points[v])){const cost=costs[u]+Math.hypot(points[u].x-points[v].x,points[u].y-points[v].y);if(cost<costs[v]){costs[v]=cost;prev[v]=u}}
+     }
+     b.nav=[];if(Number.isFinite(costs[1]))for(let v=1;v>0;v=prev[v])b.nav.unshift(points[v])
     }
-    const visible=(a,z)=>{const n=Math.ceil(Math.hypot(a.x-z.x,a.y-z.y)/.1);for(let j=1;j<=n;j++)if(blocked(a.x+(z.x-a.x)*j/n,a.y+(z.y-a.y)*j/n))return false;return true}
-    const costs=points.map(()=>Infinity),prev=points.map(()=>-1),done=new Set();costs[0]=0
-    while(done.size<points.length){let u=-1;for(let j=0;j<points.length;j++)if(!done.has(j)&&(u<0||costs[j]<costs[u]))u=j
-     if(u<0||!Number.isFinite(costs[u])||u===1)break;done.add(u)
-     for(let v=0;v<points.length;v++)if(!done.has(v)&&visible(points[u],points[v])){const cost=costs[u]+Math.hypot(points[u].x-points[v].x,points[u].y-points[v].y);if(cost<costs[v]){costs[v]=cost;prev[v]=u}}
-    }
-    b.nav=[];if(Number.isFinite(costs[1]))for(let v=1;v>0;v=prev[v])b.nav.unshift(points[v]);b.navKey=key
+    b.navKey=key
    }
    while(b.nav?.length&&Math.hypot(b.nav[0].x-b.x,b.nav[0].y-b.y)<.14)b.nav.shift()
    if(!b.nav?.length){b.v=b.vx=b.vy=0;return false}
