@@ -1,0 +1,3 @@
+# AVX for the coach scores. It does not change any result.
+[build]
+rustflags = ["-C", "target-cpu=native"]
