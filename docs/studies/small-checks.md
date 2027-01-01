@@ -70,3 +70,14 @@ itself, 400 development matches (641000-641399), commit `ae76aa9`:
 
 The slower midfield is not the cause. An untrained controller gets stuck at either speed, because it parks robots round each other. The test's 15 matches
 just happened to hit one. Trained coaches are not affected, so no driving change is made. The test keeps its limit and is meant for normal physics.
+
+## D. Why joint coaches from scratch miss the amp (Crescendo), 2027-01-01
+Development only, `simulation-results/studies/dev/amp-discovery/`. In [Test 1](crescendo-1-followup.md) two of eight joint runs from scratch found the amp. Only those two beat `cycle`.
+
+- **It is a lucky find.** F21 used the amp from about call 10,000 and F22 from about call 30,000. The other six never did. Snapshots against `cycle`, 20 fixtures each.
+- **A liking for the amp at the start does not last.** With start values 1, 2 and 3 the coach used it at first and had dropped it after 4,000 calls, like a run without (one run each). At that
+  point the speaker cycle is not learned, so the amp only costs time.
+- **Pushing it later fails too.** Raising the amp value of five finished coaches by 1 to 4 changed almost nothing. +6 gave at most 1.4 amp notes, and those coaches got 1 to 2.5 points worse. A few amp
+  notes cost points. Only the whole habit pays: fill the amp, then shoot in the window.
+- **What works:** train independent robots first, then continue as a joint coach. Four of five independent runs from scratch found the amp, and the joint coaches continued from one of
+  them are the best we have. [Study 6](crescendo-6-sources.md) tests that recipe on three other sources.
