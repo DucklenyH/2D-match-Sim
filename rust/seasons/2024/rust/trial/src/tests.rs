@@ -741,6 +741,8 @@ mod pressure {
     fn off_by_default() {
         assert!(physics().pressure.off() && Physics::NORMAL.pressure == Pressure::OFF);
         assert!(!serde_json::to_string(&Physics::NORMAL).unwrap().contains("pressure"));
+        let name = |p| crate::coach_cli::physics_name(&Physics { pressure: p, ..Physics::NORMAL });
+        assert!(name(Pressure::OFF) == "normal" && name(Pressure::CENTRE).contains("stay"));
         let c = Control::Manual(Style::Guard);
         let mut w = world(&c, 620001);
         w.play();
