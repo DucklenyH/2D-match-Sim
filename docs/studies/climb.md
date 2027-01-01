@@ -1,0 +1,38 @@
+# Climbing, both games
+
+**Status: diagnosis finished 2027-01-01. Teaching protocol fixed the same day, before any run or panel.**
+
+## Diagnosis (development fixtures)
+Full report: `simulation-results/studies/dev/climb/climb.md`, code on branch `t3/climb-diagnosis-both-games`.
+
+- **The coach can select and finish a climb.** It is offered to every robot able to climb in every TELEOP decision sampled, and always
+  kept in the joint shortlist. Held to the order, 90% finish with 14 s left in Crescendo, and with 9, 12 and 16 s left for L1, L2 and L3
+  in Rebuilt.
+- **Training drops it early and then cannot find it again.** It is gone by the first snapshot in the two runs checked. Random trial changes
+  around the finished coaches completed a climb in 0 of 160 tries (Crescendo) and 0 of 300 (Rebuilt).
+- **Worth in Crescendo:** hand-set climb weights gain +3.3 ± 0.7 over the source. Repeated by the orchestrator on 150 other
+  development fixtures: +3.8 ± 0.6, and +20.7 against `cycle` where the source has +17.4.
+- **Worth in Rebuilt:** small. Hand-set weights gain +3.5 ± 1.3 (repeat: +3.9 ± 2.1) with about 0.4 robots up. Every fixed-time rule for
+  whole alliances loses, because a robot scores more fuel than the tower pays at this model's very high fuel rate.
+- Why it is dropped early (badly timed climbs teaching the search to avoid the job) is a guess. It was not tested.
+
+## Teaching study, Crescendo
+**Question.** After being shown a climb, does training keep and improve it, and does that beat equal extra practice?
+
+| Arm | Start | First 20,000 calls | Last 40,000 calls |
+| --- | --- | --- | --- |
+| **T** | source with the two hand-set climb rows | only the climb rows | everything free |
+| **C** | source | 60,000 in one run, everything free | |
+
+Pairs: 71 and 73 from warm/joint s41, 72 and 74 from s42. Stage two uses 1071-1074. Normal physics, robots as in the roster. Reward is the official margin only.
+This is a taught strategy. It must not be reported as discovered.
+
+Panel 975000-975399, 400 colour-swapped fixtures, opened once after all runs are finished:
+- Primary: T against C, same pair, direct play. Four values, mean, and mean per source (two sources, so not four independent cases).
+- Also T against its untrained hand-set start, the start against the source, and all against `cycle`.
+- Robots up at the end, climbs tried and finished, stage points, and the notes given up.
+
+## Rebuilt
+No long training is planned. The prize is about 4 points, and coaches from different seeds differ by about 20, so no affordable number of seeds could
+settle it. Instead the hand-set coach is played against seed 31 on panel 983000-983399, once. This tests the hand-set
+rule, not learning.
