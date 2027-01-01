@@ -46,11 +46,13 @@ Training can draw a development seed by chance. The evaluators refuse a fixture 
 | 61-64, 1061-1064 | Crescendo Test 2 |
 | 91, 92 | Crescendo nudge pilot, development only |
 | 31-35 | Rebuilt, already trained, and the same seeds in the ablation arms |
-| 36-38 | Rebuilt full arm on Windows |
+| 36-38 | Rebuilt full arm |
 | 71-74, 1071-1074 | Crescendo climb teaching |
 | 81-84 | Rebuilt climb teaching, if run |
 
 ## Compute
 
-All runs use the Windows PC (Ryzen 7 2700X, 16 threads), at below-normal priority. Linux is read only. Only the orchestrator
-starts runs longer than a few minutes.
+Windows PC (Ryzen 7 2700X, 16 threads, below-normal priority): Crescendo recovery and Test 2. Linux PC (Ryzen 5 1600, 12 threads):
+Rebuilt ablation, every arm, so that the machine is not mixed up with an arm. The owner lifted the read-only rule for Linux at
+2027-01-01 00:36. Work there goes only into `~/.t3/projects/sim-compute/runs/studies-20270101/`. Only the orchestrator starts runs
+longer than a few minutes.
