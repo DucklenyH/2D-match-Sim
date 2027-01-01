@@ -45,7 +45,7 @@ coach nudges OUT.json FIRST_SEED TRIALS FIXTURES PAIRS FILE.coach.json NUDGE [NU
     do random passing-only trial changes of the nudged coach throw passes, and what does the nudge cost against its source?)
 coach smoke OUTDIR
 sides: FILE.coach.json[@N][!nopairs][!nopass] | habits | joint-habits | joint-zero | joint-relay=RELAY,CATCH | joint-from=FILE.coach.json[@N] | joint-from-pair=FILE.coach.json[@N] (as +crowd=pair) | any other side
-physics: TRIAL_FEED, TRIAL_SCATTER, TRIAL_RANGE, TRIAL_AIM, TRIAL_SPEED, TRIAL_MID_SLOW, TRIAL_ALL_AMP in the environment, saved with every result";
+physics: TRIAL_FEED, TRIAL_SCATTER, TRIAL_RANGE, TRIAL_AIM, TRIAL_SPEED, TRIAL_MID_SLOW, TRIAL_ALL_AMP, TRIAL_ROLL, TRIAL_BOUNCE in the environment, saved with every result";
 
 /// The finished coach a run started from.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

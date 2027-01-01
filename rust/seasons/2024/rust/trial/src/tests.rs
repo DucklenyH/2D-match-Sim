@@ -51,6 +51,39 @@ fn notes_are_conserved_and_runs_repeat() {
         }
     }
 }
+/// Notes of a pass rest at the same mean place with roll, spread along the way. One that meets a robot ends beside it.
+#[test]
+fn passed_notes_roll_and_bounce() {
+    let c = zero();
+    let land = |landing: [f64; 2], robot: V, seed: u32| {
+        let mut w = world(&c, seed);
+        w.landing = landing;
+        for (i, b) in w.bots.iter_mut().enumerate() { b.b.p = v(15., 1. + i as f64) }
+        w.bots[3].b.p = robot;
+        let (from, aim) = (v(9., 4.), v(4., 4.));
+        w.notes[0] = Note::Pass { t: 0., to: aim, aim };
+        w.passer[0] = Some(0);
+        w.stats.passes.push(Pass { by: 0, note: 0, spot: 0, aim, from, landed: None, got: None });
+        w.flights_only();
+        let Note::Floor(p) = w.notes[0] else { panic!() };
+        assert_eq!(w.stats.passes[0].landed, Some(p));
+        p
+    };
+    let away = v(12., 7.);
+    assert_eq!(land([0., 0.], v(4., 4.), 1), v(4., 4.), "off: nothing moves");
+    let all: Vec<V> = (1..400).map(|s| land([1., 1.], away, s)).collect();
+    let mean = all.iter().fold(V::ZERO, |a, b| a + *b) * (1. / all.len() as f64);
+    assert!(mean.dist(v(4., 4.)) < 0.1 && all.iter().all(|p| (p.x - 4.).abs() <= 1. && (p.y - 4.).abs() <= 0.4), "{mean:?}");
+    assert!(all.iter().any(|p| p.x < 3.2) && all.iter().any(|p| p.x > 4.8));
+    // A robot short of the aim, in the way of the roll. The note stays on the side it came from.
+    for s in 1..100 {
+        let p = land([1., 1.], v(4.8, 4.), s);
+        assert!(p.dist(v(4.8, 4.)) > R + 0.5 && p.x > 4.8 - 1e-9, "{p:?}")
+    }
+    let name = crate::coach_cli::physics_name(&Physics { roll: 0.5, bounce: 1., ..Physics::NORMAL });
+    assert_eq!(name, "bounce=1.0 roll=0.5");
+    assert!(!serde_json::to_string(&Physics::NORMAL).unwrap().contains("roll"));
+}
 fn ready<'a>(c: &'a Control, tick: usize) -> World<'a> {
     let mut w = world(c, 3);
     w.set_clock(tick);
