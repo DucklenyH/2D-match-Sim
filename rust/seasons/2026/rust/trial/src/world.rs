@@ -2,7 +2,7 @@
 use crate::decide::{self, Brain, Cand};
 use crate::field::*;
 use crate::roster::Robot;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sim_core::traffic::{Driver, steer_in};
 use sim_core::{Body, Field, Random, V, v};
 
@@ -33,7 +33,8 @@ pub const SPOTS: [V; 6] = [
 pub const LANDINGS: [V; 5] = [v(2.4, 1.6), v(2.7, 4.0), v(2.4, 6.4), v(6.6, 2.0), v(6.6, 6.1)];
 
 /// The guesses a field test should replace.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Physics {
     pub hit_shift: f64,
     pub miss: (f64, f64),
@@ -48,6 +49,12 @@ pub struct Physics {
     /// Turrets fire at the hub during a collect job and keep their aim between pickups. Off restores the rules
     /// from before the turret change. Fixed shooters never did either.
     pub collect_shots: bool,
+    /// A loaded scorer in range brakes and locks its wheels when a rival is nearer than this, in metres.
+    pub brace_distance: f64,
+    /// Locked wheels resist a push once the robot is slower than this, in m/s.
+    pub brace_speed: f64,
+    /// Resistance of locked wheels to a push, against 1 for rolling ones.
+    pub brace_ratio: f64,
 }
 impl Default for Physics {
     fn default() -> Self {
@@ -62,7 +69,61 @@ impl Default for Physics {
             climb_time: 1.,
             moving_shots: true,
             collect_shots: true,
+            brace_distance: 1.5,
+            brace_speed: 0.25,
+            brace_ratio: 4.,
         }
+    }
+}
+/// Settings of the coach commands, each with its range.
+pub const SETTINGS: [(&str, std::ops::RangeInclusive<f64>); 8] = [
+    ("TRIAL26_MOVING_SHOTS", 0. ..=1.),
+    ("TRIAL26_COLLECT_SHOTS", 0. ..=1.),
+    ("TRIAL26_BRACE_DISTANCE", 0. ..=20.),
+    ("TRIAL26_BRACE_SPEED", 0. ..=10.),
+    ("TRIAL26_BRACE_RATIO", 1. ..=100.),
+    ("TRIAL26_CONTACT", 0. ..=1.),
+    ("TRIAL26_INTAKE", 0.05..=10.),
+    ("TRIAL26_PASS_ROLL", 0.3..=10.),
+];
+impl Physics {
+    /// Normal physics with the given settings changed. A misspelt or impossible setting is an error.
+    pub fn with(settings: impl IntoIterator<Item = (String, String)>) -> Result<Self, String> {
+        let mut p = Self::default();
+        for (k, text) in settings {
+            let Some((_, range)) = SETTINGS.iter().find(|s| s.0 == k) else { return Err(format!("unknown setting {k}")) };
+            let v: f64 = text.parse().map_err(|_| format!("{k}={text} is not a number"))?;
+            if !range.contains(&v) {
+                return Err(format!("{k}={text} is outside {range:?}"));
+            }
+            let on = || if v == 0. || v == 1. { Ok(v == 1.) } else { Err(format!("{k} is 0 or 1")) };
+            match k.as_str() {
+                "TRIAL26_MOVING_SHOTS" => p.moving_shots = on()?,
+                "TRIAL26_COLLECT_SHOTS" => p.collect_shots = on()?,
+                "TRIAL26_BRACE_DISTANCE" => p.brace_distance = v,
+                "TRIAL26_BRACE_SPEED" => p.brace_speed = v,
+                "TRIAL26_BRACE_RATIO" => p.brace_ratio = v,
+                "TRIAL26_CONTACT" => p.contact_hit = v,
+                "TRIAL26_INTAKE" => p.intake = v,
+                "TRIAL26_PASS_ROLL" => p.pass_roll.1 = v,
+                _ => unreachable!(),
+            }
+        }
+        Ok(p)
+    }
+    pub fn from_env() -> Self {
+        let set = std::env::vars_os().filter_map(|(k, v)| {
+            // Windows names are not case sensitive.
+            let k = k.to_string_lossy().to_uppercase();
+            k.starts_with("TRIAL26_").then(|| (k, v.to_string_lossy().into_owned()))
+        });
+        Self::with(set).unwrap_or_else(|e| panic!("{e}"))
+    }
+    /// What differs from normal.
+    pub fn name(&self) -> String {
+        let (now, usual) = (serde_json::json!(self), serde_json::json!(Self::default()));
+        let list: Vec<String> = now.as_object().unwrap().iter().filter(|(k, v)| usual[*k] != **v).map(|(k, v)| format!("{k}={v}")).collect();
+        if list.is_empty() { "normal".into() } else { list.join(" ") }
     }
 }
 /// Above this pace a shot counts as fired on the move and is less accurate.
@@ -781,7 +842,7 @@ impl<'a> World<'a> {
         let b = &self.bots[i];
         matches!(b.choice.action, SCORE | SWEEP_SCORE) && b.tower == Tower::Off
             && !b.load.is_empty() && self.active(i / 3) && self.in_hub_range(i)
-            && self.enemy_near(i, 1.5)
+            && self.enemy_near(i, self.physics.brace_distance)
     }
 
     fn drive(&mut self) {
@@ -946,15 +1007,16 @@ impl<'a> World<'a> {
             }
             settle(b, tall, auto);
         }
-        // Model locked wheels as four times the resistance, never an immovable obstacle.
-        let locked: [bool; 6] = std::array::from_fn(|i| brace[i] && self.bots[i].b.vel.len() < 0.25);
+        // Model locked wheels as a multiple of the resistance, never an immovable obstacle.
+        let ratio = self.physics.brace_ratio;
+        let locked: [bool; 6] = std::array::from_fn(|i| brace[i] && self.bots[i].b.vel.len() < self.physics.brace_speed);
         for a in 0..6 {
             for c in a + 1..6 {
                 let (x, y) = self.bots.split_at_mut(c);
                 let (p, q) = (&mut x[a], &mut y[0]);
                 let share = match (locked[a], locked[c]) {
-                    (true, false) => 0.2,
-                    (false, true) => 0.8,
+                    (true, false) => 1. / (1. + ratio),
+                    (false, true) => ratio / (1. + ratio),
                     _ => 0.5,
                 };
                 if self.arena.resolve_weighted(&mut p.b, &mut q.b, 0.5, share).is_some() {
@@ -1454,6 +1516,39 @@ mod defense_tests {
         assert!(on[0] > 0 && on[1] > 0);
         assert!(off[0] == 0 && off[1] == 0 && off[2] > 0, "{off:?}");
         assert!(before[0] > 0 && before[1] == 0, "turrets fired on the move before the turret change: {before:?}");
+    }
+
+    #[test]
+    fn settings_reach_the_match_and_defaults_change_nothing() {
+        let set = |list: &[(&str, &str)]| Physics::with(list.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        assert_eq!(set(&[]).unwrap(), Physics::default());
+        // The ratio gives exactly the shares that were written out before.
+        assert_eq!((1. / (1. + 4.), 4. / (1. + 4.)), (0.2, 0.8));
+        let usual = [("MOVING_SHOTS", "1"), ("COLLECT_SHOTS", "1"), ("BRACE_DISTANCE", "1.5"), ("BRACE_SPEED", "0.25"),
+            ("BRACE_RATIO", "4"), ("CONTACT", "0.85"), ("INTAKE", "1"), ("PASS_ROLL", "1.5")];
+        let other = ["0", "0", "0.5", "3", "1", "0.3", "0.5", "4"];
+        let hash = |p: &Physics| {
+            let bot = Brain::Coach(crate::coach::founder(crate::coach::Habits { hold: 1., space: 1. }));
+            let manual = Brain::Manual { passes: true };
+            // The third brain marks and passes, so that bracing and rolling fuel matter.
+            [[&manual, &manual], [&manual, &Brain::Forced(MARK)], [&bot, &Brain::Forced(PASS)]].map(|b| {
+                let w = play(crate::study::lineup(630_011), 630_011, b, p, false);
+                (w.score, w.bots.each_ref().map(|b| (b.b.p.x.to_bits(), b.b.p.y.to_bits())))
+            })
+        };
+        let normal = hash(&Physics::default());
+        for ((k, v), o) in usual.iter().zip(other) {
+            let k = format!("TRIAL26_{k}");
+            assert_eq!(set(&[(&k, v)]).unwrap(), Physics::default());
+            let p = set(&[(&k, o)]).unwrap();
+            assert_ne!(p.name(), "normal");
+            assert_ne!(hash(&p), normal, "{k} changes nothing");
+            let back: Physics = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+            assert_eq!(back, p);
+        }
+        for bad in [("TRIAL26_BRACE", "1"), ("TRIAL26_CONTACT", "2"), ("TRIAL26_INTAKE", "NaN"), ("TRIAL26_MOVING_SHOTS", "0.5"), ("TRIAL26_INTAKE", "x")] {
+            assert!(set(&[bad]).is_err(), "{bad:?}")
+        }
     }
 
     #[test]
