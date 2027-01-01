@@ -91,3 +91,9 @@ Counted again by the orchestrator from the [public scouting files](https://githu
 - **Our plan passes about 34 times per match, more than any of these.** So the simulator makes feeding too easy or too fast, and +12 is probably too high.
 - Alliances that passed more also scored more. That fits the plan, but better robots do both, so it proves nothing.
 - Nobody published a measured landing scatter, roll distance or recovery rate. One annotated pair of finals has 1 of 13 passes stolen. The sizes in our tests stay guesses.
+
+## Added to part B before its panel was opened (2027-01-01)
+Test 2 showed that the gain of passing depends on tempo. Part B is therefore also played in the "matched" setting of [Test 3](crescendo-3-defender.md): traffic and defender model at
+centre, drive speed 0.7, one more second for every pass. R against C with the plan, against C without it, against its start and against `cycle`. The coaches did not train in it.
+The primary comparison stays the one in normal physics. Only what holds in both settings is called a result about real feeding.
+The scoring program is the one of Test 3. With the pass time off it gives the same results as before.

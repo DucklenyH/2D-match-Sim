@@ -33,3 +33,6 @@ TRIAL26_TRENCH_FIX=1 TRIAL26_EQUAL_WAY=1 trial coach es F 131 60000 +from=source
 - **Other:** both against `T` and, in Crescendo, the feeder with roll and bounce 0.5 m. In Rebuilt against seed 35; pair 135 is shown apart, because 35 is its own start.
 - Every pair with its interval, and a paired t interval over pairs. Two sources in Crescendo, so four pairs are not four independent cases.
 - A gain only against the practised plan counts as that, not as a better coach. That needs a direct result of F against C that is not negative.
+
+Added before the Crescendo panel was opened (2027-01-01): F against C, and both against the feeder plan, also in the "matched" setting of [Test 3](crescendo-3-defender.md).
+Script: `simulation-results/studies/crescendo-practice/score.py`.
