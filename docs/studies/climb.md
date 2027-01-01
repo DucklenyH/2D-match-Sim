@@ -74,3 +74,14 @@ Files: `simulation-results/studies/crescendo-4-feeding/part-b/tables-climb.txt` 
 **Against real matches** (score breakdowns in `CRESCENDO.md`): Einstein alliances had 1.80 robots on stage and 0.37 traps per match, division playoffs 1.75 and 0.45. So the taught coaches climb a little
 more than real alliances, and the others, which never climb, miss something real teams do. Our coaches still never trap. At 5 points each, real rates would be worth about 2 points per match before
 the time it costs. That has not been tested.
+
+## On top of the passing coaches (development, 200 fixtures from 649600)
+The same two rows added to the coaches of [Test 2](crescendo-2-amp-pass.md) that pass, against the same coach without them:
+
+| | C63 | N63 | N62 |
+| --- | ---: | ---: | ---: |
+| Normal pace | -0.3 ± 0.6 | +0.8 ± 0.7 | -0.6 ± 0.6 |
+| Matched pace of [Test 3](crescendo-3-defender.md) | +2.6 ± 0.7 | +3.5 ± 0.8 | +2.6 ± 0.7 |
+
+At the simulator's fast pace a passing alliance scores so much in the last seconds that climbing gains nothing. At a real pace it gains about 3 points. So the 4 points above do not carry over to every coach.
+Every robot had an amp here, which was not so in the climb study. Files: `simulation-results/studies/dev/combo/`.
