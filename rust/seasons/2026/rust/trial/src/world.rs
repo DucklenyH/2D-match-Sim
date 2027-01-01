@@ -55,6 +55,18 @@ pub struct Physics {
     pub brace_speed: f64,
     /// Resistance of locked wheels to a push, against 1 for rolling ones.
     pub brace_ratio: f64,
+    /// Firing rate at the hub while a rival touches the robot, as a share of the normal one.
+    pub contact_rate: f64,
+    /// Seconds a robot stands after it gets a different job (driver delay). AUTO has none.
+    pub reaction: f64,
+    /// Every robot's firing rate, hopper and speed, as multiples of the roster's.
+    pub shoot: f64,
+    pub hopper: f64,
+    pub speed: f64,
+    /// A marker never leaves the rival alliance zone: it waits there for its rival.
+    pub mark_zone: bool,
+    /// Every robot fits under the trench.
+    pub low: bool,
 }
 impl Default for Physics {
     fn default() -> Self {
@@ -72,11 +84,18 @@ impl Default for Physics {
             brace_distance: 1.5,
             brace_speed: 0.25,
             brace_ratio: 4.,
+            contact_rate: 1.,
+            reaction: 0.,
+            shoot: 1.,
+            hopper: 1.,
+            speed: 1.,
+            mark_zone: false,
+            low: false,
         }
     }
 }
 /// Settings of the coach commands, each with its range.
-pub const SETTINGS: [(&str, std::ops::RangeInclusive<f64>); 8] = [
+pub const SETTINGS: [(&str, std::ops::RangeInclusive<f64>); 16] = [
     ("TRIAL26_MOVING_SHOTS", 0. ..=1.),
     ("TRIAL26_COLLECT_SHOTS", 0. ..=1.),
     ("TRIAL26_BRACE_DISTANCE", 0. ..=20.),
@@ -85,6 +104,14 @@ pub const SETTINGS: [(&str, std::ops::RangeInclusive<f64>); 8] = [
     ("TRIAL26_CONTACT", 0. ..=1.),
     ("TRIAL26_INTAKE", 0.05..=10.),
     ("TRIAL26_PASS_ROLL", 0.3..=10.),
+    ("TRIAL26_HIT_SHIFT", -0.9..=0.3),
+    ("TRIAL26_CONTACT_RATE", 0. ..=1.),
+    ("TRIAL26_REACTION", 0. ..=5.),
+    ("TRIAL26_SHOOT", 0.1..=5.),
+    ("TRIAL26_HOPPER", 0.1..=5.),
+    ("TRIAL26_SPEED", 0.3..=2.),
+    ("TRIAL26_LOW", 0. ..=1.),
+    ("TRIAL26_MARK_ZONE", 0. ..=1.),
 ];
 impl Physics {
     /// Normal physics with the given settings changed. A misspelt or impossible setting is an error.
@@ -106,6 +133,14 @@ impl Physics {
                 "TRIAL26_CONTACT" => p.contact_hit = v,
                 "TRIAL26_INTAKE" => p.intake = v,
                 "TRIAL26_PASS_ROLL" => p.pass_roll.1 = v,
+                "TRIAL26_HIT_SHIFT" => p.hit_shift = v,
+                "TRIAL26_CONTACT_RATE" => p.contact_rate = v,
+                "TRIAL26_REACTION" => p.reaction = v,
+                "TRIAL26_SHOOT" => p.shoot = v,
+                "TRIAL26_HOPPER" => p.hopper = v,
+                "TRIAL26_SPEED" => p.speed = v,
+                "TRIAL26_LOW" => p.low = on()?,
+                "TRIAL26_MARK_ZONE" => p.mark_zone = on()?,
                 _ => unreachable!(),
             }
         }
@@ -196,6 +231,8 @@ pub struct Bot {
     /// Time without progress although it wants to drive, and the sidestep that ends it.
     held: f64,
     dodge: (f64, V),
+    /// Stands until then after a new job.
+    react: f64,
     pub wants: bool,
 }
 #[derive(Clone, Default, Debug, Serialize)]
@@ -343,6 +380,7 @@ impl<'a> World<'a> {
                 unload: false,
                 held: 0.,
                 dodge: (0., p),
+                react: 0.,
             }
         });
         let mut balls = Vec::with_capacity(504);
@@ -761,6 +799,7 @@ impl<'a> World<'a> {
         let old = b.choice;
         if b.done || next != old {
             b.chosen = t;
+            b.react = if t >= TELEOP && next != old { t + self.physics.reaction } else { 0. };
             b.gain_at = t;
             let collects = self.physics.collect_shots;
             let tracks = |a| matches!(a, SCORE | SWEEP_SCORE) || (collects && self.hw[i].turret && a == COLLECT);
@@ -942,6 +981,10 @@ impl<'a> World<'a> {
                         goal = o.p + away.unit() * 2.4;
                         self.bots[i].mark = None;
                     }
+                    if self.physics.mark_zone {
+                        let g = rel(1 - side, goal);
+                        goal = rel(1 - side, v(g.x.clamp(TOWER_X + R + 0.1, LINE - R), g.y));
+                    }
                 }
                 _ => {}
             }
@@ -959,7 +1002,7 @@ impl<'a> World<'a> {
                 b.wants = false;
                 continue;
             }
-            if brace[i] {
+            if brace[i] || t < b.react {
                 b.b.goal = Some(b.b.p);
                 b.b.want = V::ZERO;
                 b.wants = false;
@@ -1247,7 +1290,7 @@ impl<'a> World<'a> {
         if b.aim < 0.4 {
             return;
         }
-        b.shots += hw.shoot * b.form * DT;
+        b.shots += hw.shoot * b.form * DT * if defended { self.physics.contact_rate } else { 1. };
         let mut hit = hw.hit + self.physics.hit_shift - 0.04 * (d - 2.5).max(0.);
         if pace > MOVING {
             hit *= if hw.turret { 0.93 } else { 0.75 }
@@ -1485,6 +1528,26 @@ mod defense_tests {
         w.bots[i].choice = Choice { action: SCORE, target: 1 };
         w.bots[i].b.p = rel(i / 3, v(R, 2.2));
         w
+    }
+
+    #[test]
+    fn a_zone_guard_stays_in_the_rival_zone_and_settings_change_robots() {
+        let p = Physics::with([("TRIAL26_MARK_ZONE", "1"), ("TRIAL26_SHOOT", "1.5"), ("TRIAL26_LOW", "1")].map(|(k, v)| (k.to_string(), v.to_string()))).unwrap();
+        let (hw, usual) = (crate::study::lineup_in(7, &p), crate::study::lineup(7));
+        assert!((0..6).all(|i| hw[i].shoot == usual[i].shoot * 1.5 && !hw[i].tall && hw[i].hopper == usual[i].hopper));
+        let guard = crate::decide::Brain::Forced(MARK);
+        let manual = crate::decide::Brain::Manual { passes: true };
+        let mut w = World::new(hw, 7, p);
+        for k in 0..1600 {
+            w.step(k, [&guard, &manual]);
+            // Time to get there, then none leaves the zone by its own driving.
+            if k > 400 {
+                for i in (0..3).filter(|&i| w.bots[i].choice.action == MARK) {
+                    let g = rel(1, w.bots[i].b.goal.unwrap());
+                    assert!(g.x <= LINE - R + 1e-9 && g.x >= TOWER_X, "{g:?}");
+                }
+            }
+        }
     }
 
     #[test]

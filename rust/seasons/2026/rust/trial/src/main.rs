@@ -91,7 +91,7 @@ fn main() {
         "match" => {
             let (a, b) = (brain(&opt("--a", "manual")), brain(&opt("--b", "manual")));
             let seed = num("--seed", 1) as u32;
-            let hw = lineup(seed);
+            let hw = lineup_in(seed, &physics);
             let w = play(hw, seed, [&a, &b], &physics, true);
             println!("{:?} {:?} winner {}", hw.map(|h| h.name), w.score, w.winner);
             println!("{:?}\n{:?}", w.stats[0], w.stats[1]);

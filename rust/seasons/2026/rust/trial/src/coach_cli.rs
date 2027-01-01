@@ -18,7 +18,8 @@ coach eval A B SEED PAIRS [OUT.json]                              match seeds SE
 coach smoke OUTDIR
 coach parity SEED COUNT                                           fingerprints of recorded manual and zero matches
 physics of learn, es and eval, for both sides, saved with every result: TRIAL26_MOVING_SHOTS, TRIAL26_COLLECT_SHOTS (0 or 1),
-    TRIAL26_BRACE_DISTANCE, TRIAL26_BRACE_SPEED, TRIAL26_BRACE_RATIO, TRIAL26_CONTACT, TRIAL26_INTAKE, TRIAL26_PASS_ROLL in the environment
+    TRIAL26_BRACE_DISTANCE, TRIAL26_BRACE_SPEED, TRIAL26_BRACE_RATIO, TRIAL26_CONTACT, TRIAL26_INTAKE, TRIAL26_PASS_ROLL, TRIAL26_HIT_SHIFT, TRIAL26_CONTACT_RATE,
+    TRIAL26_REACTION, TRIAL26_SHOOT, TRIAL26_HOPPER, TRIAL26_SPEED (multiples of the roster), TRIAL26_LOW, TRIAL26_MARK_ZONE in the environment
 sides: coach:FILE.json[:N][+nopairs] | zero-joint | habits-joint | zero-joint-nopairs | habits-joint-nopairs | zero-coach | habits | manual | zero | any older side";
 
 /// The finished joint coach a run started from.
@@ -227,7 +228,7 @@ fn fingerprint(mode: Mode, p: &Policy, physics: &Physics) -> String {
     for (k, rival) in [&manual, &coach, &Brain::Forced(MARK), &Brain::Forced(PASS)].into_iter().enumerate() {
         for first in [&coach, &manual] {
             let seed = 634_900 + k as u32;
-            let w = play(lineup(seed), seed, [first, rival], physics, false);
+            let w = play(lineup_in(seed, physics), seed, [first, rival], physics, false);
             w.score.iter().for_each(|s| add(*s as u64));
             w.bots.iter().map(|b| b.b.p).chain(w.balls.iter().map(|b| b.p)).for_each(|p| [p.x, p.y].iter().for_each(|x| add(x.to_bits())))
         }
