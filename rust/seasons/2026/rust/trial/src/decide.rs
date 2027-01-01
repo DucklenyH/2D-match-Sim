@@ -86,6 +86,20 @@ impl Loose {
         n
     }
 }
+thread_local! {
+    /// Emptied lists to fill again. They are large enough that the system would map and clear fresh memory each time.
+    static SPARE: std::cell::RefCell<Vec<Vec<Cand>>> = const { std::cell::RefCell::new(vec![]) };
+}
+pub(crate) fn recycle(lists: impl IntoIterator<Item = Vec<Cand>>) {
+    SPARE.with_borrow_mut(|s| {
+        for mut list in lists {
+            if s.len() < 3 {
+                list.clear();
+                s.push(list)
+            }
+        }
+    })
+}
 /// Makes the candidates of one robot from what they have in common.
 struct Maker<'a> {
     w: &'a World<'a>,
@@ -144,7 +158,8 @@ pub(crate) fn candidates_with(w: &World, i: usize, loose: &Loose) -> Vec<Cand> {
     let hw = w.hw[i];
     let me = &w.bots[i];
     let (p, load, auto) = (me.b.p, me.load.len(), w.auto());
-    let mut m = Maker::new(w, i, 140);
+    let mut m = Maker::new(w, i, 0);
+    m.out = SPARE.with_borrow_mut(|s| s.pop()).unwrap_or_else(|| Vec::with_capacity(140));
     let climbing = !matches!(me.tower, Tower::Off);
     let down = if climbing { 2. } else { 0. };
     let time = |goal: V| {
@@ -175,10 +190,12 @@ pub(crate) fn candidates_with(w: &World, i: usize, loose: &Loose) -> Vec<Cand> {
     }
     for k in 0..6 {
         if load > 0 {
+            // Both jobs happen at the same spot.
+            let q = w.place(i, Choice { action: SCORE, target: k });
+            let travel = time(q);
             for a in [SCORE, STAGE] {
                 let c = Choice { action: a, target: k };
-                let q = w.place(i, c);
-                m.put(c, q, load as f64, time(q), if a == SCORE { 0.4 + load as f64 / hw.shoot } else { 1. });
+                m.put(c, q, load as f64, travel, if a == SCORE { 0.4 + load as f64 / hw.shoot } else { 1. });
             }
         }
     }

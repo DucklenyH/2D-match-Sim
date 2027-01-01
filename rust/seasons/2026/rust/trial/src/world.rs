@@ -261,6 +261,46 @@ pub struct Log {
     pub at: [f64; 2],
 }
 
+/// Places of the fuel on the floor, in the order of `balls`. Scanning these is much faster than scanning the fuel.
+#[derive(Default)]
+struct Floor {
+    id: Vec<u16>,
+    x: Vec<f64>,
+    y: Vec<f64>,
+}
+impl Floor {
+    fn clear(&mut self) {
+        self.id.clear();
+        self.x.clear();
+        self.y.clear();
+    }
+    fn add(&mut self, id: usize, p: V) {
+        self.id.push(id as u16);
+        self.x.push(p.x);
+        self.y.push(p.y);
+    }
+    fn list(&mut self, balls: &[Ball]) {
+        self.clear();
+        for (id, b) in balls.iter().enumerate() {
+            if b.st == St::Floor {
+                self.add(id, b.p)
+            }
+        }
+    }
+    /// The next fuel from `n` on that is in the box, borders included.
+    fn next(&self, mut n: usize, x: [f64; 2], y: [f64; 2]) -> Option<usize> {
+        let inside = |&a: &f64, &b: &f64| (a >= x[0]) & (a <= x[1]) & (b >= y[0]) & (b <= y[1]);
+        // Whole groups without a hit are skipped at once.
+        while let (Some(a), Some(b)) = (self.x.get(n..n + 8), self.y.get(n..n + 8)) {
+            if a.iter().zip(b).fold(false, |hit, (a, b)| hit | inside(a, b)) {
+                break;
+            }
+            n += 8
+        }
+        (n..self.x.len()).find(|&n| inside(&self.x[n], &self.y[n]))
+    }
+}
+
 pub struct World<'a> {
     pub hw: [&'a Robot; 6],
     pub bots: [Bot; 6],
@@ -271,6 +311,7 @@ pub struct World<'a> {
     pub score: [i32; 2],
     pub stats: [Stats; 2],
     pub deeds: [Deeds; 2],
+    floor: Floor,
     /// Passed fuel that nobody has picked up yet.
     relayed: Vec<bool>,
     /// Fuel on the floor per world cell: reachable by all, then in trenches.
@@ -377,6 +418,7 @@ impl<'a> World<'a> {
             deeds: Default::default(),
             hw,
             bots,
+            floor: Floor::default(),
             balls,
             t: 0.,
             winner: 0,
@@ -402,6 +444,7 @@ impl<'a> World<'a> {
             log: None,
             frames: None,
         };
+        w.floor.list(&w.balls);
         w.survey();
         w
     }
@@ -421,27 +464,29 @@ impl<'a> World<'a> {
     }
     /// Share of the given time in which fuel of this side counts.
     pub fn window(&self, side: usize, from: f64, to: f64) -> f64 {
-        (0..5)
-            .filter(|&k| {
-                let t = from + (to - from) * (k as f64 + 0.5) / 5.;
-                (t < AUTO_END || t >= TELEOP) && t < END && counts(side, self.winner, t + 1.2)
-            })
-            .count() as f64
-            / 5.
+        let at = |k: usize| from + (to - from) * (k as f64 + 0.5) / 5.;
+        let lit = |t: f64| (t < AUTO_END || t >= TELEOP) && t < END && counts(side, self.winner, t + 1.2);
+        // Every comparison in `lit` is between a fixed time and one that grows with `t`. If as many hold for the first
+        // moment as for the last, all five moments are alike.
+        let stage = |t: f64| {
+            let (u, steps) = (t + 1.2, [SHIFTS, 58., 83., 108., ENDGAME, END, FINAL]);
+            let passed = |t: f64| steps.iter().fold(0, |n, &s| n + (t >= s) as u32);
+            passed(u) + passed(u - GRACE) + (t >= AUTO_END) as u32 + (t >= TELEOP) as u32 + (t >= END) as u32
+        };
+        if from <= to && stage(at(0)) == stage(at(4)) {
+            return lit(at(0)) as u8 as f64;
+        }
+        (0..5).filter(|&k| lit(at(k))).count() as f64 / 5.
     }
     /// Floor counts, zone stocks and crowding of passages.
     fn survey(&mut self) {
         self.count = [[0; CELLS]; 2];
         self.zone_stock = [0; 2];
-        for b in &self.balls {
-            if b.st == St::Floor {
-                self.count[in_trench(b.p) as usize][cell(b.p)] += 1;
-                if b.p.x < LINE {
-                    self.zone_stock[0] += 1
-                } else if b.p.x > W - LINE {
-                    self.zone_stock[1] += 1
-                }
-            }
+        for (&x, &y) in self.floor.x.iter().zip(&self.floor.y) {
+            let p = v(x, y);
+            self.count[in_trench(p) as usize][cell(p)] += 1;
+            self.zone_stock[0] += (x < LINE) as u32;
+            self.zone_stock[1] += (x > W - LINE) as u32;
         }
         self.busy = [[[0.; 4]; 2]; 2];
         for side in 0..2 {
@@ -637,16 +682,26 @@ impl<'a> World<'a> {
     }
 
     // ---- fuel ----
+    /// Also lists the fuel on the floor. Afterwards the person at the outpost and `gather` keep the list up to date.
     fn fuel_step(&mut self) {
         let t = self.t;
+        self.floor.clear();
         for id in 0..self.balls.len() {
+            // Most fuel rests.
+            match self.balls[id].st {
+                St::Floor if self.balls[id].vel.sq() <= 0. => {
+                    self.floor.add(id, self.balls[id].p);
+                    continue;
+                }
+                St::Air { land, .. } if t < land => continue,
+                St::Hub { out, .. } if t < out => continue,
+                St::Held(_) | St::Chute(_) => continue,
+                _ => {}
+            }
             let mut b = self.balls[id];
             match b.st {
                 St::Floor => {
                     let pace = b.vel.len();
-                    if pace <= 0. {
-                        continue;
-                    }
                     let mut p = b.p + b.vel * DT;
                     if p.x < BALL || p.x > W - BALL {
                         b.vel.x *= -0.5
@@ -697,6 +752,9 @@ impl<'a> World<'a> {
                     b.free = t + 0.4;
                 }
                 _ => continue,
+            }
+            if b.st == St::Floor {
+                self.floor.add(id, b.p)
             }
             self.balls[id] = b;
         }
@@ -751,6 +809,7 @@ impl<'a> World<'a> {
         let mut rng = b.choice_rng;
         let list = decide::candidates(self, i);
         let next = decide::choose(self, i, &list, brain, &mut rng);
+        decide::recycle([list]);
         self.bots[i].choice_rng = rng;
         self.dispatch(i, next);
     }
@@ -834,6 +893,7 @@ impl<'a> World<'a> {
             b.p = rel(side, v(0.5, 0.66));
             b.vel = rel_dir(side, v(a.cos(), a.sin())) * (2. * ROLL * far).sqrt();
             b.free = self.t;
+            self.floor.list(&self.balls);
         }
     }
 
@@ -841,16 +901,25 @@ impl<'a> World<'a> {
     fn nearest_ball(&self, i: usize, k: usize) -> Option<V> {
         let me = &self.bots[i];
         let mut best = (f64::INFINITY, None);
-        for b in &self.balls {
-            if b.st != St::Floor || self.hw[i].tall && in_trench(b.p) || cell(b.p) != k {
+        // A box slightly larger than the cell. The outer cells also hold everything beyond them.
+        let span = |n: usize, of: usize, size: f64| {
+            let edge = |n: usize| n as f64 * size / of as f64;
+            [if n == 0 { f64::NEG_INFINITY } else { edge(n) - 1e-6 }, if n + 1 == of { f64::INFINITY } else { edge(n + 1) + 1e-6 }]
+        };
+        let (x, y) = (span(k / ROWS, COLS, W), span(k % ROWS, ROWS, H));
+        let mut from = 0;
+        while let Some(n) = self.floor.next(from, x, y) {
+            from = n + 1;
+            let p = v(self.floor.x[n], self.floor.y[n]);
+            if self.hw[i].tall && in_trench(p) || cell(p) != k {
                 continue;
             }
             // Prefer fuel ahead so that a sweep keeps going.
-            let d = b.p - me.b.p;
+            let d = p - me.b.p;
             let l = d.len();
             let s = l - 0.35 * d.dot(me.dir) / l.max(0.1);
             if s < best.0 {
-                best = (s, Some(b.p))
+                best = (s, Some(p))
             }
         }
         best.1
@@ -1182,11 +1251,12 @@ impl<'a> World<'a> {
             let b = &mut self.bots[i];
             b.gulp = (b.gulp + hw.intake * self.physics.intake * DT).min(1.5);
         }
-        for id in 0..self.balls.len() {
+        let mut from = 0;
+        // The box is slightly larger than what counts.
+        while let Some(at) = self.floor.next(from, [me.x - 0.81, me.x + 0.81], [me.y - 0.81, me.y + 0.81]) {
+            from = at + 1;
+            let id = self.floor.id[at] as usize;
             let b = &mut self.balls[id];
-            if b.st != St::Floor {
-                continue;
-            }
             let d = b.p - me;
             if d.x.abs() > 0.8 || d.y.abs() > 0.8 {
                 continue;
@@ -1195,6 +1265,8 @@ impl<'a> World<'a> {
             let (ahead, aside) = (d.dot(dir), d.cross(dir).abs());
             if open && ahead > 0. && aside < 0.4 && dd < R + 0.32 && t >= b.free && self.bots[i].gulp >= 1. && self.bots[i].load.len() < hw.hopper {
                 b.st = St::Held(i as u8);
+                // No box holds it any more.
+                self.floor.x[at] = f64::NAN;
                 b.vel = V::ZERO;
                 b.passed = b.passed * (b.passed as usize == side + 1) as u8;
                 self.deeds[side].pass_collected += (std::mem::take(&mut self.relayed[id]) && b.passed > 0) as u32;
@@ -1215,6 +1287,7 @@ impl<'a> World<'a> {
                 let n = d * (1. / dd);
                 b.p = out_of_walls(v((me + n * (R + BALL)).x.clamp(BALL, W - BALL), (me + n * (R + BALL)).y.clamp(BALL, H - BALL)));
                 b.vel = vel * 0.8 + n * 0.5;
+                (self.floor.x[at], self.floor.y[at]) = (b.p.x, b.p.y);
             }
         }
     }
@@ -1499,12 +1572,12 @@ mod defense_tests {
                 w.bots[i].b.pace = 3.;
                 w.bots[i].dir = rel_dir(side, v(0., 1.));
                 for id in w.bots[i].load.drain(..) { w.balls[id as usize].st = St::Chute(side as u8); }
-                for _ in 0..10 { w.work(i); w.t += DT; }
+                for _ in 0..10 { w.floor.list(&w.balls); w.work(i); w.t += DT; }
                 assert_eq!(w.stats[side].shots, 0);
                 assert_eq!(w.bots[i].shots, 0.);
                 w.balls[0].p = rel(side, v(R, 2.8));
                 w.balls[0].st = St::Floor;
-                w.work(i);
+                w.floor.list(&w.balls); w.work(i);
                 assert_eq!(w.stats[side].got_own, 1);
                 assert_eq!(w.stats[side].turret_moving_shots, hw.turret as u32);
                 assert_eq!(w.stats[side].turret_intake_shots, hw.turret as u32);
@@ -1528,7 +1601,7 @@ mod defense_tests {
                     (w.physics.moving_shots, w.physics.collect_shots) = (moving, collect);
                     w.bots[i].choice = Choice { action, target: 1 };
                     w.bots[i].b.pace = pace;
-                    for _ in 0..10 { w.work(i); w.t += DT; }
+                    for _ in 0..10 { w.floor.list(&w.balls); w.work(i); w.t += DT; }
                     assert_eq!(w.stats[i / 3].shots > 0, want[k], "{moving} {collect} {action}");
                 }
             }
@@ -1600,7 +1673,7 @@ mod defense_tests {
         w.t = SHIFTS + 5.;
         assert!(!w.active(0));
         w.bots[0].choice = Choice { action: COLLECT, target: 1 };
-        for _ in 0..10 { w.work(0); w.t += DT; }
+        for _ in 0..10 { w.floor.list(&w.balls); w.work(0); w.t += DT; }
         assert_eq!(w.stats[0].shots, 0);
     }
 
@@ -1615,8 +1688,9 @@ mod defense_tests {
                 w.bots[j].b.p = rel(i / 3, v(3. * R, 2.2));
                 assert!(w.brace(i));
                 for _ in 0..20 {
+                    w.floor.list(&w.balls);
                     w.drive();
-                    w.work(i);
+                    w.floor.list(&w.balls); w.work(i);
                     w.contacts();
                     w.t += DT;
                     if w.bots[i].load.is_empty() { break }

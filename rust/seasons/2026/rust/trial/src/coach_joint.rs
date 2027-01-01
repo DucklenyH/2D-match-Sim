@@ -371,7 +371,11 @@ impl PairContext {
         let (mine, yours) = (self.gains(rows, i, a, j, &bb), self.gains(rows, j, b, i, &ba));
         let (mine, yours) = (mine.as_flattened(), yours.as_flattened());
         let (across, down) = (WIDE * bb.len(), WIDE * ba.len());
-        (0..a.len()).flat_map(|k| (0..b.len()).map(move |n| mine[k * across + n] + yours[n * down + k])).collect()
+        let mut out = Vec::with_capacity(a.len() * b.len());
+        for k in 0..a.len() {
+            out.extend((0..b.len()).map(|n| mine[k * across + n] + yours[n * down + k]))
+        }
+        out
     }
 }
 
@@ -494,14 +498,12 @@ pub(crate) fn shortlist(list: &[Cand], own: &[f64], limit: usize, rng: &mut Rand
     // Reserve continuation if present; otherwise pick a seeded random candidate first
     // so neutral founders do not bias toward the first target in the map.
     let first = list.iter().position(|c| c.same).unwrap_or_else(|| rng.index(list.len()));
-    let mut order: Vec<(usize, f64)> = (0..list.len()).map(|a| (a, rng.draw())).collect();
-    order.sort_unstable_by(|&(a, u), &(b, v)| {
-        own[b].total_cmp(&own[a]).then_with(|| u.total_cmp(&v))
-    });
+    let draws: Vec<f64> = list.iter().map(|_| rng.draw()).collect();
+    let order = ranking(own, &draws);
     let mut selected = vec![false; list.len()];
     let mut represented = [false; ACTIONS];
     selected[first] = true;
-    for &(a, _) in &order {
+    for &a in &order {
         let kind = list[a].action as usize;
         if !represented[kind] {
             selected[a] = true;
@@ -509,7 +511,7 @@ pub(crate) fn shortlist(list: &[Cand], own: &[f64], limit: usize, rng: &mut Rand
         }
     }
     let mut count = selected.iter().filter(|&&v| v).count();
-    for (a, _) in order {
+    for a in order {
         if count >= limit {
             break;
         }
@@ -519,6 +521,25 @@ pub(crate) fn shortlist(list: &[Cand], own: &[f64], limit: usize, rng: &mut Rand
         }
     }
     (0..list.len()).filter(|&a| selected[a]).collect()
+}
+
+/// Indices from the best own value down, equal ones by draw.
+fn ranking(own: &[f64], draws: &[f64]) -> Vec<usize> {
+    // One whole number per option, much faster to sort: the value with its order reversed (as in `f64::total_cmp`),
+    // the draw, which is a multiple of 2^-32, and the index.
+    let mut keys: Vec<u128> = own.iter().zip(draws).enumerate().map(|(a, (v, u))| {
+        let bits = v.to_bits() as i64;
+        let up = (bits ^ ((bits >> 63) as u64 >> 1) as i64) as u64 ^ 1 << 63;
+        (!up as u128) << 64 | ((u * 4294967296.) as u128) << 32 | a as u128
+    }).collect();
+    keys.sort_unstable();
+    if keys.windows(2).all(|k| k[0] >> 32 != k[1] >> 32) {
+        return keys.iter().map(|&k| k as u32 as usize).collect();
+    }
+    // Equal value and draw: keep the order that this sort has always given, so that old runs can be repeated.
+    let mut order: Vec<(usize, f64)> = draws.iter().copied().enumerate().collect();
+    order.sort_unstable_by(|&(a, u), &(b, v)| own[b].total_cmp(&own[a]).then_with(|| u.total_cmp(&v)));
+    order.into_iter().map(|o| o.0).collect()
 }
 
 fn assign_with_precomputed(
@@ -624,8 +645,9 @@ pub fn joint_decision(
     }
     let loose = Loose::count(w);
     let lists: [Vec<Cand>; 3] = std::array::from_fn(|k| joint_candidates_with(w, side * 3 + k, &loose));
-    let (choices, _) = choose_joint(w, side, &lists, p, use_pairs, SHORTLIST_LIMIT, rng)?;
-    Some(choices)
+    let found = choose_joint(w, side, &lists, p, use_pairs, SHORTLIST_LIMIT, rng);
+    decide::recycle(lists);
+    Some(found?.0)
 }
 
 #[cfg(test)]
@@ -660,6 +682,20 @@ mod tests {
         c.same = same;
         c.x[KEEPS] = if same { 1. } else { -1. };
         c
+    }
+
+    #[test]
+    fn ranking_equals_the_plain_sort() {
+        let mut r = Random(3);
+        for n in 1..200 {
+            // Few different values and draws in every other round, so that full ties occur as well.
+            let few = |r: &mut Random| [-1.5, -0., 0., 2., f64::INFINITY, -1e-300][r.index(6)];
+            let own: Vec<f64> = (0..n).map(|_| if n % 2 == 0 { few(&mut r) } else { r.draw() * 2. - 1. }).collect();
+            let draws: Vec<f64> = (0..n).map(|_| if n % 4 == 0 { r.index(3) as f64 / 4. } else { r.draw() }).collect();
+            let mut order: Vec<(usize, f64)> = draws.iter().copied().enumerate().collect();
+            order.sort_unstable_by(|&(a, u), &(b, v)| own[b].total_cmp(&own[a]).then_with(|| u.total_cmp(&v)));
+            assert_eq!(ranking(&own, &draws), order.iter().map(|o| o.0).collect::<Vec<_>>());
+        }
     }
 
     /// The tables equal the plain sums of `score_lanes` over `pair_inputs`, bit for bit.
