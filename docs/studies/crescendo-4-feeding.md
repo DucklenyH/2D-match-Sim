@@ -40,7 +40,8 @@ The plan over a coach against the same coach, 400 fixtures. Outputs `a-*.json`, 
 
 Defender model on, against `cycle` with a full-time defender: with the plan +15.0 ± 1.0 (s41) and +13.2 ± 1.0 (s42), without it +16.2 ± 0.9 and +15.2 ± 0.9.
 
-So the hand-made plan wins on fresh matches against a coach that does not react. It is worse than cycling against a defender, and the review below shows that
+So the hand-made plan wins on fresh matches against a coach that does not react. Against a
+defender it is a little worse than cycling (same fixtures: -1.2 ± 1.2 for s41, -2.1 ± 1.3 for s42), and the review below shows that
 one camper beats it.
 
 **Part A had already been opened when the review below arrived.** Its rows are kept as written. The camper and rolling notes get their own panel.
