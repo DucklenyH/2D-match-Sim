@@ -14,6 +14,10 @@ function nearAngle(reference,angle){
  return Math.abs(delta)<=Math.PI?angle:reference+Math.atan2(Math.sin(delta),Math.cos(delta))
 }
 
+export function blendAngle(from,to,mix){
+ return from+(nearAngle(from,to)-from)*mix
+}
+
 export function replayFrame(frames,tick,mix,selected){
  const frame=frames[tick],next=frames[tick+1]||frame
  const at=j=>frames[Math.min(frames.length-1,Math.max(0,j))].bots

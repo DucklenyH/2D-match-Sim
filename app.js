@@ -9,7 +9,7 @@ import {crescendoTraining} from './crescendo-training.js'
 import {crescendoClock,crescendoController,crescendoGroups,crescendoGuidance,crescendoHidden,crescendoInventory,crescendoLab,crescendoLabels,crescendoManual,crescendoPhase,crescendoSelect,crescendoStatus,crescendoSummary,readCrescendoController} from './crescendo-ui.js'
 import {chargedLab} from './charged-lab.js'
 import {mountChargedPlanner} from './charged-planner.js'
-import {replayFrame} from './motion.js'
+import {blendAngle,replayFrame} from './motion.js'
 import {mountPlanner} from './planner.js'
 import {presetOf,strategyKeys,sameDesign,saveDesign,assignDesign} from './robots.js'
 import {choices,ranges,stages,boundaries,outpostPlans,hasTurret,shotLimit,terrain,fuelCapacity,effectiveCapacity} from './season.js'
@@ -162,7 +162,7 @@ function drawReplay(){
  let frame=match.frames[tick]
  if((chargedUp()||reef())&&mix>0&&tick<match.frames.length-1){
   const next=match.frames[tick+1]
-  frame={...frame,bots:frame.bots.map((b,i)=>({...b,x:b.x+(next.bots[i].x-b.x)*mix,y:b.y+(next.bots[i].y-b.y)*mix,angle:b.angle+(next.bots[i].angle-b.angle)*mix}))}
+  frame={...frame,bots:frame.bots.map((b,i)=>({...b,x:b.x+(next.bots[i].x-b.x)*mix,y:b.y+(next.bots[i].y-b.y)*mix,angle:blendAngle(b.angle,next.bots[i].angle,mix)}))}
  }
  draw($('canvas'),p.game,rebuilt()?replayFrame(match.frames,tick,mix,selected):crescendo()?crescendoReplay(match.frames,tick,mix):frame,p.robots,paths)
 }
