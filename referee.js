@@ -11,6 +11,7 @@ export class Referee {
   Object.assign(this,{bots,rows,score,event})
   this.pins=new Map()
   this.previous=bots.map(()=>0)
+  this.towerCalls=bots.map(()=>0)
   this.across=bots.map(()=>false)
  }
  penalize(i,rule,major=true){
@@ -27,18 +28,20 @@ export class Referee {
  observe(phase,contacts,shared=[]){
   const bots=this.bots
   for(let i=0;i<6;i++){
-   const b=bots[i],newTouch=(contacts[i]|shared[i])&~this.previous[i]
+   const b=bots[i],touch=contacts[i]|shared[i],newTouch=touch&~this.previous[i]
+   // A push can reach the tower without starting a new bumper contact.
+   this.towerCalls[i]&=touch
    const crossed=phase===0&&wallX(b.side,b.x)-b.r>W/2+.0254
    if(crossed&&!this.across[i])this.penalize(i,'G403')
    this.across[i]=crossed
    for(let j=b.side?0:3;j<(b.side?3:6);j++){
     const o=bots[j]
-    if((newTouch&(1<<j))||(phase===7&&this.phase!==7&&((contacts[i]|shared[i])&(1<<j)))){
-     if(crossed&&(contacts[i]&(1<<j)))this.penalize(i,'G403 contact')
-     if(phase===7&&atTower(o)){
-      this.penalize(i,'G420')
-      if(o.docked){o.level=3;this.event(j,'G420 · awarded L3')}
-     }
+    const bit=1<<j
+    if(crossed&&(newTouch&contacts[i]&bit))this.penalize(i,'G403 contact')
+    if(phase===7&&(touch&bit)&&!(this.towerCalls[i]&bit)&&atTower(o)){
+     this.towerCalls[i]|=bit
+     this.penalize(i,'G420')
+     if(o.docked){o.level=3;this.event(j,'G420 · awarded L3')}
     }
     const key=i*6+j
     let pin=this.pins.get(key)
@@ -61,6 +64,5 @@ export class Referee {
    }
    this.previous[i]=contacts[i]|shared[i]
   }
-  this.phase=phase
  }
 }

@@ -33,3 +33,23 @@ test('MELODY counts AUTO and TELEOP speaker and amp notes, excluding traps',()=>
  assert.deepEqual(results.map(r=>r.melody),[true,false])
  assert.deepEqual(results.map(r=>r.rp),[2,1])
 })
+
+import {Referee} from '../referee.js'
+import {towerY} from '../season.js'
+
+test('G420 applies once when continuous contact reaches the tower during endgame',()=>{
+ const bots=Array.from({length:6},(_,i)=>({side:+(i>=3),x:6,y:towerY,r:.4,v:1,fouls:0,mark:-1}))
+ const score=[0,0],ref=new Referee(bots,[Array(13).fill(0),Array(13).fill(0)],score,()=>{})
+ const touching=[8,0,0,1,0,0]
+ function observe(x){
+  bots[0].x=x;bots[3].x=x+.8
+  ref.observe(7,touching)
+ }
+ observe(2.3)
+ assert.deepEqual(score,[0,0])
+ observe(1.4);observe(1.4);observe(2.3);observe(1.4)
+ assert.deepEqual(score,[15,0])
+ ref.observe(7,Array(6).fill(0))
+ observe(1.4)
+ assert.deepEqual(score,[30,0])
+})
