@@ -8,6 +8,7 @@ import {reefPresets,reefPresetBasis} from '../reef-robots.js'
 import {trainingGame,hasTraining} from '../training-games.js'
 import {createEvolution,enableHall,evaluateChallenger,playTrial,strategyRobot} from '../evolution.js'
 import {presetOf,assignDesign} from '../robots.js'
+import {startServer} from './server-helper.mjs'
 
 const presets=reefPresets(),elite=[0,1,8,2,4,3].map(i=>presets[i])
 const lineup=(robots,seed=42)=>({...structuredClone(reefscape),seed,robots:structuredClone(robots)})
@@ -210,10 +211,16 @@ test('one 2025 generation trains, exports a robot and keeps its AUTO and hardwar
  // A robot saved before CORAL pickups existed can still enter training.
  assert.equal(game.prepareRobot(reefscape.robots[0]).coralIntake,'Both')
 })
-test('2025 replay phases, clock and served files are complete',()=>{
+test('2025 replay phases, clock and served files are complete',async t=>{
  const game=trainingGame(2025)
  assert.deepEqual([0,160,200,1400,1545,1560].map(t=>game.phase(null,t)),['AUTO','Transition','TELEOP','Endgame','Assessment','Final'])
  assert.deepEqual([0,150,180,1530].map(game.clock),[15,135,135,0])
- const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8')
- for(const name of ['reef-field.js','reef-tactics.js','reef-robots.js','reef-training.js'])assert.ok(server.includes("'"+name+"'"))
+ const server=await startServer()
+ t.after(server.close)
+ for(const name of ['reef-field.js','reef-tactics.js','reef-robots.js','reef-training.js']){
+  const res=await server.send('/'+name)
+  assert.equal(res.status,200,name)
+  assert.equal(res.headers['content-type'],'text/javascript; charset=utf-8',name)
+  assert.ok(res.bytes.equals(readFileSync(new URL('../'+name,import.meta.url))),name)
+ }
 })

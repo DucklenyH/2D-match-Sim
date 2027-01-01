@@ -1,7 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
-import {readFileSync} from 'node:fs'
 import {seededRandom} from '../learn.js'
 import {crescendo,crescendoAuto,crescendoHardware,crescendoNotes,crescendoPartners,crescendoResults,crescendoSolids,crescendoStart,crescendoRoute,checkCrescendo,simulateCrescendo,toWorld} from '../crescendo.js'
 import {crescendoActions,crescendoChoice,crescendoFeatures,crescendoPolicySize,newCrescendoPolicy,validCrescendoPolicy} from '../crescendo-policy.js'
@@ -14,6 +13,7 @@ import {batch} from '../lab.ts'
 import {presetOf,assignDesign,saveDesign} from '../robots.js'
 import {createEvolution,enableHall,evaluateChallenger,generationProgress,matchesPerGeneration,playTrial} from '../evolution.js'
 import {trainingGame} from '../training-games.js'
+import {startServer} from './server-helper.mjs'
 
 const project=(changes={})=>({...structuredClone(crescendo),...changes})
 const learned=()=>{const p=project();for(const r of p.robots)r.learnedCrescendoPolicy=newCrescendoPolicy();return p}
@@ -315,12 +315,22 @@ test('a self-play generation trains learned and built-in strategies through the 
  assert.ok(used.has('learned')||used.has('default'))
  for(const {robot,policy,result} of state.entries){assert.ok(validCrescendoPolicy(policy));assert.equal(result.trials,game.trials);assert.deepEqual(game.prepareRobot(robot),robot)}
 })
-test('imitation keeps an early climb by a slow robot, and six learned robots fit in a request',()=>{
+test('imitation keeps an early climb by a slow robot, and six learned robots fit in a request',async t=>{
  const slow=lineup([0,1,2,3,4,5]).map(r=>({...r,speed:1.2,acceleration:1,dockTime:30,trapTime:15,endgame:'Trap',trapChance:.5}))
  const copies=slow.map(r=>({...r,learnedCrescendoPolicy:crescendoTraining.imitate(r,'default',seededRandom(5))}))
  for(const seed of [1,2,3])assert.deepEqual(simulateCrescendo(project({robots:copies,seed}),false),simulateCrescendo(project({robots:slow,seed}),false))
- const limit=Number(readFileSync(new URL('../server.mjs',import.meta.url),'utf8').match(/body\.length>(\d+)/)[1])
  const autoPath=Array.from({length:24},()=>({action:'shoot',x:1.2345678901234567,y:5.2345678901234567}))
  const full=copies.map(r=>({...r,autoPath,learnedCrescendoPolicy:{...r.learnedCrescendoPolicy,weights:r.learnedCrescendoPolicy.weights.map(()=>-.12345678901234567)}}))
- assert.ok(JSON.stringify({project:project({robots:full})}).length<limit)
+ const server=await startServer()
+ t.after(server.close)
+ const large=project({robots:full}),body=JSON.stringify({project:large})
+ assert.ok(body.length>50000)
+ const accepted=await server.post('/match',body)
+ assert.equal(accepted.status,200,accepted.bytes.toString())
+ assert.deepEqual(accepted.json(),JSON.parse(JSON.stringify(simulate(large))))
+ // The server's limit is 256000 characters: exactly that is read, one more is refused.
+ assert.equal((await server.post('/match',body.padEnd(256000))).status,200)
+ const refused=await server.post('/match',body.padEnd(256001))
+ assert.equal(refused.status,400)
+ assert.equal(refused.json().error,'Project too large')
 })
