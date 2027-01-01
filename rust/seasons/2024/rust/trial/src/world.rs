@@ -1,6 +1,6 @@
 //! Rules, physics and the choices open to each robot. No preferences live here:
 //! candidates are removed only when illegal or physically impossible.
-use crate::{Spec, control::Control, field::*, joint::{self, Actor, Who}};
+use crate::{Spec, control::Control, field::*, joint::{self, Actor, Who}, pressure::{self, Pressure}};
 use sim_core::traffic::{Driver, steer_in};
 use sim_core::*;
 
@@ -24,14 +24,18 @@ pub struct Physics {
     /// Robots without an amp mechanism get a modest one, `crate::ADDED_AMP`. Left out of files when off.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub all_amp: bool,
+    /// Defender, opposing traffic and touchable passes (`pressure.rs`).
+    #[serde(skip_serializing_if = "Pressure::off")]
+    pub pressure: Pressure,
 }
 impl Default for Physics {
     fn default() -> Self { Self::NORMAL }
 }
 impl Physics {
-    pub const NORMAL: Physics = Physics { feed: FEED, scatter: 1., range: 0., aim: 1., speed: 1., mid_slow: 1., all_amp: false };
+    pub const NORMAL: Physics = Physics { feed: FEED, scatter: 1., range: 0., aim: 1., speed: 1., mid_slow: 1., all_amp: false, pressure: Pressure::OFF };
 }
-const OPTIONS: [&str; 7] = ["TRIAL_FEED", "TRIAL_SCATTER", "TRIAL_RANGE", "TRIAL_AIM", "TRIAL_SPEED", "TRIAL_MID_SLOW", "TRIAL_ALL_AMP"];
+const OPTIONS: [&str; 13] = ["TRIAL_FEED", "TRIAL_SCATTER", "TRIAL_RANGE", "TRIAL_AIM", "TRIAL_SPEED", "TRIAL_MID_SLOW", "TRIAL_ALL_AMP",
+    "TRIAL_PRESSURE", "TRIAL_PRESSURE_REACT", "TRIAL_PRESSURE_HOLD", "TRIAL_PRESSURE_STAY", "TRIAL_PRESSURE_SLIP", "TRIAL_PRESSURE_BLOCK"];
 /// The name back if it looks like a physics option and would not be read as one.
 pub(crate) fn unknown_option(name: &str) -> Option<&str> {
     let big = name.to_uppercase();
@@ -55,6 +59,7 @@ pub fn physics() -> &'static Physics {
             speed: get("TRIAL_SPEED", 1.),
             mid_slow: get("TRIAL_MID_SLOW", 1.),
             all_amp: match get("TRIAL_ALL_AMP", 0.) { 0. => false, 1. => true, _ => panic!("TRIAL_ALL_AMP is 0 or 1") },
+            pressure: Pressure::read(),
         };
         assert!(p.mid_slow > 0. && p.mid_slow <= 1., "TRIAL_MID_SLOW runs from above 0 to 1");
         p
@@ -264,7 +269,9 @@ pub struct World<'a> {
     consult: [f64; 2],
     pub stats: Stats,
     contact: [[f64; 6]; 6],
-    pin: [[(f64, f64, V); 6]; 6],
+    pub(crate) pin: [[(f64, f64, V); 6]; 6],
+    pub pressure: Pressure,
+    pub press: pressure::State,
     guard: [f64; 2],
     seen: [(f64, f64, f64); 2],
     control: [&'a Control; 2],
@@ -317,7 +324,8 @@ impl<'a> World<'a> {
             lit: [[false; 3]; 2], high: [3; 2], throw: [None; 2], human: [rng(21), rng(22)],
             lots: [rng(31), rng(32)], consult: [0.; 2],
             stats: Stats::default(), contact: [[-9.; 6]; 6], pin: [[(0., 0., V::ZERO); 6]; 6],
-            guard: [0.; 2], seen: [(0., 0., 0.); 2], control, trace: trace.then(Vec::new),
+            guard: [0.; 2], seen: [(0., 0., 0.); 2], control,
+            pressure: physics().pressure, press: pressure::State::new(rng), trace: trace.then(Vec::new),
         };
         w.look();
         w.place();
@@ -558,7 +566,13 @@ impl<'a> World<'a> {
             for j in (1 - side) * 3..(1 - side) * 3 + 3 {
                 let o = &self.bots[j];
                 // Safety: let go of a pin before the count of five.
-                if o.stage.is_none() && self.pin[i][j].0 < 4. {
+                if self.pressure.on {
+                    // The defender lets go of a pin by itself. `aux` tells whether it can get in the way.
+                    if o.stage.is_none() {
+                        let (p, hit) = self.intercept(i, j);
+                        add(DEFEND, j % 3, fit(map, p), v(hit as u8 as f64, 0.), self.view(j).note as u8 as f64, 0.)
+                    }
+                } else if o.stage.is_none() && self.pin[i][j].0 < 4. {
                     let lead = o.b.p + o.b.vel * 0.4;
                     add(DEFEND, j % 3, map.clamp(lead, R), V::ZERO, o.note.is_some() as u8 as f64, 0.)
                 }
@@ -874,7 +888,7 @@ impl<'a> World<'a> {
             j.working = false; // pushed off the spot
         }
         if matches!(j.act, DEFEND | BLOCK) {
-            if t - j.since > 4. {
+            if t - j.since > 4. && !(self.pressure.on && j.act == DEFEND) {
                 return self.finish(i, true);
             }
         } else if j.act == PARK {
@@ -960,6 +974,7 @@ impl<'a> World<'a> {
                 self.notes[n] = Note::Pass { t: t + d / PASS_V + SETTLE, to, aim: j.aux };
                 self.passer[n] = Some(i);
                 self.stats.passes.push(Pass { by: i, note: n, spot: j.target, aim: j.aux, from: p, landed: None, got: None });
+                if self.pressure.on { self.launched(n, p, to, d / PASS_V + SETTLE) }
                 self.finish(i, true)
             }
             CLIMB | TRAP => {
@@ -1001,6 +1016,18 @@ impl<'a> World<'a> {
             // Steering reads the body's top speed, so partners and opponents reckon with it too.
             for b in &mut self.bots { b.b.speed = if midfield(b.b.p) { b.s.speed * mid } else { b.s.speed } }
         }
+        let on = self.pressure.on;
+        let mut hits = [false; 6];
+        if on {
+            for i in 0..6 {
+                if let Some(j) = self.bots[i].job && j.act == DEFEND {
+                    let (p, hit) = self.defend(i, &j);
+                    hits[i] = hit;
+                    let p = fit(&maps()[self.bots[i].s.tall as usize].field, p);
+                    self.bots[i].job.as_mut().unwrap().p = p
+                }
+            }
+        }
         let mut want = [V::ZERO; 6];
         for (i, slot) in want.iter_mut().enumerate() {
             let b = &mut self.bots[i];
@@ -1017,13 +1044,13 @@ impl<'a> World<'a> {
             let next = b.route.point(&map.graph, b.b.p);
             let d = b.b.p.dist(next) + b.route.remaining();
             let mut speed = if mid != 1. { b.b.speed } else { b.s.speed };
-            if j.act != DEFEND {
+            if j.act != DEFEND || on && !hits[i] {
                 // Sweep over floor notes without stopping.
                 let stop = if j.act == PICK { d + 0.25 } else { d };
                 speed = speed.min((1.5 * b.s.accel * stop).sqrt()).min(d * 6.);
             }
             *slot = (next - b.b.p).unit() * speed;
-            b.b.goal = (j.act != DEFEND).then_some(j.p);
+            b.b.goal = (j.act != DEFEND || on && !hits[i]).then_some(j.p);
         }
         for i in 0..6 {
             self.bots[i].b.want = want[i]
@@ -1046,9 +1073,13 @@ impl<'a> World<'a> {
                     o.guessed = true;
                     o.b.want = o.b.vel;
                     o.b.goal = None;
+                    if on {
+                        let s = self.view(j);
+                        (o.b.p, o.b.vel, o.b.want) = (s.p, s.vel, s.vel)
+                    }
                 }
             }
-            if let Some(k) = b.job && k.act == DEFEND {
+            if let Some(k) = b.job && k.act == DEFEND && (!on || hits[i]) {
                 d[(1 - b.side) * 3 + k.target].ignore = true
             }
             let f = &maps()[b.s.tall as usize].field;
@@ -1071,10 +1102,12 @@ impl<'a> World<'a> {
         }
         for i in 0..6 {
             for j in i + 1..6 {
+                let field = &maps()[(self.bots[i].s.tall && self.bots[j].s.tall) as usize].field;
+                let shoved = self.pressure.on && i / 3 != j / 3;
+                let pushed = shoved && self.shove(i, j, field);
                 let (l, r) = self.bots.split_at_mut(j);
                 let (a, b) = (&mut l[i], &mut r[0]);
-                let field = &maps()[(a.s.tall && b.s.tall) as usize].field;
-                let hit = field.resolve(&mut a.b, &mut b.b, 0.3).is_some();
+                let hit = if shoved { pushed } else { field.resolve(&mut a.b, &mut b.b, 0.3).is_some() };
                 let close = a.b.p.dist(b.b.p) < 2. * R + 0.03;
                 if a.side == b.side {
                     if hit { self.stats.partner[a.side] += 1 }
@@ -1133,9 +1166,10 @@ impl<'a> World<'a> {
         }
         let trying = self.bots[w].job.is_some_and(|j| !j.working && !matches!(j.act, WAIT | DEFEND | BLOCK));
         let aggressor = self.bots[o].job.is_some_and(|j| matches!(j.act, DEFEND | BLOCK));
+        let slow = self.pace(w) < 0.6;
         let q = &mut self.pin[o][w];
         if q.0 == 0. {
-            if touch && trying && aggressor && self.bots[w].b.vel.len() < 0.6 {
+            if touch && trying && aggressor && slow {
                 *q = (DT, 0., b)
             }
             return;
@@ -1197,6 +1231,7 @@ impl<'a> World<'a> {
     /// Bookkeeping of one robot after its decision. A robot that got nowhere for a second gives up.
     fn track(&mut self, i: usize) {
         let t = self.t();
+        let pace = self.pace(i);
         let b = &mut self.bots[i];
         let a = b.job.map_or(KINDS, |j| j.act);
         self.stats.ticks[b.side][a] += 1;
@@ -1204,7 +1239,7 @@ impl<'a> World<'a> {
         let ready = b.job.is_some_and(|j| j.act == PICK && b.b.p.dist(j.p) < 0.35 && matches!(self.notes[j.target], Note::Pass { .. }));
         let busy = ready || b.stage.is_some() || b.down > 0.
             || b.job.is_some_and(|j| j.working || matches!(j.act, WAIT | DEFEND | BLOCK));
-        if !busy && b.b.vel.len() < 0.1 {
+        if !busy && pace < 0.1 {
             b.still += 1;
             if b.still == 10 { self.stats.idle[b.side] += 0.5 } else if b.still > 10 { self.stats.idle[b.side] += DT }
             self.stats.longest = self.stats.longest.max(b.still as f64 * DT);
@@ -1226,6 +1261,7 @@ impl<'a> World<'a> {
         }
         if on {
             self.look();
+            if self.pressure.on { self.watch() }
             if self.tick % 5 == 0 {
                 self.humans(0);
                 self.humans(1);
@@ -1265,6 +1301,10 @@ impl<'a> World<'a> {
             if b.stage.is_none() { b.b.advance(DT, false) }
         }
         self.contacts();
+        if self.pressure.on {
+            self.lanes();
+            if on { self.measure() }
+        }
         self.flights();
         if self.auto() {
             for i in 0..6 {

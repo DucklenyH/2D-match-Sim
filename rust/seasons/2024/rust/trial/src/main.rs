@@ -2,7 +2,7 @@ use rayon::prelude::*;
 use serde_json::{Value, json};
 use sim_core::discovery::{Policy, evolve};
 use std::{fs, time::Instant};
-use trial::{ROSTER, coach_cli, control::*, draft, joint, play::*, world::*};
+use trial::{ROSTER, coach_cli, control::*, draft, joint, play::*, pressure, world::*};
 
 fn versus(a: &Control, b: &Control, seed: u32, n: u32) -> Value {
     let m: Vec<f64> = (0..n).into_par_iter().map(|k| pair(a, b, seed + k)).collect();
@@ -33,7 +33,7 @@ fn profile(a: &Control, b: &Control, seed: u32, n: u32) -> Value {
         "amp_windows": sum(&|s, i| s.windows[i][0] as f64), "amplified_notes": sum(&|s, i| s.windows[i][1] as f64),
         "relays_completed": sum(&|s, i| s.relays[i] as f64), "passes_recovered": sum(&|s, i| s.passes_got[i] as f64), "passes_stolen": sum(&|s, i| s.theft[i] as f64)})
 }
-/// zero | cycle | relay | guard | joint side[!nopairs][!nopass] | file.json[@generation][!bias][!act:amp,pass][!in:9,10]
+/// zero | cycle | relay | guard | dedicated | joint side[!nopairs][!nopass] | file.json[@generation][!bias][!act:amp,pass][!in:9,10]
 fn load(name: &str) -> Control {
     let mut parts = name.split('!');
     let mut c = base(parts.next().unwrap());
@@ -74,6 +74,7 @@ fn base(name: &str) -> Control {
         "cycle" => Control::Manual(Style::Cycle),
         "relay" => Control::Manual(Style::Relay),
         "guard" => Control::Manual(Style::Guard),
+        "dedicated" => Control::Manual(Style::Dedicated),
         f => {
             // file.json, or file.json@generation
             let (f, g) = f.split_once('@').map_or((f, None), |(a, b)| (a, Some(b.parse::<usize>().unwrap())));
@@ -118,6 +119,7 @@ fn main() {
             fs::write(&a[2], serde_json::to_string(&rows).unwrap()).unwrap();
         }
         Some("profile") => println!("{:#}", profile(&load(&a[1]), &load(&a[2]), num(3, 1), num(4, 60))),
+        Some("pressure") => println!("{:#}", pressure::calibrate(num(1, 620000), num(2, 60))),
         Some("train") => {
             let (out, seed, gens, pop, pairs) = (&a[1], num(2, 2024), num(3, 30) as usize, num(4, 16) as usize, num(5, 8) as usize);
             assert!(!fs::exists(out).unwrap(), "refusing to overwrite {out}");
@@ -127,7 +129,7 @@ fn main() {
             let changes = h.windows(2).filter(|w| w[0] != w[1]).count();
             println!("{out}: seed {seed}, {gens} generations, population {pop}, {pairs} pairs, {changes} accepted");
         }
-        _ => println!("trace A B seed | versus A B seed pairs | profile A B seed pairs | train out seed generations population pairs [start] | coach ..."),
+        _ => println!("trace A B seed | versus A B seed pairs | profile A B seed pairs | train out seed generations population pairs [start] | pressure seed pairs | coach ..."),
     }
     eprintln!("{:.1}s", clock.elapsed().as_secs_f64());
 }

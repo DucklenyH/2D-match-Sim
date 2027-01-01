@@ -352,8 +352,8 @@ fn other_physics_need_permission() {
     // Permission without a change: the option did not arrive.
     assert_eq!(ask(None, Physics::NORMAL, true), None);
     assert_eq!(ask(Some(amps), amps, true), None);
-    for name in ["TRIAL_ALL_AMPS", "TRIAL_ALLAMP", "trial_x", "TRIAL_"] { assert_eq!(unknown_option(name), Some(name)) }
-    for name in ["TRIAL_ALL_AMP", "TRIAL_FEED", "PATH", "MY_TRIAL_X"] { assert_eq!(unknown_option(name), None) }
+    for name in ["TRIAL_ALL_AMPS", "TRIAL_ALLAMP", "trial_x", "TRIAL_", "TRIAL_PRESSURES"] { assert_eq!(unknown_option(name), Some(name)) }
+    for name in ["TRIAL_ALL_AMP", "TRIAL_FEED", "TRIAL_PRESSURE", "TRIAL_PRESSURE_HOLD", "PATH", "MY_TRIAL_X"] { assert_eq!(unknown_option(name), None) }
     assert_eq!(unknown_option("trial_all_amp").is_none(), cfg!(windows));
 }
 /// The whole command in a process of its own: options that cannot be meant stop it before any match.

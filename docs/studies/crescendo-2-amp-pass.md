@@ -63,7 +63,7 @@ Panel 973000-973399, 400 colour-swapped fixtures, opened once after all twelve r
 
 ## Commands
 Program: `trial` from commit `849bf84`, SHA-256 `2900a8baea404630ba69bf0e616bf3f95a2486173b68832ba6eb49836ae93316`, in `simulation-results/studies/crescendo-2-amp-pass/`.
-`queue.py` there runs everything with `TRIAL_ALL_AMP=1` and no other `TRIAL_` variable, and resumes when started again. For pair 61:
+`run_queue.py` there runs everything with `TRIAL_ALL_AMP=1` and no other `TRIAL_` variable, and resumes when started again. For pair 61:
 
 ```
 S=sources/s41.coach.json
