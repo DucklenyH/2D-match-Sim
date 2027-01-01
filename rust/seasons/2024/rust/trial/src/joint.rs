@@ -65,6 +65,41 @@ pub fn relay_founder(h: Habits, s: RelayStart) -> Policy {
     weights[PICK * width + 1 + FLYING] = s.catch;
     policy(weights)
 }
+/// Recorded change of a source's weights before training goes on. Every number is added to what the source has learned,
+/// then held within 8. Like the relay start it only moves the starting point.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Nudge {
+    /// Which weights the numbers below move. See `nudged`.
+    pub version: u32,
+    /// As in `RelayStart`: half to PASS with a partner at the landing, half to MEET where a partner's note lands.
+    pub relay: f64,
+    /// As in `RelayStart`.
+    pub catch: f64,
+    /// Value of any pass.
+    pub pass: f64,
+    /// Value of a pass by where the thrower stands now: plus this at the far wall, nothing at the centre line, minus this at home.
+    pub far: f64,
+}
+pub const NUDGE: u32 = 1;
+/// Single input: the robot's distance from its own wall, from -1 to 1.
+const AWAY: usize = 20;
+/// Version 1: five linear weights, all of them in `passing_weights`. Everything else stays exactly.
+pub fn nudged(p: &Policy, n: &Nudge) -> Policy {
+    assert_eq!(n.version, NUDGE, "unknown version of the nudge");
+    assert!([n.relay, n.catch, n.pass, n.far].iter().all(|x| (0. ..=8.).contains(x)), "a nudge runs from 0 to 8");
+    let width = 3 * JOINT_WIDTH + 5;
+    let mut weights = p.weights().to_vec();
+    for (k, by) in [
+        ((KINDS + PASS) * width + 1 + FEEDS, n.relay / 2.),
+        ((KINDS + MEET) * width + 1 + FED, n.relay / 2.),
+        (PICK * width + 1 + FLYING, n.catch),
+        (PASS * width, n.pass),
+        (PASS * width + 1 + AWAY, n.far),
+    ] {
+        if by != 0. { weights[k] = (weights[k] + by).clamp(-8., 8.) }
+    }
+    policy(weights)
+}
 /// The starting weights treat every robot job alike, passing and awaiting a pass included.
 pub fn founder(h: Habits) -> Policy {
     let width = 3 * JOINT_WIDTH + 5;

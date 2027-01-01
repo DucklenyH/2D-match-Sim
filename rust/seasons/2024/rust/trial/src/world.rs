@@ -31,9 +31,21 @@ impl Default for Physics {
 impl Physics {
     pub const NORMAL: Physics = Physics { feed: FEED, scatter: 1., range: 0., aim: 1., speed: 1., mid_slow: 1., all_amp: false };
 }
+const OPTIONS: [&str; 7] = ["TRIAL_FEED", "TRIAL_SCATTER", "TRIAL_RANGE", "TRIAL_AIM", "TRIAL_SPEED", "TRIAL_MID_SLOW", "TRIAL_ALL_AMP"];
+/// The name back if it looks like a physics option and would not be read as one.
+pub(crate) fn unknown_option(name: &str) -> Option<&str> {
+    let big = name.to_uppercase();
+    // Windows reads names in any case.
+    let read = if cfg!(windows) { big.as_str() } else { name };
+    (big.starts_with("TRIAL_") && !OPTIONS.contains(&read)).then_some(name)
+}
 pub fn physics() -> &'static Physics {
     static P: std::sync::OnceLock<Physics> = std::sync::OnceLock::new();
     P.get_or_init(|| {
+        // A misspelt name must not leave the game normal unnoticed.
+        for (name, _) in std::env::vars_os() {
+            if let Some(n) = unknown_option(&name.to_string_lossy()) { panic!("{n} is not a physics option. Known: {}", OPTIONS.join(", ")) }
+        }
         let get = |k: &str, d: f64| std::env::var(k).map_or(d, |v| v.parse().expect("number"));
         let p = Physics {
             feed: get("TRIAL_FEED", FEED),

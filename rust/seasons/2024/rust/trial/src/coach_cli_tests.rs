@@ -271,3 +271,130 @@ fn blocked_passes_leave_other_jobs_alone() {
     assert!(thrown(&fond) > 10);
     assert_eq!(thrown(&cut), 0);
 }
+
+/// Exactly five weights move, all of them about passing, and never beyond 8.
+#[test]
+fn a_nudge_moves_five_weights() {
+    let source = load(S41).champions.pop().unwrap();
+    let n = Nudge { version: NUDGE, relay: 3., catch: 0.5, pass: 2., far: 1. };
+    let places = [(KINDS + PASS, Some(FEEDS), 1.5), (KINDS + MEET, Some(FED), 1.5), (PICK, Some(FLYING), 0.5), (PASS, None, 2.), (PASS, Some(20), 1.)]
+        .map(|(row, input, by)| (row * ROW + input.map_or(0, |k| k + 1), by));
+    let out = nudged(&source, &n);
+    for (k, (a, b)) in source.weights().iter().zip(out.weights()).enumerate() {
+        match places.iter().find(|p| p.0 == k) {
+            Some((_, by)) => { assert!(passing_weights()[k]); assert_eq!(*b, (a + by).clamp(-8., 8.)) }
+            None => assert_eq!(a.to_bits(), b.to_bits(), "weight {k}"),
+        }
+    }
+    assert_eq!(bits(&nudged(&source, &Nudge { version: NUDGE, ..Nudge::default() })), bits(&source));
+    let most = Nudge { version: NUDGE, relay: 8., catch: 8., pass: 8., far: 8. };
+    let twice = nudged(&nudged(&source, &most), &most);
+    assert!(places.iter().all(|(k, _)| (0. ..=8.).contains(&twice.weights()[*k])) && twice.weights()[PASS * ROW] == 8.);
+    for bad in [Nudge { version: 2, ..n }, Nudge { pass: -1., ..n }, Nudge { far: 9., ..n }] { assert!(std::panic::catch_unwind(|| nudged(&source, &bad)).is_err()) }
+    // The far weight judges where the robot stands, alike for both colours.
+    let c = Control::Joint(source.clone());
+    for side in 0..2 {
+        let mut w = World::new(crate::draft(610_080).map(|k| &crate::ROSTER[k]), [&c, &c], 610_080, false);
+        w.set_clock(AUTO + GAP + 200);
+        for x in [2., 8.27, 14.] {
+            w.bots[side * 3].b.p = crate::field::own(side, sim_core::v(x, 2.));
+            let o = w.options(side * 3).into_iter().find(|o| o.act == PASS).unwrap();
+            assert!((single(&w, &o)[20] - (x / 8.27 - 1.)).abs() < 1e-9)
+        }
+    }
+}
+#[test]
+fn a_nudged_start_is_recorded() {
+    let dir = folder("nudge");
+    let n = Nudge { version: NUDGE, relay: 0., catch: 0., pass: 5., far: 2. };
+    let seed = 610_065;
+    let begin = |n| origin_with(S41, false, false, n);
+    let s = train(true, &dir, seed, begin(Some(n)), true, tiny());
+    let source = load(S41).champions.pop().unwrap();
+    assert_eq!(bits(&s.champions[0]), bits(&nudged(&source, &n)));
+    let s = load(dir.join(format!("s{seed}.coach.json")).to_str().unwrap());
+    assert_eq!(s.from.as_ref().unwrap().nudge, Some(n));
+    // Fixed weights are the source's in every champion, nudge or not.
+    for p in &s.champions { for (k, f) in passing_weights().iter().enumerate() { assert!(*f || p.weights()[k].to_bits() == source.weights()[k].to_bits()) } }
+    let header = fs::read_to_string(dir.join(format!("s{seed}.journal.json"))).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&header).unwrap()["from"]["nudge"], json!(n));
+    // The journal continues with the same nudge only, and in the same physics only.
+    fs::remove_file(dir.join(format!("s{seed}.coach.json"))).unwrap();
+    let refused = |n| std::panic::catch_unwind(|| train(true, &dir, seed, begin(n), true, tiny())).is_err();
+    assert!(refused(None) && refused(Some(Nudge { pass: 4., ..n })));
+    let mut other: Value = serde_json::from_str(&header).unwrap();
+    other["physics"] = json!(Physics { all_amp: true, ..Physics::NORMAL });
+    fs::write(dir.join(format!("s{seed}.journal.json")), serde_json::to_string_pretty(&other).unwrap()).unwrap();
+    assert!(refused(Some(n)));
+    fs::remove_dir_all(dir).unwrap()
+}
+/// Nothing about the new options is written when they are not used, so older journals still continue.
+#[test]
+fn a_plain_start_is_written_as_before() {
+    let Start::From(_, _, o) = origin(S41, false) else { unreachable!() };
+    let v = json!(o);
+    let mut keys: Vec<&String> = v.as_object().unwrap().keys().collect();
+    keys.sort();
+    assert_eq!(keys, ["champion", "file", "fixture_seeds", "sha256"])
+}
+#[test]
+fn other_physics_need_permission() {
+    let amps = Physics { all_amp: true, ..Physics::NORMAL };
+    let ask = |old, now, allowed| std::panic::catch_unwind(|| changed_physics("x", old, now, allowed)).ok();
+    assert_eq!(ask(Some(amps), amps, false), Some(None));
+    assert_eq!(ask(None, Physics::NORMAL, false), Some(None));
+    // The option was forgotten, in either direction.
+    assert_eq!(ask(Some(amps), Physics::NORMAL, false), None);
+    assert_eq!(ask(None, amps, false), None);
+    // Allowed on purpose, and the former physics are kept.
+    assert_eq!(ask(None, amps, true), Some(Some(Physics::NORMAL)));
+    assert_eq!(ask(Some(amps), Physics::NORMAL, true), Some(Some(amps)));
+    // Permission without a change: the option did not arrive.
+    assert_eq!(ask(None, Physics::NORMAL, true), None);
+    assert_eq!(ask(Some(amps), amps, true), None);
+    for name in ["TRIAL_ALL_AMPS", "TRIAL_ALLAMP", "trial_x", "TRIAL_"] { assert_eq!(unknown_option(name), Some(name)) }
+    for name in ["TRIAL_ALL_AMP", "TRIAL_FEED", "PATH", "MY_TRIAL_X"] { assert_eq!(unknown_option(name), None) }
+    assert_eq!(unknown_option("trial_all_amp").is_none(), cfg!(windows));
+}
+/// The whole command in a process of its own: options that cannot be meant stop it before any match.
+#[test]
+fn misspelt_options_stop_a_run() {
+    if std::env::var("LEARN_FOR_TEST").is_ok() {
+        let dir = std::env::var("LEARN_FOR_TEST").unwrap();
+        // Too few calls for a run, so that one that gets past the checks stops as well, but says something else.
+        let mut args: Vec<String> = ["joint", &dir, "610066", "50", &format!("+from={S41}")].map(String::from).into();
+        args.extend(std::env::var("LEARN_MORE").unwrap().split_whitespace().map(String::from));
+        learn(&args);
+        return
+    }
+    let dir = folder("options");
+    let run = |option: &str, more: &str| {
+        let out = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "coach_cli::tests::misspelt_options_stop_a_run", "--nocapture"])
+            .env("LEARN_FOR_TEST", &dir).env("LEARN_MORE", more).env(option, "1").output().unwrap();
+        assert!(!out.status.success());
+        String::from_utf8_lossy(&out.stderr).to_string()
+    };
+    std::thread::scope(|t| {
+        t.spawn(|| assert!(run("TRIAL_ALL_AMPS", "+physics=changed").contains("TRIAL_ALL_AMPS is not a physics option")));
+        t.spawn(|| assert!(run("TRIAL_ALL_AMP", "").contains("give +physics=changed")));
+        t.spawn(|| assert!(run("TRAIL_ALL_AMP", "+physics=changed").contains("Is a TRIAL_ option missing?")));
+        t.spawn(|| assert!(run("TRIAL_ALL_AMP", "+physics=changed +pass=5").contains("need at least 4 snapshots")));
+    });
+    fs::remove_dir_all(dir).unwrap()
+}
+#[test]
+fn trial_changes_are_the_searchs_own() {
+    let centre = nudged(&load(S42).champions.pop().unwrap(), &Nudge { version: NUDGE, pass: 5., ..Nudge::default() });
+    let tried = trial_changes(&centre, 610_067, 8);
+    let free = passing_weights();
+    for pair in &tried { for p in pair { for (k, f) in free.iter().enumerate() { assert!(*f || p.weights()[k] == centre.weights()[k]) } } }
+    // Opposite changes of the size that training uses.
+    let scale = |k: usize| if [0, JOINT_WIDTH + 1, 2 * JOINT_WIDTH + 3].contains(&(k % ROW)) { 0.55 } else { 1. / (JOINT_WIDTH as f64).sqrt() };
+    let (mut sum, mut n) = (0., 0.);
+    for [p, q] in &tried { for k in (0..free.len()).filter(|k| free[*k]) {
+        let (a, b, c) = (p.weights()[k], q.weights()[k], centre.weights()[k]);
+        if a.abs() < 8. && b.abs() < 8. { assert!((a + b - 2. * c).abs() < 1e-9); sum += ((a - c) / scale(k)).powi(2); n += 1. }
+    } }
+    assert!(((sum / n as f64).sqrt() - EsConfig::for_budget(60_000, 0.).sigma).abs() < 0.01);
+    assert_ne!(tried[0], tried[1])
+}
