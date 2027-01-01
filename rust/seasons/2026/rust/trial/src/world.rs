@@ -74,6 +74,8 @@ pub struct Physics {
     pub trench_fix: bool,
     /// A joint coach whose policy has the two rows for it is offered MARK with the target ZONE.
     pub zone_job: bool,
+    /// A marker has no right of way over the robot it marks. Otherwise that robot always gives way.
+    pub equal_way: bool,
 }
 impl Default for Physics {
     fn default() -> Self {
@@ -100,11 +102,12 @@ impl Default for Physics {
             low: false,
             trench_fix: false,
             zone_job: false,
+            equal_way: false,
         }
     }
 }
 /// Settings of the coach commands, each with its range.
-pub const SETTINGS: [(&str, std::ops::RangeInclusive<f64>); 18] = [
+pub const SETTINGS: [(&str, std::ops::RangeInclusive<f64>); 19] = [
     ("TRIAL26_MOVING_SHOTS", 0. ..=1.),
     ("TRIAL26_COLLECT_SHOTS", 0. ..=1.),
     ("TRIAL26_BRACE_DISTANCE", 0. ..=20.),
@@ -123,6 +126,7 @@ pub const SETTINGS: [(&str, std::ops::RangeInclusive<f64>); 18] = [
     ("TRIAL26_MARK_ZONE", 0. ..=1.),
     ("TRIAL26_TRENCH_FIX", 0. ..=1.),
     ("TRIAL26_ZONE_JOB", 0. ..=1.),
+    ("TRIAL26_EQUAL_WAY", 0. ..=1.),
 ];
 impl Physics {
     /// Normal physics with the given settings changed. A misspelt or impossible setting is an error.
@@ -154,6 +158,7 @@ impl Physics {
                 "TRIAL26_MARK_ZONE" => p.mark_zone = on()?,
                 "TRIAL26_TRENCH_FIX" => p.trench_fix = on()?,
                 "TRIAL26_ZONE_JOB" => p.zone_job = on()?,
+                "TRIAL26_EQUAL_WAY" => p.equal_way = on()?,
                 _ => unreachable!(),
             }
         }
@@ -1166,9 +1171,9 @@ impl<'a> World<'a> {
             for j in 0..6 {
                 if i / 3 != j / 3 {
                     d[j].guessed = true;
-                    // A marker seeks contact. Others drive as if a marker will not yield.
+                    // A marker seeks contact. Others drive as if a marker will not yield, unless the right of way is equal.
                     d[j].ignore = self.bots[i].mark == Some(j);
-                    d[j].priority = (self.bots[j].mark == Some(i)) as i32;
+                    d[j].priority = (self.bots[j].mark == Some(i) && !self.physics.equal_way) as i32;
                 }
             }
             let tall = self.hw[i].tall;
