@@ -15,10 +15,10 @@
 //! AUTO shift winner), normalized to `[-1, 1]`, and 180-degree rotation invariant.
 //! No feature identifies a preferred role or strategy name.
 use crate::coach::{self, APART, Habits, KEEPS, WIDTH, bit, goes, safe_window, unit};
-use crate::decide::{self, Cand};
+use crate::decide::{self, Cand, Loose};
 use crate::field::*;
 use crate::world::*;
-use sim_core::{Random, V, discovery::Policy, v};
+use sim_core::{Random, V, discovery::{PairRow, Policy, Start, WIDE, Wide}};
 
 /// Number of rows in a full joint coach policy (`0..ACTIONS` individual, `ACTIONS..2*ACTIONS` pairs).
 pub const POLICY_ROWS: usize = 2 * ACTIONS;
@@ -128,16 +128,9 @@ struct PairContext {
 }
 
 impl PairContext {
-    fn new(w: &World, side: usize) -> Self {
+    fn new(w: &World, side: usize, loose: &Loose) -> Self {
         let foe = 1 - side;
-        let (mut chute, mut middle) = ([0.; 2], 0.);
-        for b in &w.balls {
-            match b.st {
-                St::Chute(s) => chute[s as usize] += 1.,
-                St::Floor if (BACK..W - BACK).contains(&b.p.x) => middle += 1.,
-                _ => {}
-            }
-        }
+        let (chute, middle) = (loose.chute.map(|n| n as f64), loose.middle as f64);
         let left = if w.auto() { w.left() / 20. } else { w.left() / 140. } * 2. - 1.;
         let endgame = if w.auto() { 0. } else { 1. - (w.left() / 30.).min(1.) };
         let team = [
@@ -239,16 +232,11 @@ struct Meta {
 }
 
 impl Meta {
-    fn from_cand(w: &World, bot: usize, c: &Cand) -> Self {
-        let dest = if c.action <= OUTPOST {
-            w.place(bot, Choice { action: c.action, target: c.target })
-        } else {
-            rel(bot / 3, v(R + 0.03, 0.66))
-        };
+    fn from_cand(w: &World, c: &Cand) -> Self {
         Self {
             action: c.action,
             target: c.target,
-            dest,
+            dest: c.at,
             travel: c.travel,
             work: c.work,
             qty: c.qty,
@@ -258,14 +246,147 @@ impl Meta {
     }
 }
 
+/// Input groups of eight that differ from pair to pair: inputs 8 to 47.
+const GROUPS: usize = 5;
+/// Place of a pair input in them.
+const fn slot(k: usize) -> usize {
+    k - 8
+}
+/// Proposals of one robot by column, four to a block. A last block that is not full repeats its first proposal.
+struct Block {
+    job: [usize; WIDE],
+    target: [u8; WIDE],
+    goes: [bool; WIDE],
+    dest: [Wide; 2],
+    /// The destination in the alliance's own view.
+    rel: [Wide; 2],
+    travel: Wide,
+    end: Wide,
+    same: Wide,
+    qty: Wide,
+    long: Wide,
+    win: Wide,
+}
+impl Block {
+    fn of(side: usize, list: &[Meta]) -> Vec<Self> {
+        list.chunks(WIDE).map(|m| {
+            let m: [&Meta; WIDE] = std::array::from_fn(|n| m.get(n).unwrap_or(&m[0]));
+            let rel = m.map(|m| rel(side, m.dest));
+            Block {
+                job: m.map(|m| m.action as usize),
+                target: m.map(|m| m.target),
+                goes: m.map(|m| goes(m.action)),
+                dest: [m.map(|m| m.dest.x), m.map(|m| m.dest.y)],
+                rel: [rel.map(|p| p.x), rel.map(|p| p.y)],
+                travel: m.map(|m| m.travel),
+                end: m.map(|m| m.travel + m.work),
+                same: m.map(|m| bit(m.same)),
+                qty: m.map(|m| unit(m.qty / 30.)),
+                long: m.map(|m| unit(m.travel / 6.)),
+                win: m.map(|m| m.win),
+            }
+        }).collect()
+    }
+}
+fn each(f: impl FnMut(usize) -> f64) -> Wide {
+    std::array::from_fn(f)
+}
+impl PairContext {
+    fn rows<'p>(&self, p: &'p Policy) -> [PairRow<'p, GROUPS>; ACTIONS] {
+        std::array::from_fn(|k| p.pair_row(ACTIONS + k, &self.team[3..]))
+    }
+    /// What each proposal of robot `i` (rows) gains from each one of robot `j` (columns, padded to whole blocks). The
+    /// inputs are those of `fill`.
+    fn gains(&self, rows: &[PairRow<GROUPS>; ACTIONS], i: usize, a: &[Meta], j: usize, b: &[Block]) -> Vec<Wide> {
+        let apart = |p: V, d: &Block| each(|n| { let (x, y) = (p.x - d.dest[0][n], p.y - d.dest[1][n]); (x * x + y * y).sqrt() });
+        // Inputs that do not depend on the proposal of `i`.
+        let mut fixed = [0.; WIDTH];
+        fixed[pf::BOT_DIST] = unit(self.pos[i].dist(self.pos[j]) / 10. * 2. - 1.);
+        fixed[pf::I_LOAD_FRAC] = self.load_frac[i];
+        fixed[pf::J_LOAD_FRAC] = self.load_frac[j];
+        fixed[pf::SPEED_DIFF] = unit((self.speed[i] - self.speed[j]) / 2.);
+        fixed[pf::SHOOT_DIFF] = unit((self.shoot[i] - self.shoot[j]) / 6.);
+        fixed[pf::HOPPER_DIFF] = unit((self.hopper[i] - self.hopper[j]) / 30.);
+        fixed[pf::CLIMB_DIFF] = unit(self.climb_ok[i] - self.climb_ok[j]);
+        fixed[pf::I_TALL] = self.tall[i];
+        fixed[pf::J_TALL] = self.tall[j];
+        fixed[pf::I_TURRET] = self.turret[i];
+        fixed[pf::J_TURRET] = self.turret[j];
+        fixed[pf::ZONE_STOCK_OWN..WIDTH].copy_from_slice(&self.team);
+        let mut sets: Vec<[[Wide; 8]; GROUPS]> = b.iter().map(|d| {
+            let mut x = [[[0.; WIDE]; 8]; GROUPS];
+            let flat = x.as_flattened_mut();
+            for (k, v) in flat.iter_mut().enumerate() { *v = [fixed[k + 8]; WIDE] }
+            flat[slot(pf::J_DEST_TO_I_POS)] = apart(self.pos[i], d).map(|d| unit(d / 10. * 2. - 1.));
+            flat[slot(pf::J_SAME)] = d.same;
+            flat[slot(pf::J_QTY)] = d.qty;
+            flat[slot(pf::J_TRAVEL)] = d.long;
+            flat[slot(pf::J_HUB_WIN)] = d.win;
+            x
+        }).collect();
+        let mut starts: Vec<Start> = vec![[[[0.; WIDE]; 8]; 3]; b.len()];
+        let mut job = usize::MAX;
+        let mut out = Vec::with_capacity(a.len() * b.len());
+        for m in a {
+            let row = &rows[m.action as usize];
+            if m.action as usize != job {
+                job = m.action as usize;
+                starts.iter_mut().zip(b).for_each(|(start, d)| row.start(&d.job, start))
+            }
+            let (travel, end, moves, at) = (m.travel, m.travel + m.work, goes(m.action), rel(self.side, m.dest));
+            let mine = [
+                (pf::I_DEST_TO_J_POS, unit(m.dest.dist(self.pos[j]) / 10. * 2. - 1.)),
+                (pf::I_SAME, bit(m.same)),
+                (pf::I_QTY, unit(m.qty / 30.)),
+                (pf::I_TRAVEL, unit(travel / 6.)),
+                (pf::I_HUB_WIN, m.win),
+            ];
+            for ((d, x), start) in b.iter().zip(&mut sets).zip(&starts) {
+                let far = apart(m.dest, d);
+                let overlap = far.map(|d| d < 2. * R);
+                let flat = x.as_flattened_mut();
+                let mut set = |k: usize, v: Wide| flat[slot(k)] = v;
+                set(pf::SAME_JOB_TARGET, each(|n| bit(job == d.job[n] && m.target == d.target[n])));
+                set(pf::DEST_DIST, far.map(|d| unit(d / 10. * 2. - 1.)));
+                set(pf::DEST_OVERLAP, overlap.map(bit));
+                set(pf::DEST_NEAR, far.map(|d| bit(d < 1.8)));
+                set(pf::ARRIVAL_CLASH, if !moves || !overlap.contains(&true) { [0.; WIDE] } else {
+                    each(|n| if d.goes[n] && overlap[n] { (1. - (travel - d.travel[n]).abs() / APART).max(0.) } else { 0. })
+                });
+                set(pf::TRAVEL_DIFF, each(|n| unit((travel - d.travel[n]) / 6.)));
+                set(pf::FINISH_DIFF, each(|n| unit((end - d.end[n]) / 8.)));
+                set(pf::WINDOW_OVERLAP, each(|n| unit((end.min(d.end[n]) - travel.max(d.travel[n])).max(0.) / 6.)));
+                set(pf::SEQ_GAP, each(|n| unit((d.travel[n] - end) / 6.)));
+                set(pf::DX_DEST, each(|n| unit((at.x - d.rel[0][n]) / W)));
+                set(pf::DY_DEST, each(|n| unit((at.y - d.rel[1][n]) / H)));
+                for (k, v) in mine { set(k, [v; WIDE]) }
+                out.push(row.score(start, x))
+            }
+        }
+        out
+    }
+    /// Both directed values together, for every proposal of robot `i` (rows) with every one of robot `j`.
+    fn table(&self, rows: &[PairRow<GROUPS>; ACTIONS], i: usize, a: &[Meta], j: usize, b: &[Meta]) -> Vec<f64> {
+        let (ba, bb) = (Block::of(self.side, a), Block::of(self.side, b));
+        let (mine, yours) = (self.gains(rows, i, a, j, &bb), self.gains(rows, j, b, i, &ba));
+        let (mine, yours) = (mine.as_flattened(), yours.as_flattened());
+        let (across, down) = (WIDE * bb.len(), WIDE * ba.len());
+        let mut out = Vec::with_capacity(a.len() * b.len());
+        for k in 0..a.len() {
+            out.extend((0..b.len()).map(|n| mine[k * across + n] + yours[n * down + k]))
+        }
+        out
+    }
+}
+
 /// Directed pair-interaction input vector for `(bot_i, a)` observing proposed `(bot_j, b)`
 /// on the same alliance. Primarily for inspection and tests.
 pub fn pair_inputs(w: &World, bot_i: usize, a: &Cand, bot_j: usize, b: &Cand) -> [f64; WIDTH] {
     let side = bot_i / 3;
     assert_eq!(side, bot_j / 3, "pair_inputs requires teammates");
-    let ctx = PairContext::new(w, side);
-    let ma = Meta::from_cand(w, bot_i, a);
-    let mb = Meta::from_cand(w, bot_j, b);
+    let ctx = PairContext::new(w, side, &Loose::count(w));
+    let ma = Meta::from_cand(w, a);
+    let mb = Meta::from_cand(w, b);
     let mut x = [0.; WIDTH];
     ctx.fill(bot_i % 3, &ma, bot_j % 3, &mb, &mut x);
     x
@@ -305,10 +426,13 @@ pub fn continuation_candidate(w: &World, i: usize) -> Cand {
 /// only hidden because a partner previously held the matching passage (G419 is enforced
 /// across proposed assignments jointly by `joint_allowed`).
 pub fn joint_candidates(w: &World, i: usize) -> Vec<Cand> {
+    joint_candidates_with(w, i, &Loose::count(w))
+}
+fn joint_candidates_with(w: &World, i: usize, loose: &Loose) -> Vec<Cand> {
     if matches!(w.bots[i].tower, Tower::Leaving { .. }) {
         return vec![continuation_candidate(w, i)];
     }
-    let mut list = decide::candidates(w, i);
+    let mut list = decide::candidates_with(w, i, loose);
     decide::add_joint_blocks(w, i, &mut list);
     list
 }
@@ -339,10 +463,10 @@ pub fn assign_joint(
 ) -> Option<Assignment> {
     assert!(limit > 0);
     if use_pairs {
-        assert!(p.validate(POLICY_ROWS, WIDTH), "joint policy with pairs must have 2*ACTIONS rows x WIDTH features");
+        assert!(p.fits(POLICY_ROWS, WIDTH), "joint policy with pairs must have 2*ACTIONS rows x WIDTH features");
     } else {
         assert!(
-            p.validate(ACTIONS, WIDTH) || p.validate(POLICY_ROWS, WIDTH),
+            p.fits(ACTIONS, WIDTH) || p.fits(POLICY_ROWS, WIDTH),
             "joint policy without pairs must have ACTIONS or 2*ACTIONS rows x WIDTH features"
         );
     }
@@ -350,24 +474,20 @@ pub fn assign_joint(
         return None;
     }
 
+    let loose = Loose::count(w);
     let own: [Vec<f64>; 3] = std::array::from_fn(|k| {
         let bot = side * 3 + k;
-        coach::inputs(w, bot, &lists[k])
-            .iter()
+        coach::inputs_with(w, bot, &lists[k], &loose)
             .zip(&lists[k])
             .map(|(x, c)| {
-                let v = p.score_lanes(c.action as usize, x);
+                let v = p.score_lanes(c.action as usize, &x);
                 debug_assert!(v.is_finite());
                 v
             })
             .collect()
     });
-    let meta: [Vec<Meta>; 3] = std::array::from_fn(|k| {
-        let bot = side * 3 + k;
-        lists[k].iter().map(|c| Meta::from_cand(w, bot, c)).collect()
-    });
-    let ctx = if use_pairs { Some(PairContext::new(w, side)) } else { None };
-    assign_with_precomputed(lists, &own, &meta, ctx.as_ref(), p, limit, rng)
+    let ctx = if use_pairs { Some(PairContext::new(w, side, &loose)) } else { None };
+    assign_with_precomputed(w, lists, &own, ctx.as_ref(), p, limit, rng)
 }
 
 /// Original indices that the bounded search keeps for one robot, given each option's own value.
@@ -378,14 +498,12 @@ pub(crate) fn shortlist(list: &[Cand], own: &[f64], limit: usize, rng: &mut Rand
     // Reserve continuation if present; otherwise pick a seeded random candidate first
     // so neutral founders do not bias toward the first target in the map.
     let first = list.iter().position(|c| c.same).unwrap_or_else(|| rng.index(list.len()));
-    let mut order: Vec<(usize, f64)> = (0..list.len()).map(|a| (a, rng.draw())).collect();
-    order.sort_unstable_by(|&(a, u), &(b, v)| {
-        own[b].total_cmp(&own[a]).then_with(|| u.total_cmp(&v))
-    });
+    let draws: Vec<f64> = list.iter().map(|_| rng.draw()).collect();
+    let order = ranking(own, &draws);
     let mut selected = vec![false; list.len()];
     let mut represented = [false; ACTIONS];
     selected[first] = true;
-    for &(a, _) in &order {
+    for &a in &order {
         let kind = list[a].action as usize;
         if !represented[kind] {
             selected[a] = true;
@@ -393,7 +511,7 @@ pub(crate) fn shortlist(list: &[Cand], own: &[f64], limit: usize, rng: &mut Rand
         }
     }
     let mut count = selected.iter().filter(|&&v| v).count();
-    for (a, _) in order {
+    for a in order {
         if count >= limit {
             break;
         }
@@ -405,10 +523,29 @@ pub(crate) fn shortlist(list: &[Cand], own: &[f64], limit: usize, rng: &mut Rand
     (0..list.len()).filter(|&a| selected[a]).collect()
 }
 
+/// Indices from the best own value down, equal ones by draw.
+fn ranking(own: &[f64], draws: &[f64]) -> Vec<usize> {
+    // One whole number per option, much faster to sort: the value with its order reversed (as in `f64::total_cmp`),
+    // the draw, which is a multiple of 2^-32, and the index.
+    let mut keys: Vec<u128> = own.iter().zip(draws).enumerate().map(|(a, (v, u))| {
+        let bits = v.to_bits() as i64;
+        let up = (bits ^ ((bits >> 63) as u64 >> 1) as i64) as u64 ^ 1 << 63;
+        (!up as u128) << 64 | ((u * 4294967296.) as u128) << 32 | a as u128
+    }).collect();
+    keys.sort_unstable();
+    if keys.windows(2).all(|k| k[0] >> 32 != k[1] >> 32) {
+        return keys.iter().map(|&k| k as u32 as usize).collect();
+    }
+    // Equal value and draw: keep the order that this sort has always given, so that old runs can be repeated.
+    let mut order: Vec<(usize, f64)> = draws.iter().copied().enumerate().collect();
+    order.sort_unstable_by(|&(a, u), &(b, v)| own[b].total_cmp(&own[a]).then_with(|| u.total_cmp(&v)));
+    order.into_iter().map(|o| o.0).collect()
+}
+
 fn assign_with_precomputed(
+    w: &World,
     lists: &[Vec<Cand>; 3],
     own: &[Vec<f64>; 3],
-    meta: &[Vec<Meta>; 3],
     ctx: Option<&PairContext>,
     p: &Policy,
     limit: usize,
@@ -416,79 +553,60 @@ fn assign_with_precomputed(
 ) -> Option<Assignment> {
     // Select retained original indices per robot.
     let kept: [Vec<usize>; 3] = std::array::from_fn(|k| shortlist(&lists[k], &own[k], limit, rng));
+    let (n0, n2) = (kept[0].len(), kept[2].len());
 
-    let choice_of = |k: usize, idx: usize| Choice { action: lists[k][idx].action, target: lists[k][idx].target };
+    // Both directed pair scores for each unordered pair (1,0), (0,2), (1,2), the last two with a row per choice of robot 2.
+    let tables = ctx.map(|ctx| {
+        let meta: [Vec<Meta>; 3] = std::array::from_fn(|k| kept[k].iter().map(|&a| Meta::from_cand(w, &lists[k][a])).collect());
+        let rows = ctx.rows(p);
+        [(1, 0), (0, 2), (1, 2)].map(|(i, j)| ctx.table(&rows, i, &meta[i], j, &meta[j]))
+    });
+    // G419: two robots may not close matching passages.
+    let shut = |k: usize, a: usize, n: usize, b: usize| {
+        let (c, d) = (&lists[k][a], &lists[n][b]);
+        c.action == BLOCK && d.action == BLOCK && c.target + d.target == 3
+    };
 
-    // Precompute both directed pair scores for each unordered pair (1,0), (2,0), (2,1).
-    let (mut t10, mut t20, mut t21) = (Vec::new(), Vec::new(), Vec::new());
-    if let Some(ctx) = ctx {
-        let mut x = [0.; WIDTH];
-        let mut build = |i: usize, j: usize, out: &mut Vec<f64>| {
-            out.reserve(kept[i].len() * kept[j].len());
-            for &a in &kept[i] {
-                let ma = &meta[i][a];
-                for &b in &kept[j] {
-                    let mb = &meta[j][b];
-                    ctx.fill(i, ma, j, mb, &mut x);
-                    let ab = p.score_lanes(ACTIONS + ma.action as usize, &x);
-                    ctx.fill(j, mb, i, ma, &mut x);
-                    let ba = p.score_lanes(ACTIONS + mb.action as usize, &x);
-                    out.push(ab + ba);
-                }
-            }
-        };
-        build(1, 0, &mut t10);
-        build(2, 0, &mut t20);
-        build(2, 1, &mut t21);
-    }
-
-    let (n0, n1) = (kept[0].len(), kept[1].len());
+    let own2: Vec<f64> = kept[2].iter().map(|&a| own[2][a]).collect();
+    // Values of all choices of robot 2 for given ones of the others.
+    let mut line = vec![0.; n2];
     let mut best: Option<Assignment> = None;
     let mut top = f64::NEG_INFINITY;
     let mut tied = 0_u64;
-    let use_pairs = ctx.is_some();
-
     for (o0, &i0) in kept[0].iter().enumerate() {
-        let c0 = choice_of(0, i0);
-        let v0 = own[0][i0];
         for (o1, &i1) in kept[1].iter().enumerate() {
-            let c1 = choice_of(1, i1);
-            if c0.action == BLOCK && c1.action == BLOCK && c0.target + c1.target == 3 {
+            if shut(0, i0, 1, i1) {
                 continue;
             }
-            let v01 = v0 + own[1][i1] + if use_pairs { t10[o1 * n0 + o0] } else { 0. };
-            for (o2, &i2) in kept[2].iter().enumerate() {
-                let c2 = choice_of(2, i2);
-                if c2.action == BLOCK
-                    && (c0.action == BLOCK && c0.target + c2.target == 3
-                        || c1.action == BLOCK && c1.target + c2.target == 3)
-                {
+            let v01 = own[0][i0] + own[1][i1] + tables.as_ref().map_or(0., |t| t[0][o1 * n0 + o0]);
+            if let Some([_, t02, t12]) = &tables {
+                let (a, b) = (&t02[o0 * n2..][..n2], &t12[o1 * n2..][..n2]);
+                for k in 0..n2 { line[k] = v01 + own2[k] + (a[k] + b[k]) }
+            } else {
+                for k in 0..n2 { line[k] = v01 + own2[k] + 0. }
+            }
+            if !line.iter().fold(false, |hit, &v| hit | (v >= top)) {
+                continue;
+            }
+            for (&value, &i2) in line.iter().zip(&kept[2]) {
+                debug_assert!(value.is_finite());
+                if value < top || shut(0, i0, 2, i2) || shut(1, i1, 2, i2) {
                     continue;
                 }
-                let value = v01
-                    + own[2][i2]
-                    + if use_pairs {
-                        t20[o2 * n0 + o0] + t21[o2 * n1 + o1]
-                    } else {
-                        0.
-                    };
-                debug_assert!(value.is_finite());
-                if value >= top {
-                    if value > top {
-                        top = value;
-                        tied = 0;
-                    }
-                    tied += 1;
-                    if tied == 1 || rng.draw() < 1. / tied as f64 {
-                        best = Some(Assignment { choices: [i0, i1, i2], value });
-                    }
+                if value > top {
+                    top = value;
+                    tied = 0;
+                }
+                tied += 1;
+                if tied == 1 || rng.draw() < 1. / tied as f64 {
+                    best = Some(Assignment { choices: [i0, i1, i2], value });
                 }
             }
         }
     }
 
     if best.is_none() && lists.iter().any(|l| l.len() > limit) {
-        return assign_with_precomputed(lists, own, meta, ctx, p, usize::MAX, rng);
+        return assign_with_precomputed(w, lists, own, ctx, p, usize::MAX, rng);
     }
     best
 }
@@ -525,9 +643,11 @@ pub fn joint_decision(
     if !due_mask(w, side).iter().any(|&d| d) {
         return None;
     }
-    let lists: [Vec<Cand>; 3] = std::array::from_fn(|k| joint_candidates(w, side * 3 + k));
-    let (choices, _) = choose_joint(w, side, &lists, p, use_pairs, SHORTLIST_LIMIT, rng)?;
-    Some(choices)
+    let loose = Loose::count(w);
+    let lists: [Vec<Cand>; 3] = std::array::from_fn(|k| joint_candidates_with(w, side * 3 + k, &loose));
+    let found = choose_joint(w, side, &lists, p, use_pairs, SHORTLIST_LIMIT, rng);
+    decide::recycle(lists);
+    Some(found?.0)
 }
 
 #[cfg(test)]
@@ -535,7 +655,7 @@ mod tests {
     use super::*;
     use crate::decide::Brain;
     use crate::study::lineup;
-    use sim_core::discovery::{EsConfig, evolution_strategy};
+    use sim_core::{v, discovery::{EsConfig, evolution_strategy}};
     use std::collections::BTreeSet;
 
     fn at(t: f64, seed: u32, brain: &Brain) -> World<'static> {
@@ -562,6 +682,52 @@ mod tests {
         c.same = same;
         c.x[KEEPS] = if same { 1. } else { -1. };
         c
+    }
+
+    #[test]
+    fn ranking_equals_the_plain_sort() {
+        let mut r = Random(3);
+        for n in 1..200 {
+            // Few different values and draws in every other round, so that full ties occur as well.
+            let few = |r: &mut Random| [-1.5, -0., 0., 2., f64::INFINITY, -1e-300][r.index(6)];
+            let own: Vec<f64> = (0..n).map(|_| if n % 2 == 0 { few(&mut r) } else { r.draw() * 2. - 1. }).collect();
+            let draws: Vec<f64> = (0..n).map(|_| if n % 4 == 0 { r.index(3) as f64 / 4. } else { r.draw() }).collect();
+            let mut order: Vec<(usize, f64)> = draws.iter().copied().enumerate().collect();
+            order.sort_unstable_by(|&(a, u), &(b, v)| own[b].total_cmp(&own[a]).then_with(|| u.total_cmp(&v)));
+            assert_eq!(ranking(&own, &draws), order.iter().map(|o| o.0).collect::<Vec<_>>());
+        }
+    }
+
+    /// The tables equal the plain sums of `score_lanes` over `pair_inputs`, bit for bit.
+    #[test]
+    fn tables_equal_the_plain_pair_values() {
+        let mut r = Random(5);
+        let mut j = serde_json::to_value(neutral_joint()).unwrap();
+        for x in j["weights"].as_array_mut().unwrap() { *x = (r.draw() * 2. - 1.).into() }
+        let p: Policy = serde_json::from_value(j).unwrap();
+        let brain = Brain::JointCoach { policy: p.clone(), pairs: true };
+        let mut kinds = BTreeSet::new();
+        for (t, seed) in [(0.1, 5), (12., 6), (40., 7), (90., 8), (140., 9)] {
+            let w = at(t, seed, &brain);
+            for side in 0..2 {
+                let ctx = PairContext::new(&w, side, &Loose::count(&w));
+                let rows = ctx.rows(&p);
+                for (i, j) in [(0, 1), (2, 1), (2, 0)] {
+                    // Every fifth, so that blocks mix jobs and end unfilled.
+                    let [a, b] = [i, j].map(|k| joint_candidates(&w, side * 3 + k).into_iter().step_by(5).collect::<Vec<_>>());
+                    let meta = |l: &[Cand]| l.iter().map(|c| Meta::from_cand(&w, c)).collect::<Vec<_>>();
+                    let mut table = ctx.table(&rows, i, &meta(&a), j, &meta(&b)).into_iter();
+                    for c in &a {
+                        for d in &b {
+                            kinds.extend([c.action, d.action]);
+                            let value = |i: usize, c: &Cand, j: usize, d: &Cand| p.score_lanes(ACTIONS + c.action as usize, &pair_inputs(&w, side * 3 + i, c, side * 3 + j, d));
+                            assert_eq!(table.next().unwrap().to_bits(), (value(i, c, j, d) + value(j, d, i, c)).to_bits())
+                        }
+                    }
+                }
+            }
+        }
+        assert!(kinds.len() >= 8, "{kinds:?}")
     }
 
     #[test]

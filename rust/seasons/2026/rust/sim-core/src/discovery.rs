@@ -37,6 +37,11 @@ impl Policy {
             && self.weights.iter().all(|v| v.is_finite() && v.abs() <= 8.)
     }
 
+    /// The size alone, for checks at every decision.
+    pub fn fits(&self, actions: usize, features: usize) -> bool {
+        (self.actions, self.features, self.weights.len()) == (actions, features, actions * (3 * features + 5))
+    }
+
     pub fn weights(&self) -> &[f64] {
         &self.weights
     }
@@ -84,10 +89,10 @@ impl Policy {
         let i = action * width;
         let w = &self.weights[i..i + width];
         let affine = |row: &[f64]| {
-            let (a, b) = (row[1..].chunks_exact(8), x.chunks_exact(8));
-            let tail: f64 = a.remainder().iter().zip(b.remainder()).map(|(a, b)| a * b).sum();
+            let ((a, c), (b, d)) = (row[1..].as_chunks::<8>(), x.as_chunks::<8>());
+            let tail: f64 = c.iter().zip(d).map(|(a, b)| a * b).sum();
             let mut lanes = [0.; 8];
-            for (a, b) in a.zip(b) {
+            for (a, b) in a.iter().zip(b) {
                 for k in 0..8 {
                     lanes[k] += a[k] * b[k]
                 }
@@ -225,3 +230,6 @@ where
 #[path = "../../../../../shared/es.rs"]
 mod es;
 pub use es::*;
+#[path = "../../../../../shared/pairs.rs"]
+mod pairs;
+pub use pairs::*;

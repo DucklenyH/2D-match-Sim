@@ -52,7 +52,7 @@ pub fn assign_bounded(
     score: impl Fn(usize, &[f64]) -> f64,
     relation: impl Fn(usize, usize, usize, usize, &mut [f64]),
     allowed: impl Fn(&[usize]) -> bool,
-    mut draw: impl FnMut() -> f64,
+    draw: impl FnMut() -> f64,
     limit: usize,
     keep: impl Fn(usize, usize) -> bool,
 ) -> Option<Assignment> {
@@ -75,7 +75,44 @@ pub fn assign_bounded(
         })
         .collect();
 
-    let lists: Vec<Vec<usize>> = tasks.iter().zip(&own).enumerate().map(|(i, (list, values))| {
+    let list_kinds: Vec<Vec<usize>> = tasks.iter().map(|list| list.iter().map(|c| c.kind).collect()).collect();
+    let mut x = vec![0.; width];
+    let mut directed = |i: usize, a: usize, j: usize, b: usize| {
+        x.fill(0.);
+        x[tasks[j][b].kind] = 1.;
+        relation(i, a, j, b, &mut x[kinds..]);
+        debug_assert!(x.iter().all(|v| v.is_finite()));
+        score(kinds + tasks[i][a].kind, &x)
+    };
+    let table = |i: usize, kept: &[usize], j: usize, others: &[usize]| {
+        let mut out = Vec::with_capacity(kept.len() * others.len());
+        for &a in kept {
+            for &b in others {
+                out.push(directed(i, a, j, b) + directed(j, b, i, a));
+            }
+        }
+        out
+    };
+    assign_tables(&list_kinds, kinds, &own, table, allowed, draw, limit, keep)
+}
+
+/// The search itself, for callers that compute whole tables of pair values. `list_kinds` and `own` give the kind and the
+/// individual utility of every candidate. `table(i, kept, j, others)` returns the sum of both directed values for
+/// every retained candidate of actor `i` (rows) with every one of actor `j` (columns).
+#[allow(clippy::too_many_arguments)]
+pub fn assign_tables(
+    list_kinds: &[Vec<usize>],
+    kinds: usize,
+    own: &[Vec<f64>],
+    mut table: impl FnMut(usize, &[usize], usize, &[usize]) -> Vec<f64>,
+    allowed: impl Fn(&[usize]) -> bool,
+    mut draw: impl FnMut() -> f64,
+    limit: usize,
+    keep: impl Fn(usize, usize) -> bool,
+) -> Option<Assignment> {
+    assert!(limit > 0 && !own.is_empty() && own.iter().all(|list| !list.is_empty()));
+    assert!(own.iter().flatten().all(|v| v.is_finite()));
+    let lists: Vec<Vec<usize>> = list_kinds.iter().zip(own).enumerate().map(|(i, (list, values))| {
         if list.len() <= limit {
             return (0..list.len()).collect();
         }
@@ -94,7 +131,7 @@ pub fn assign_bounded(
             }
         }
         for &(a, _) in &order {
-            let kind = list[a].kind;
+            let kind = list[a];
             if !represented[kind] {
                 selected[a] = true;
                 represented[kind] = true;
@@ -114,65 +151,91 @@ pub fn assign_bounded(
     }).collect();
 
     // Cache both directions together for each unordered pair of actors.
-    let mut pairs = Vec::new();
-    let mut x = vec![0.; width];
-    let mut directed = |i: usize, a: usize, j: usize, b: usize| {
-        x.fill(0.);
-        x[tasks[j][b].kind] = 1.;
-        relation(i, a, j, b, &mut x[kinds..]);
-        debug_assert!(x.iter().all(|v| v.is_finite()));
-        score(kinds + tasks[i][a].kind, &x)
-    };
-    for i in 0..tasks.len() {
+    let n = lists.len();
+    let mut pairs = Vec::with_capacity(n * (n - 1) / 2);
+    for i in 0..n {
         for j in 0..i {
-            let mut table = Vec::with_capacity(lists[i].len() * lists[j].len());
-            for &a in &lists[i] {
-                for &b in &lists[j] {
-                    table.push(directed(i, a, j, b) + directed(j, b, i, a));
-                }
-            }
+            let table = table(i, &lists[i], j, &lists[j]);
+            assert!(table.len() == lists[i].len() * lists[j].len() && table.iter().all(|v| v.is_finite()));
             pairs.push((i, j, table));
         }
     }
 
+    // The first actor's candidates are valued together, a line at a time. The others count up like an odometer.
+    // Every total adds its terms in the same order: own values by actor, then pairs.
+    let width = lists[0].len();
+    let first: Vec<f64> = lists[0].iter().map(|&a| own[0][a]).collect();
+    let mut line = vec![0.; width];
+    // The most that each of the other actors' candidates can add together with the first actor. A line whose bound lies
+    // below the best value needs no addition. `slack` is far above any rounding of the sums.
+    let max = |v: &[f64]| v.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let size = |v: &[f64]| v.iter().fold(0., |m: f64, x| m.max(x.abs()));
+    let slack = 1e-12 * (own.iter().map(|v| size(v)).sum::<f64>() + pairs.iter().map(|p| size(&p.2)).sum::<f64>());
+    let most = max(&first);
+    let mut reach: Vec<Vec<f64>> = lists.iter().zip(own).map(|(list, own)| list.iter().map(|&a| own[a]).collect()).collect();
+    for (i, j, table) in &pairs {
+        if *j == 0 {
+            reach[*i].iter_mut().zip(table.chunks_exact(width)).for_each(|(r, row)| *r += max(row))
+        }
+    }
     // Keep local table offsets separate from the adapter's candidate indices.
-    let mut offsets = vec![0; tasks.len()];
-    let mut ids = vec![0; tasks.len()];
-    let mut best = None;
+    let mut offsets = vec![0; n];
+    let mut ids: Vec<usize> = lists.iter().map(|list| list[0]).collect();
+    let mut best: Option<Assignment> = None;
     let mut top = f64::NEG_INFINITY;
     let mut tied = 0_u64;
     loop {
-        if allowed(&ids) {
-            let mut value = own.iter().zip(&ids).map(|(row, &a)| row[a]).sum::<f64>();
-            for &(i, j, ref table) in &pairs {
-                value += table[offsets[i] * lists[j].len() + offsets[j]];
+        let mut bound = most + slack;
+        for i in 1..n {
+            bound += reach[i][offsets[i]];
+        }
+        for (i, j, table) in &pairs {
+            if *j > 0 {
+                bound += table[offsets[*i] * lists[*j].len() + offsets[*j]];
             }
-            assert!(value.is_finite());
-            if value >= top {
+        }
+        if bound >= top {
+            line.copy_from_slice(&first);
+            for i in 1..n {
+                let v = own[i][ids[i]];
+                line.iter_mut().for_each(|x| *x += v);
+            }
+            for &(i, j, ref table) in &pairs {
+                let row = &table[offsets[i] * lists[j].len()..][..lists[j].len()];
+                if j == 0 {
+                    line.iter_mut().zip(row).for_each(|(x, v)| *x += v);
+                } else {
+                    let v = row[offsets[j]];
+                    line.iter_mut().for_each(|x| *x += v);
+                }
+            }
+            // `allowed` is asked only about combinations that would win.
+            for (k, &value) in line.iter().enumerate() {
+                ids[0] = lists[0][k];
+                if value < top || !allowed(&ids) {
+                    continue;
+                }
                 if value > top {
                     top = value;
                     tied = 0;
                 }
                 tied += 1;
                 if tied == 1 || draw() < 1. / tied as f64 {
-                    best = Some(Assignment {
-                        choices: ids.clone(),
-                        value,
-                    });
+                    best = Some(Assignment { choices: ids.clone(), value });
                 }
             }
         }
-        let mut i = 0;
-        while i < ids.len() && offsets[i] + 1 == lists[i].len() {
+        let mut i = 1;
+        while i < n && offsets[i] + 1 == lists[i].len() {
             offsets[i] = 0;
-            ids[i] = 0;
+            ids[i] = lists[i][0];
             i += 1;
         }
-        if i == ids.len() {
+        if i >= n {
             // Never manufacture a legality failure because a necessary target
             // was pruned. Only an infeasible shortlist pays for the full retry.
-            if best.is_none() && tasks.iter().any(|list| list.len() > limit) {
-                return assign(tasks, kinds, width, score, relation, allowed, draw);
+            if best.is_none() && own.iter().any(|list| list.len() > limit) {
+                return assign_tables(list_kinds, kinds, own, table, allowed, draw, usize::MAX, keep);
             }
             return best;
         }

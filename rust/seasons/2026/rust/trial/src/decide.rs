@@ -1,7 +1,7 @@
 //! Candidates, observations, the learned ranking and a hand-written comparison controller.
 use crate::field::*;
 use crate::world::*;
-use sim_core::{Random, discovery::Policy};
+use sim_core::{Random, V, discovery::Policy};
 
 pub const FEATURES: usize = 20;
 pub const FEATURE_NAMES: [&str; FEATURES] = [
@@ -23,6 +23,8 @@ pub struct Cand {
     pub partner: f64,
     pub rival: f64,
     pub same: bool,
+    /// Where the job happens, as `World::place` says.
+    pub at: V,
     pub x: [f64; FEATURES],
 }
 
@@ -65,53 +67,102 @@ fn view(w: &World, i: usize) -> [f64; FEATURES] {
     x
 }
 
-fn put(w: &World, i: usize, x: &[f64; FEATURES], c: Choice, qty: f64, travel: f64, work: f64, out: &mut Vec<Cand>) {
-    let side = i / 3;
-    let p = w.place(i, c);
-    let mut partner = 0;
-    let mut kin = 0;
-    let mut rival = 0;
-    for (j, o) in w.bots.iter().enumerate() {
-        if j == i {
-            continue;
+/// Fuel that is not in cells: in each chute, and on the floor between the zones. One count serves a whole decision.
+#[derive(Clone, Copy)]
+pub(crate) struct Loose {
+    pub chute: [usize; 2],
+    pub middle: usize,
+}
+impl Loose {
+    pub fn count(w: &World) -> Self {
+        let mut n = Loose { chute: [0; 2], middle: 0 };
+        for b in &w.balls {
+            match b.st {
+                St::Chute(s) => n.chute[s as usize] += 1,
+                St::Floor if (BACK..W - BACK).contains(&b.p.x) => n.middle += 1,
+                _ => {}
+            }
         }
-        if j / 3 == side {
-            // Partners talk: use their target.
-            partner += (w.place(j, o.choice).dist(p) < 1.2 && c.action != CLIMB) as u8;
-            kin += (o.choice.action == c.action) as u8;
-        } else if o.b.p.dist(p) < 1.6 && c.action != MARK {
-            rival += 1
-        }
+        n
     }
-    let same = w.bots[i].choice == c && !w.bots[i].done;
-    let win = w.window(side, w.t + travel, w.t + travel + work.max(0.5));
-    let (partner, rival) = ((partner as f64 / 2.).min(1.), (rival as f64 / 2.).min(1.));
-    let mut x = *x;
-    x[7] = kin as f64 / 2.;
-    x[11] = (travel / 6.).min(1.);
-    x[12] = (qty / 30.).min(1.);
-    x[13] = win;
-    x[14] = ((w.left() - travel - work) / 15.).clamp(-1., 1.);
-    x[15] = partner;
-    x[16] = rival;
-    x[17] = if same { 1. } else { -1. };
-    x[18] = rel(side, p).x / W * 2. - 1.;
-    x[19] = (qty / (travel + work + 0.5) / 6.).min(1.);
-    out.push(Cand { action: c.action, target: c.target, qty, travel, work, win, partner, rival, same, x });
+}
+thread_local! {
+    /// Emptied lists to fill again. They are large enough that the system would map and clear fresh memory each time.
+    static SPARE: std::cell::RefCell<Vec<Vec<Cand>>> = const { std::cell::RefCell::new(vec![]) };
+}
+pub(crate) fn recycle(lists: impl IntoIterator<Item = Vec<Cand>>) {
+    SPARE.with_borrow_mut(|s| {
+        for mut list in lists {
+            if s.len() < 3 {
+                list.clear();
+                s.push(list)
+            }
+        }
+    })
+}
+/// Makes the candidates of one robot from what they have in common.
+struct Maker<'a> {
+    w: &'a World<'a>,
+    i: usize,
+    x: [f64; FEATURES],
+    /// Jobs of the partners and where they happen.
+    partners: [(u8, V); 2],
+    out: Vec<Cand>,
+}
+impl<'a> Maker<'a> {
+    fn new(w: &'a World, i: usize, room: usize) -> Self {
+        let mut j = (i / 3 * 3..i / 3 * 3 + 3).filter(|&j| j != i);
+        let partners = std::array::from_fn(|_| {
+            let j = j.next().unwrap();
+            (w.bots[j].choice.action, w.place(j, w.bots[j].choice))
+        });
+        Self { w, i, x: view(w, i), partners, out: Vec::with_capacity(room) }
+    }
+    /// `p` is the place of `c`.
+    fn put(&mut self, c: Choice, p: V, qty: f64, travel: f64, work: f64) {
+        let (w, i) = (self.w, self.i);
+        let side = i / 3;
+        let (mut partner, mut kin, mut rival) = (0, 0, 0);
+        for (action, q) in &self.partners {
+            // Partners talk: use their target.
+            partner += (q.dist(p) < 1.2 && c.action != CLIMB) as u8;
+            kin += (*action == c.action) as u8;
+        }
+        for o in &w.bots[(1 - side) * 3..(1 - side) * 3 + 3] {
+            rival += (o.b.p.dist(p) < 1.6 && c.action != MARK) as u8
+        }
+        let same = w.bots[i].choice == c && !w.bots[i].done;
+        let win = w.window(side, w.t + travel, w.t + travel + work.max(0.5));
+        let (partner, rival) = ((partner as f64 / 2.).min(1.), (rival as f64 / 2.).min(1.));
+        let mut x = self.x;
+        x[7] = kin as f64 / 2.;
+        x[11] = (travel / 6.).min(1.);
+        x[12] = (qty / 30.).min(1.);
+        x[13] = win;
+        x[14] = ((w.left() - travel - work) / 15.).clamp(-1., 1.);
+        x[15] = partner;
+        x[16] = rival;
+        x[17] = if same { 1. } else { -1. };
+        x[18] = rel(side, p).x / W * 2. - 1.;
+        x[19] = (qty / (travel + work + 0.5) / 6.).min(1.);
+        self.out.push(Cand { action: c.action, target: c.target, qty, travel, work, win, partner, rival, same, at: p, x });
+    }
 }
 
 /// Every legal and possible job of robot `i`. Nothing is left out because it looks bad.
 pub fn candidates(w: &World, i: usize) -> Vec<Cand> {
+    candidates_with(w, i, &Loose::count(w))
+}
+pub(crate) fn candidates_with(w: &World, i: usize, loose: &Loose) -> Vec<Cand> {
     let side = i / 3;
     let hw = w.hw[i];
     let me = &w.bots[i];
     let (p, load, auto) = (me.b.p, me.load.len(), w.auto());
-    let x = view(w, i);
-    let mut out = Vec::with_capacity(140);
+    let mut m = Maker::new(w, i, 0);
+    m.out = SPARE.with_borrow_mut(|s| s.pop()).unwrap_or_else(|| Vec::with_capacity(140));
     let climbing = !matches!(me.tower, Tower::Off);
     let down = if climbing { 2. } else { 0. };
-    let time = |c: Choice| {
-        let goal = w.place(i, c);
+    let time = |goal: V| {
         down + if goal.dist(p) < 0.3 { 0. } else { route(p, goal, hw.speed, hw.tall, &w.busy[side]).0 }
     };
     let space = hw.hopper - load;
@@ -123,36 +174,40 @@ pub fn candidates(w: &World, i: usize) -> Vec<Cand> {
         if n == 0 || auto && own_x > W / 2. + 0.7 || me.skip.iter().any(|s| s.0 == k as u8 && s.1 > w.t) {
             continue;
         }
-        let travel = time(c(COLLECT));
+        let travel = time(q);
         // Sweeping speed limits scattered fuel, the mechanism limits dense fuel.
         let rate = hw.intake.min(1.5 + n as f64 * 0.45);
         if space > 0 {
-            let q = n.min(space) as f64;
-            put(w, i, &x, c(COLLECT), q, travel, q / rate, &mut out);
+            let get = n.min(space) as f64;
+            m.put(c(COLLECT), q, get, travel, get / rate);
         }
         if own_x < LINE {
-            let q = (n + load) as f64;
-            put(w, i, &x, c(SWEEP_SCORE), q, travel, (n as f64 / rate).max(q / hw.shoot), &mut out);
+            let all = (n + load) as f64;
+            m.put(c(SWEEP_SCORE), q, all, travel, (n as f64 / rate).max(all / hw.shoot));
         } else if own_x > BACK {
-            put(w, i, &x, c(SWEEP_PASS), (n + load) as f64, travel, (n as f64 / rate).max((n + load) as f64 / hw.shoot / 0.85), &mut out);
+            m.put(c(SWEEP_PASS), q, (n + load) as f64, travel, (n as f64 / rate).max((n + load) as f64 / hw.shoot / 0.85));
         }
     }
     for k in 0..6 {
         if load > 0 {
+            // Both jobs happen at the same spot.
+            let q = w.place(i, Choice { action: SCORE, target: k });
+            let travel = time(q);
             for a in [SCORE, STAGE] {
                 let c = Choice { action: a, target: k };
-                put(w, i, &x, c, load as f64, time(c), if a == SCORE { 0.4 + load as f64 / hw.shoot } else { 1. }, &mut out);
+                m.put(c, q, load as f64, travel, if a == SCORE { 0.4 + load as f64 / hw.shoot } else { 1. });
             }
         }
     }
     if load > 0 {
         for k in 0..5 {
             let c = Choice { action: PASS, target: k };
-            let d = (p.dist(w.place(i, c)) - PASS_REACH).max(0.) / hw.speed;
+            let q = w.place(i, c);
+            let d = (p.dist(q) - PASS_REACH).max(0.) / hw.speed;
             let own = rel(side, p).x < LINE - R;
             // Out of an own passage a robot must first get clear.
             if own || rel(side, p).x > BACK {
-                put(w, i, &x, c, load as f64, down + d, load as f64 / hw.shoot / 0.85, &mut out);
+                m.put(c, q, load as f64, down + d, load as f64 / hw.shoot / 0.85);
             }
         }
     }
@@ -161,7 +216,8 @@ pub fn candidates(w: &World, i: usize) -> Vec<Cand> {
             let c = Choice { action: MARK, target: k };
             let o = &w.bots[(1 - side) * 3 + k as usize];
             if o.tower == Tower::Off {
-                put(w, i, &x, c, o.load.len() as f64, time(c), 3., &mut out);
+                let q = w.place(i, c);
+                m.put(c, q, o.load.len() as f64, time(q), 3.);
             }
         }
         for k in 0..4u8 {
@@ -173,7 +229,8 @@ pub fn candidates(w: &World, i: usize) -> Vec<Cand> {
             let taken = (side * 3..side * 3 + 3).any(|j| j != i && w.bots[j].choice == Choice { action: BLOCK, target: pair });
             if !taken {
                 let c = Choice { action: BLOCK, target: k };
-                put(w, i, &x, c, 0., time(c), 3., &mut out);
+                let q = w.place(i, c);
+                m.put(c, q, 0., time(q), 3.);
             }
         }
     }
@@ -195,28 +252,28 @@ pub fn candidates(w: &World, i: usize) -> Vec<Cand> {
             let low = matches!(me.tower, Tower::On { level, .. } | Tower::Going { level, .. } if level > l);
             let travel = if on && !low { 0. } else { down + route(p, q, hw.speed, hw.tall, &w.busy[side]).0 };
             let points = if auto { 15. } else { l as f64 * 10. };
-            put(w, i, &x, c, points * hw.climb_ok, travel, work, &mut out);
+            m.put(c, q, points * hw.climb_ok, travel, work);
         }
     }
-    let chute = w.balls.iter().filter(|b| b.st == St::Chute(side as u8)).count();
+    let chute = loose.chute[side];
     if chute > 0 && space > 0 {
         let c = Choice { action: OUTPOST, target: 0 };
-        let q = chute.min(space) as f64;
-        put(w, i, &x, c, q, time(c), q / 8., &mut out);
+        let (q, get) = (w.place(i, c), chute.min(space) as f64);
+        m.put(c, q, get, time(q), get / 8.);
     }
-    if out.is_empty() {
-        put(w, i, &x, Choice { action: STAGE, target: 1 }, 0., 0., 1., &mut out);
+    if m.out.is_empty() {
+        let c = Choice { action: STAGE, target: 1 };
+        m.put(c, w.place(i, c), 0., 0., 1.);
     }
-    out
+    m.out
 }
 const PASS_REACH: f64 = 9.2;
 
 /// Base features for a single `(actor, choice)` without calling `candidates`, used for locked continuations.
 pub(crate) fn fallback_cand(w: &World, i: usize, c: Choice, travel: f64, work: f64) -> Cand {
-    let x = view(w, i);
-    let mut tmp = Vec::with_capacity(1);
-    put(w, i, &x, c, w.bots[i].load.len() as f64, travel, work, &mut tmp);
-    tmp[0]
+    let mut m = Maker::new(w, i, 1);
+    m.put(c, w.place(i, c), w.bots[i].load.len() as f64, travel, work);
+    m.out[0]
 }
 
 /// Adds legal `BLOCK` targets that `candidates` omitted solely because a partner's
@@ -229,7 +286,7 @@ pub(crate) fn add_joint_blocks(w: &World, i: usize, out: &mut Vec<Cand>) {
     let side = i / 3;
     let hw = w.hw[i];
     let me = &w.bots[i];
-    let x = view(w, i);
+    let mut m = Maker::new(w, i, 1);
     let down = if !matches!(me.tower, Tower::Off) { 2. } else { 0. };
     for k in 0..4u8 {
         if hw.tall && (k == 0 || k == 3) {
@@ -241,26 +298,27 @@ pub(crate) fn add_joint_blocks(w: &World, i: usize, out: &mut Vec<Cand>) {
         let c = Choice { action: BLOCK, target: k };
         let goal = w.place(i, c);
         let travel = down + if goal.dist(me.b.p) < 0.3 { 0. } else { route(me.b.p, goal, hw.speed, hw.tall, &w.busy[side]).0 };
-        put(w, i, &x, c, 0., travel, 3., out);
+        m.put(c, goal, 0., travel, 3.);
     }
+    out.append(&mut m.out)
 }
 
 /// The person at the outpost. Uses the view of the alliance through its middle robot.
 pub fn human_candidates(w: &World, side: usize) -> Vec<Cand> {
     let i = side * 3 + 1;
-    let mut x = view(w, i);
-    (x[0], x[9], x[10]) = (0., 0., 0.);
+    let mut m = Maker::new(w, i, 3);
+    (m.x[0], m.x[9], m.x[10]) = (0., 0., 0.);
     let n = w.balls.iter().filter(|b| b.st == St::Chute(side as u8)).count() as f64;
-    let mut out = vec![];
     for (a, work) in [(THROW, n / w.physics.human_rate), (DUMP, n / 6.), (KEEP, 2.)] {
-        put(w, i, &x, Choice { action: a, target: 0 }, n, 0., work, &mut out);
-        let c = out.last_mut().unwrap();
+        let c = Choice { action: a, target: 0 };
+        m.put(c, w.place(i, c), n, 0., work);
+        let c = m.out.last_mut().unwrap();
         c.same = w.human[side] == a;
         c.x[17] = if c.same { 1. } else { -1. };
         // Share of nearby robots that could take a load here.
         c.x[7] = 0.;
     }
-    out
+    m.out
 }
 
 /// True when this controller chooses all three robots simultaneously via `joint_decision`.

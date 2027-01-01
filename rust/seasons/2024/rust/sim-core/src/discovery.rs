@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 #[path = "../../../../../shared/es.rs"]
 mod es;
 pub use es::*;
+#[path = "../../../../../shared/pairs.rs"]
+mod pairs;
+pub use pairs::*;
 
 /// One affine utility plus two learned hinges per primitive. Each hinge can
 /// change the preference for a target conditional on a combination of inputs.
