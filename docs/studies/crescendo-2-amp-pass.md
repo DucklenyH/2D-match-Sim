@@ -1,7 +1,7 @@
 # Crescendo Test 2: teach an amp coach to pass
 
-**Status: protocol fixed 2026-12-31, before any run.** Amended the same day, still before any run: the 2-relay threshold was
-replaced by the blocked-pass comparison. Waits for the trainer patch to pass its tests and a review.
+**Status: amended 2027-01-01 after an independent review, before any run.** The review found that stage one had no passing to learn
+from: the sources and 32 random trial policies never threw a pass. The arms below replace the first plan. Runs wait for the trainer change.
 
 ## Question
 Starting from a joint coach that already uses the amp, does a stage that trains only the passing weights beat the same number of
@@ -10,28 +10,40 @@ extra ordinary calls?
 ## Arms
 `TRIAL_ALL_AMP=1`, all other physics normal, in training and evaluation. S5 and T7 then get an assumed amp (1.4 s, 88%).
 
-| Pair | Source | Teaching arm | Control arm |
+| Arm | Start | First 20,000 calls | Last 40,000 calls |
 | --- | --- | --- | --- |
-| 61 | warm/joint s41 | 20,000 passing-only, seed 61, then 40,000 free, seed 1061 | 60,000 free, seed 61 |
-| 62 | warm/joint s42 | 62, then 1062 | 62 |
-| 63 | warm/joint s41 | 63, then 1063 | 63 |
-| 64 | warm/joint s42 | 64, then 1064 | 64 |
+| **T** teaching | source plus nudge | only passing weights | everything free |
+| **N** nudge only | source plus the same nudge | everything free | everything free |
+| **C** control | source | 60,000 in one run, everything free | |
 
-- The sources trained with seeds 41 and 42. Those seeds would replay the sources' own fixtures, so new ones are used.
-- Stage two has its own seed. The same one would repeat the fixtures and trial changes of stage one.
-- Search settings are the trainer defaults. Only the official margin is rewarded. No bonus for passing.
-- All four pairs are run whatever the first two show. There is no early stop on results.
-- Known difference besides teaching: the teaching arm restarts its momentum and its pool of past opponents after stage one.
-  If teaching wins, a 20,000 + 40,000 control with everything free is needed before crediting the passing stage.
+| Pair | Source | Seed of stage one, and of C | Seed of stage two |
+| --- | --- | --- | --- |
+| 61 | warm/joint s41 | 61 | 1061 |
+| 62 | warm/joint s42 | 62 | 1062 |
+| 63 | warm/joint s41 | 63 | 1063 |
+| 64 | warm/joint s42 | 64 | 1064 |
+
+- **The nudge** raises the starting value of passing just enough that trial policies throw passes. It is the smallest one for which at
+  least 60% of 32 trial policies throw at least one pass per match, and the nudged coach loses no more than 6 points to its source.
+  The rule was fixed before the grid was played. It is saved in every file.
+- T against C answers the question: does the whole teaching schedule beat the same number of ordinary calls?
+- T against N shows what the restricted stage adds. Both have the same start, restart and seeds.
+- N and T restart their momentum and opponent pool after stage one and C does not. N against C carries that difference.
+- The sources trained with seeds 41 and 42. Those seeds would replay their own fixtures, so new ones are used. Stage two has its own
+  seed for the same reason.
+- Only the official margin is rewarded. All pairs are run whatever the first ones show.
 
 ## Evaluation
 Panel 973000-973399, 400 colour-swapped fixtures, opened once after all eight runs are finished.
 
-- Primary: teaching against control, same pair, direct play. Mean over the four pairs with a Student t interval (3 degrees of freedom).
+- Primary: T against C, same pair, direct play. The four values, the mean, and the mean per source.
+- The four pairs come from two sources, so they are not four independent cases. The Student t interval (3 degrees of freedom) is given
+  with that warning. Every T is also played against every C from the same source.
+- T against N in the same way.
 - Secondary: each against `cycle`, and each against its source.
 - Behaviour per match and side: passes by landing spot, completed relays, stolen passes, amp notes by robot, amplified speaker notes.
 - What passing is worth: every coach against itself with passes blocked (`FILE.coach.json!nopass`), same panel.
-  "Passing was learned and helps" needs both completed relays and a positive interval here. A count alone is not enough, because
+  "Passing was learned and helps" needs more completed relays than C and a positive interval here. A count alone is not enough, because
   a completed relay is only a pickup by a teammate, and robots can juggle notes at home.
 - Watch one recorded match per pair before accepting a margin.
 
@@ -40,11 +52,4 @@ Panel 973000-973399, 400 colour-swapped fixtures, opened once after all eight ru
 - Interval includes zero: not settled. Report the width. Four pairs detect roughly 3 points or more.
 
 ## Commands
-From `rust/seasons/2024`, with `TRIAL_ALL_AMP=1` and no other `TRIAL_` variable set:
-
-```
-trial coach learn joint RUN/stage1 61 20000 +from=policies/warm/joint/s41.coach.json +train=passing
-trial coach learn joint RUN/stage2 1061 40000 +from=RUN/stage1/s61.coach.json
-trial coach learn joint RUN/control 61 60000 +from=policies/warm/joint/s41.coach.json
-trial coach report OUT.json 973000 400 A:B ...
-```
+Added when the nudge is chosen.

@@ -44,6 +44,7 @@ Training can draw a development seed by chance. The evaluators refuse a fixture 
 | 21-24 | Crescendo from scratch, follow-up queue and recovery |
 | 41, 42, 51, 52 | Crescendo continued coaches, already trained |
 | 61-64, 1061-1064 | Crescendo Test 2 |
+| 91, 92 | Crescendo nudge pilot, development only |
 | 31-35 | Rebuilt, already trained, and the same seeds in the ablation arms |
 | 36-38 | Rebuilt full arm on Windows |
 | 71-74 | Crescendo climb teaching, if run |
