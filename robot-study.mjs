@@ -11,6 +11,23 @@ const matchLimit = 100_000
 const orientations = ['normal', 'swapped']
 export const studyScenarios = ['qualification', 'playoff']
 
+// Version 4 is version 3 with a qualification field stream of its own. Saved studies keep their version,
+// and with it their fields. Studies saved before versions existed are version 1.
+const currentVersion = 4
+// In version 3, 0x3c6ef372 is also robot 2's failure stream in match2026.js, so robot 2 only broke down when it was
+// drawn as Low. A field stream must differ from every stream in that file.
+const fieldStreams = {
+  3: {qualification: 0x3c6ef372, playoff: 0xa54ff53a},
+  4: {qualification: 0x510e527f, playoff: 0xa54ff53a}
+}
+
+function studyVersion({version = 1}) {
+  if (!Number.isInteger(version) || version < 1 || version > currentVersion) {
+    throw new Error(`Robot study version ${version} is not supported`)
+  }
+  return version
+}
+
 function normalizeRobot(robot) {
   const project = structuredClone(season)
   project.robots[0] = robot
@@ -90,7 +107,7 @@ export function createStudyInput(body, profiles = studyProfiles()) {
     fail(`Maximum matches must be at least ${matchesPerRound} to play one balanced round with ${lineup.length} robots, including Average. Raise the maximum or remove candidates.`)
   }
   const study = {
-    version: 3,
+    version: currentVersion,
     mode: 'concepts',
     fieldPools: structuredClone(studyFieldPools),
     maxMatches,
@@ -131,8 +148,8 @@ function sampleField({candidates, support}, seed) {
   return {teammates, opponents}
 }
 
-function sampleWeightedField({candidates, support, fieldPools}, scenario, seed) {
-  const random = randomStream(seed ^ (scenario === 'qualification' ? 0x3c6ef372 : 0xa54ff53a))
+function sampleWeightedField({version, candidates, support, fieldPools}, scenario, seed) {
+  const random = randomStream(seed ^ fieldStreams[version][scenario])
   const slots = Object.entries(fieldPools[scenario]).flatMap(([tier, count]) =>
     Array(count - Number(tier === 'concept')).fill(tier))
   // Reserve one concept slot for the focal robot, including the Average benchmark.
@@ -152,10 +169,11 @@ function sampleWeightedField({candidates, support, fieldPools}, scenario, seed) 
 // Returns red then blue, each with three {key, robot} slots.
 function studyAlliances(study, {scenario, orientation, focus, opponent}, seed) {
   const {candidates, support} = study
+  const weighted = studyVersion(study) >= 3
   const candidate = index => ({key: 'candidate:' + candidates[index].id, robot: candidates[index].robot})
   let alliances
-  if (study.version === 3 || scenario === 'qualification') {
-    const {teammates, opponents} = study.version === 3
+  if (weighted || scenario === 'qualification') {
+    const {teammates, opponents} = weighted
       ? sampleWeightedField(study, scenario, seed) : sampleField(study, seed)
     alliances = [[candidate(focus), ...teammates], opponents]
   } else {
@@ -185,11 +203,14 @@ function savedStudyRobots({candidates, support}, {scenario, orientation, focus, 
 // Projects are rebuilt from the saved lineup so each pairing does not store six robots.
 // Without a match seed, this returns the entry's first match.
 export function studyProject(study, entry, seed = entry.seed) {
-  const robots = study.version >= 2
+  const robots = studyVersion(study) >= 2
     ? studyAlliances(study, entry, seed).flat().map(({robot}) => robot)
     : savedStudyRobots(study, entry)
   return structuredClone({...season, seed, robots})
 }
+
+// Rows carry their study's version from version 4 on. Earlier rows stay as they were saved.
+const rowVersion = study => studyVersion(study) >= 4 ? {version: study.version} : {}
 
 export function annotateStudyRow(study, entry, row) {
   const {candidates} = study
@@ -205,6 +226,7 @@ export function annotateStudyRow(study, entry, row) {
   const [redLineup, blueLineup] = studyAlliances(study, entry, row.seed).map(slots => slots.map(({key}) => key))
   return {
     study: {
+      ...rowVersion(study),
       matchId,
       contextId: `${scenario}:${row.seed}`,
       scenario,
@@ -240,6 +262,9 @@ function addOutcome(record, {score}, side) {
 }
 
 export function addStudyRow(tally, study, {scenario, orientation, focus, opponent}, row) {
+  if (row.study && row.study.version !== rowVersion(study).version) {
+    throw new Error('This match was played under another robot study version')
+  }
   const focusSide = orientation === 'normal' ? 0 : 1
   if (scenario === 'qualification') {
     const record = tally.qualification[focus]
@@ -313,8 +338,9 @@ function summarizePlayoff(candidates, records) {
 }
 
 export function summarizeStudy(study, tally) {
-  if (!(study.version >= 2)) return summarizeSavedStudy(study, tally)
-  if (study.version === 3) {
+  const version = studyVersion(study)
+  if (version === 1) return summarizeSavedStudy(study, tally)
+  if (version >= 3) {
     const {features, ...qualification} = summarizeQualification(study.candidates, tally.qualification)
     const rankings = study.candidates.map(({id, name}, index) => {
       const {wins, losses, ties} = tally.playoff[index]
