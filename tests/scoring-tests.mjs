@@ -13,3 +13,12 @@ test('AUTO mobility includes move-only routes and counts each robot only once',(
  assert.deepEqual(match.results.map(r=>r.mobility),[3,3])
  assert.deepEqual(match.events.filter(e=>e.msg==='Mobility +3').map(e=>e.i).sort(),[0,3])
 })
+
+import {summarize} from '../lab.ts'
+
+test('CHARGED UP batch bonuses count Sustainability or Activation, never a win alone',()=>{
+ const scores=[[false,false,true],[true,false,false],[false,true,false],[false,false,false]]
+ const rows=scores.map(bonus=>({score:[1,0],bonus:[bonus,bonus]}))
+ assert.equal(summarize(rows).bonus,.5)
+ assert.equal(summarize([{score:[1,0],bonus:[false,true]}]).bonus,0)
+})

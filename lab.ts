@@ -15,5 +15,9 @@ export function summarize(rows:ReturnType<typeof batch>){
   return {n,mean,median:(scores[Math.floor(n/2)]+scores[Math.floor((n-1)/2)])/2,
     sd:n>1?Math.sqrt(scores.reduce((a,b)=>a+(b-mean)**2,0)/(n-1)):null,
     wins:rows.filter(r=>r.score[0]>r.score[1]).length/n,
-    bonus:rows.filter(r=>r.bonus[0]).length/n}
+    // CHARGED UP keeps [Sustainability, Activation, win] on each side.
+    bonus:rows.filter(r=>{
+      const red=r.bonus[0]
+      return Array.isArray(red)?red[0]||red[1]:red
+    }).length/n}
 }
