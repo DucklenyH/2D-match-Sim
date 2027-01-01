@@ -24,17 +24,26 @@ pub struct Physics {
     /// Robots without an amp mechanism get a modest one, `crate::ADDED_AMP`. Left out of files when off.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub all_amp: bool,
+    /// Mean distance in metres that a passed note rolls on after it touches down. See `World::ground`. Left out of files when off.
+    #[serde(skip_serializing_if = "zero")]
+    pub roll: f64,
+    /// Mean distance in metres that a passed note bounces off a robot it lands on or rolls into.
+    #[serde(skip_serializing_if = "zero")]
+    pub bounce: f64,
     /// Defender, opposing traffic and touchable passes (`pressure.rs`).
     #[serde(skip_serializing_if = "Pressure::off")]
     pub pressure: Pressure,
+}
+fn zero(x: &f64) -> bool {
+    *x == 0.
 }
 impl Default for Physics {
     fn default() -> Self { Self::NORMAL }
 }
 impl Physics {
-    pub const NORMAL: Physics = Physics { feed: FEED, scatter: 1., range: 0., aim: 1., speed: 1., mid_slow: 1., all_amp: false, pressure: Pressure::OFF };
+    pub const NORMAL: Physics = Physics { feed: FEED, scatter: 1., range: 0., aim: 1., speed: 1., mid_slow: 1., all_amp: false, roll: 0., bounce: 0., pressure: Pressure::OFF };
 }
-const OPTIONS: [&str; 13] = ["TRIAL_FEED", "TRIAL_SCATTER", "TRIAL_RANGE", "TRIAL_AIM", "TRIAL_SPEED", "TRIAL_MID_SLOW", "TRIAL_ALL_AMP",
+const OPTIONS: [&str; 15] = ["TRIAL_FEED", "TRIAL_SCATTER", "TRIAL_RANGE", "TRIAL_AIM", "TRIAL_SPEED", "TRIAL_MID_SLOW", "TRIAL_ALL_AMP", "TRIAL_ROLL", "TRIAL_BOUNCE",
     "TRIAL_PRESSURE", "TRIAL_PRESSURE_REACT", "TRIAL_PRESSURE_HOLD", "TRIAL_PRESSURE_STAY", "TRIAL_PRESSURE_SLIP", "TRIAL_PRESSURE_BLOCK"];
 /// The name back if it looks like a physics option and would not be read as one.
 pub(crate) fn unknown_option(name: &str) -> Option<&str> {
@@ -59,8 +68,11 @@ pub fn physics() -> &'static Physics {
             speed: get("TRIAL_SPEED", 1.),
             mid_slow: get("TRIAL_MID_SLOW", 1.),
             all_amp: match get("TRIAL_ALL_AMP", 0.) { 0. => false, 1. => true, _ => panic!("TRIAL_ALL_AMP is 0 or 1") },
+            roll: get("TRIAL_ROLL", 0.),
+            bounce: get("TRIAL_BOUNCE", 0.),
             pressure: Pressure::read(),
         };
+        assert!((0. ..=3.).contains(&p.roll) && (0. ..=3.).contains(&p.bounce), "TRIAL_ROLL and TRIAL_BOUNCE run from 0 to 3 m");
         assert!(p.mid_slow > 0. && p.mid_slow <= 1., "TRIAL_MID_SLOW runs from above 0 to 1");
         p
     })
@@ -280,6 +292,11 @@ pub struct World<'a> {
     pub(crate) pin: [[(f64, f64, V); 6]; 6],
     pub pressure: Pressure,
     pub press: pressure::State,
+    /// Mean roll and bounce of passed notes in metres, and their draws.
+    pub landing: [f64; 2],
+    floor: Random,
+    /// The plans of alliances that choose one.
+    pub plan: [crate::plan::State; 2],
     guard: [f64; 2],
     seen: [(f64, f64, f64); 2],
     control: [&'a Control; 2],
@@ -339,7 +356,7 @@ impl<'a> World<'a> {
             lots: [rng(31), rng(32)], consult: [0.; 2],
             stats: Stats::default(), contact: [[-9.; 6]; 6], pin: [[(0., 0., V::ZERO); 6]; 6],
             guard: [0.; 2], seen: [(0., 0., 0.); 2], control,
-            pressure: physics().pressure, press: pressure::State::new(rng), trace: trace.then(Vec::new),
+            landing: [physics().roll, physics().bounce], floor: rng(51), plan: Default::default(), pressure: physics().pressure, press: pressure::State::new(rng), trace: trace.then(Vec::new),
         };
         w.look();
         w.place();
@@ -390,6 +407,10 @@ impl<'a> World<'a> {
             }
             self.seen[side] = (wing, mid, ((s[side] - s[1 - side]) / 20.).tanh());
         }
+    }
+    /// Loose notes in the own wing and in neutral space, and the score difference from -1 to 1.
+    pub fn seen(&self, side: usize) -> (f64, f64, f64) {
+        self.seen[side]
     }
     pub fn t(&self) -> f64 {
         self.tick as f64 * DT
@@ -1210,11 +1231,39 @@ impl<'a> World<'a> {
     fn pass_of(&mut self, note: usize) -> Option<&mut Pass> {
         self.stats.passes.iter_mut().rev().find(|p| p.note == note)
     }
+    /// Where a passed note ends that would come to rest at `to` on average. It touches down one mean roll earlier, as the
+    /// passer allows for it, and rolls on by 0 to 2 times the mean, up to 0.4 times the mean to either side. A robot that it
+    /// lands on or rolls into throws it back by 0.5 to 1.5 times the mean bounce, anywhere on the side it came from.
+    /// All of it is counted at the moment of landing: `SETTLE` is its time.
+    fn ground(&mut self, n: usize, to: V) -> V {
+        let [roll, bounce] = self.landing;
+        let way = self.pass_of(n).map_or(V::ZERO, |p| (p.aim - p.from).unit());
+        let [a, b, c, d] = [0; 4].map(|_| self.floor.draw());
+        let from = to - way * roll;
+        let end = from + way * (2. * roll * a) + way.perp() * (0.4 * roll * (2. * b - 1.));
+        let field = &maps()[0].field;
+        const TOUCH: f64 = R + 0.18;
+        if bounce > 0. {
+            for k in 0..=20 {
+                let p = from + (end - from) * (k as f64 / 20.);
+                // The nearest robot it touches.
+                let near = self.bots.iter().map(|b| b.b.p).min_by(|a, b| a.dist(p).total_cmp(&b.dist(p))).unwrap();
+                if near.dist(p) < TOUCH {
+                    let off = if near.dist(p) > 1e-6 { (p - near).unit() } else { way * -1. };
+                    let turn = (c - 0.5) * std::f64::consts::PI;
+                    let off = off * turn.cos() + off.perp() * turn.sin();
+                    return field.clamp(near + off * (TOUCH + bounce * (0.5 + d)), 0.2);
+                }
+            }
+        }
+        field.clamp(end, 0.2)
+    }
     fn flights(&mut self) {
         let t = self.t();
         for n in 0..self.notes.len() {
             match self.notes[n] {
                 Note::Pass { t: at, to, .. } if t >= at => {
+                    let to = if self.landing == [0.; 2] { to } else { self.ground(n, to) };
                     self.notes[n] = Note::Floor(to);
                     if let Some(p) = self.pass_of(n) { p.landed = Some(to) }
                 }
@@ -1279,6 +1328,7 @@ impl<'a> World<'a> {
         if on {
             self.look();
             if self.pressure.on { self.watch() }
+            for side in 0..2 { if let Control::Ruled(_, r) = self.control[side] { crate::plan::track(self, side, r) } }
             if self.tick % 5 == 0 {
                 self.humans(0);
                 self.humans(1);

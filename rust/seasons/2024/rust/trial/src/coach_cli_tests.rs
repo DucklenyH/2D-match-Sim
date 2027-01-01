@@ -454,3 +454,32 @@ fn a_rule_is_part_of_the_coach() {
     }
     fs::remove_dir_all(dir).unwrap()
 }
+/// Plan training moves only the weights of the choice, says what it met, and a stopped run ends the same.
+#[test]
+fn a_plan_stage_keeps_the_coach_and_can_be_continued() {
+    let dir = folder("plan");
+    let go = |d: &str, more: &[&str]| {
+        let out = dir.join(d).to_str().unwrap().to_string();
+        let args: Vec<String> = [out.as_str(), "5", "16", "611020", S41, "+against=T"].into_iter().chain(more.iter().copied()).map(String::from).collect();
+        learn_plan(&args, 4)
+    };
+    let whole = go("whole", &[]);
+    let path = dir.join("whole/s5.coach.json").to_str().unwrap().to_string();
+    let saved = load(&path);
+    assert!(saved.champions.iter().map(bits).eq([bits(load(S41).champions.last().unwrap())]));
+    let about = saved.plan.as_ref().unwrap();
+    let w: Vec<f64> = serde_json::from_value(about["weights"].clone()).unwrap();
+    assert!(w != plan::HAND && Rules::parse(saved.rule.as_ref().unwrap()).score.unwrap() == w[..], "the rule holds the exact weights");
+    assert_eq!((about["opponents"].clone(), saved.callback_calls, saved.fixture_seeds.len()), (json!(["T"]), 16, 8));
+    let foe = side(S42).unwrap();
+    assert_eq!(pair(&side(&path).unwrap(), &foe, 611_200), pair(&ruled(true, &saved.champions[0], Some(&Rules::parse(saved.rule.as_ref().unwrap()))), &foe, 611_200));
+    for d in ["cut", "other"] {
+        fs::create_dir_all(dir.join(d)).unwrap();
+        fs::copy(dir.join("whole/s5.journal.json"), dir.join(d).join("s5.journal.json")).unwrap();
+    }
+    fs::write(dir.join("cut/s5.journal"), &fs::read(dir.join("whole/s5.journal")).unwrap()[..16 * 10 + 5]).unwrap();
+    let again = go("cut", &[]);
+    assert!(again.resumed_calls == 10 && again.rule == whole.rule);
+    assert!(std::panic::catch_unwind(|| go("other", &["+start=zero"])).is_err() && std::panic::catch_unwind(|| go("other", &["+rule=P0/3/15,m"])).is_err());
+    fs::remove_dir_all(dir).unwrap()
+}

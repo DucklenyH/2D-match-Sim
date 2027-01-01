@@ -11,7 +11,13 @@
 //! "s3" press exactly when a loaded robot is at the speaker and so many notes, held there or loose in the wing, are ready;
 //! "m" a loaded robot near home fills the amp first while it is neither charged nor running.
 //! In "p", 3 makes both others passers.
-use crate::{climb, coach::{handling, trip}, control::*, draft, field::*, joint::{Actor, Who}, world::*};
+//! "P0/3/20" is "p0/3/20" with two faults put right: a passer may take any loose note beyond its own side of midfield, where
+//! the opponent's passes land included, and with "m" a passer on its way keeps its note for the pass;
+//! "Y0/1" passes go to the one of these landings that is farther from every opponent;
+//! "h" the alliance follows "P" (and "m") only while that looks better than the coach on its own, by a switch written by hand;
+//! "L1/0/.." the same with other weights, `plan::INPUTS` of them (`plan.rs`);
+//! "T" the shortest shooter camps near the opponent's landing and takes what lies in that wing. "U" follows the last landing.
+use crate::{climb, coach::{handling, trip}, control::*, draft, field::*, joint::{Actor, Who}, plan, world::*};
 use sim_core::V;
 use rayon::prelude::*;
 use serde_json::{Value, json};
@@ -30,6 +36,14 @@ pub struct Rules {
     stock: Option<f64>,
     first: bool,
     feed: Option<(usize, usize, f64)>,
+    /// The corrected form of `feed`.
+    fixed: bool,
+    /// One robot steals passes: beside the usual landing, or (true) where the last pass came down.
+    camp: Option<bool>,
+    /// Landings to choose from.
+    pub(crate) spots: Vec<usize>,
+    /// Weights of the worth of feeding against cycling. None: always feed.
+    pub(crate) score: Option<[f64; plan::INPUTS]>,
 }
 // When each robot began to hold and when it last did, by match clock. A match stays on one thread; a clock that ran back starts afresh.
 thread_local! { static SINCE: RefCell<[(f64, f64); 6]> = const { RefCell::new([(-1., -1.); 6]) } }
@@ -51,20 +65,46 @@ impl Rules {
                 "d" => r.far = Some(n()),
                 "c" => r.climb = Some(climb::Plan::parse(&format!("k3,s{v}"))),
                 "z" => r.trap = Some(n()),
-                "p" => { let v: Vec<f64> = v.split('/').map(|x| x.parse().unwrap()).collect(); r.feed = Some((v[0] as usize, v[1] as usize, v[2])) }
+                "Y" => r.spots = v.split('/').map(|x| x.parse().unwrap()).collect(),
+                "h" => r.score = Some(plan::HAND),
+                "L" => r.score = Some(v.split('/').map(|x| x.parse().unwrap()).collect::<Vec<f64>>().try_into().expect("one weight per input")),
+                "T" => r.camp = Some(false),
+                "U" => r.camp = Some(true),
+                "p" | "P" => { r.fixed = k == "P"; let v: Vec<f64> = v.split('/').map(|x| x.parse().unwrap()).collect(); r.feed = Some((v[0] as usize, v[1] as usize, v[2])) }
                 "s" => r.stock = Some(n()),
                 "m" => r.first = true,
                 "g" => r.guard = true,
                 _ => panic!("unknown rule {f}"),
             }
         }
+        assert!(r.fixed || r.spots.is_empty() && r.score.is_none(), "Y, h and L need P");
+        assert!(r.spots.iter().all(|k| *k < LANDINGS.len()));
         r
+    }
+    /// The landing of a plan that does not choose one.
+    pub(crate) fn landing(&self) -> usize {
+        self.feed.map_or(0, |f| f.0)
+    }
+    /// The robots that carry and pass, and the one that stays home and finishes.
+    pub(crate) fn roles(&self, w: &World, side: usize) -> ([bool; 3], usize) {
+        let Some((_, who, _)) = self.feed else { return ([false; 3], usize::MAX) };
+        let team = side * 3..side * 3 + 3;
+        let slow = |j: usize| if w.bots[j].rated.amp.1 > 0. { w.bots[j].rated.amp.0 } else { 9. };
+        if who == 3 {
+            let work = |j: usize| { let r = &w.bots[j].rated; slow(j) / 3. + r.aim + r.floor.0 + 4. / r.speed - 2. * r.near };
+            let finisher = team.min_by(|&a, &b| work(a).total_cmp(&work(b))).unwrap();
+            return ([0, 1, 2].map(|k| side * 3 + k != finisher), finisher)
+        }
+        let worst = |j: usize| match who { 0 => w.bots[j].rated.range + w.bots[j].rated.speed, 1 => -w.bots[j].rated.speed, _ => w.bots[j].rated.range };
+        let passer = team.clone().min_by(|&a, &b| worst(a).total_cmp(&worst(b))).unwrap();
+        ([0, 1, 2].map(|k| side * 3 + k == passer), team.filter(|&j| j != passer).min_by(|&a, &b| slow(a).total_cmp(&slow(b))).unwrap())
     }
     pub fn restrict(&self, w: &World, side: usize, team: &mut [Actor]) {
         if w.auto() { return }
         let (t, rem) = (w.t(), w.rem());
         let live = w.amplified(side, t);
         let shoot = own(side, NEAR[0]);
+        let (passers, finisher) = self.roles(w, side);
         let ready = |d: f64| (side * 3..side * 3 + 3).filter(|&i| w.bots[i].note.is_some() && trip(&w.bots[i], NEAR_, shoot) <= d
             && !w.bots[i].job.is_some_and(|j| j.act == AMP_)).count();
         for a in team.iter_mut() {
@@ -93,25 +133,32 @@ impl Rules {
             };
             if a.options.len() < 2 { continue }
             let b = &w.bots[i];
-            if self.first && b.note.is_some() && !live && w.bank[side] < 2 && b.rated.amp.1 > 0. && own(side, b.b.p).x < 9. && rem > 14.
+            if let Some(follow) = self.camp && b.note.is_none() && rem > 20.
+                && (side * 3..side * 3 + 3).min_by(|&a, &b| w.bots[a].rated.range.total_cmp(&w.bots[b].rated.range)) == Some(i) {
+                let far = |c: &Cand| c.act == PICK && own(side, c.p).x > L - WING;
+                if a.options.iter().any(far) { keep(a, &far) } else {
+                    let last = w.stats.passes.iter().rev().find(|p| p.by / 3 != side && p.landed.is_some()).filter(|_| follow);
+                    if let Some(p) = last && let Some(c) = a.options.iter_mut().find(|c| c.act == BLOCK && c.target == 2) {
+                        c.p = fit(&maps()[b.s.tall as usize].field, p.aim)
+                    }
+                    keep(a, &|c| c.act == BLOCK && c.target == 2)
+                }
+                continue;
+            }
+            let x = own(side, b.b.p).x;
+            // Under the other plan the coach is on its own.
+            let feed = self.score.is_none() || w.plan[side].under[i % 3];
+            let passer = feed && passers[i % 3] && self.feed.is_some_and(|f| rem > f.2);
+            if self.first && feed && !(self.fixed && passer && x > 6.5) && b.note.is_some() && !live && w.bank[side] < 2 && b.rated.amp.1 > 0. && own(side, b.b.p).x < 9. && rem > 14.
                 && !(side * 3..side * 3 + 3).any(|j| j != i && w.bank[side] == 1 && w.bots[j].note.is_some() && w.bots[j].job.is_some_and(|k| k.act == AMP_)) {
                 keep(a, &|c| c.act == AMP_);
                 continue;
             }
-            if let Some((land, who, late)) = self.feed && rem > late {
-                let team = side * 3..side * 3 + 3;
-                let worst = |j: usize| match who { 0 => w.bots[j].rated.range + w.bots[j].rated.speed, 1 => -w.bots[j].rated.speed, _ => w.bots[j].rated.range };
-                let passer = team.clone().min_by(|&a, &b| worst(a).total_cmp(&worst(b))).unwrap();
-                let slow = |j: usize| if w.bots[j].rated.amp.1 > 0. { w.bots[j].rated.amp.0 } else { 9. };
-                let pair = who == 3;
-                let work = |j: usize| { let r = &w.bots[j].rated; slow(j) / 3. + r.aim + r.floor.0 + 4. / r.speed - 2. * r.near };
-                let finisher = if pair { team.min_by(|&a, &b| work(a).total_cmp(&work(b))).unwrap() }
-                    else { team.filter(|&j| j != passer).min_by(|&a, &b| slow(a).total_cmp(&slow(b))).unwrap() };
-                let passer = if pair && i != finisher { i } else if pair { usize::MAX } else { passer };
-                let x = own(side, b.b.p).x;
-                if i == passer && (x > 6.5 || b.note.is_none()) {
+            if let Some((land, _, late)) = self.feed && feed && rem > late {
+                let land = if self.spots.is_empty() { land } else { w.plan[side].spot };
+                if passer && (x > 6.5 || b.note.is_none()) {
                     if b.note.is_some() { keep(a, &|c| c.act == PASS && c.target == land) }
-                    else { keep(a, &|c| c.act == SOURCE || c.act == PICK && own(side, c.p).x > 7.5 && own(side, c.p).x < 14.) }
+                    else { keep(a, &|c| c.act == SOURCE || c.act == PICK && own(side, c.p).x > 7.5 && (self.fixed || own(side, c.p).x < 14.)) }
                     continue;
                 }
                 if i == finisher && b.note.is_none() {
@@ -202,6 +249,9 @@ fn watch(red: &Control, blue: &Control, seed: u32, who: usize) -> Sums {
         let held: Vec<bool> = w.bots[base..base + 3].iter().map(|b| b.note.is_some()).collect();
         let near = (base..base + 3).filter(|&i| held[i - base] && trip(&w.bots[i], NEAR_, own(who, NEAR[0])) < 2.).count();
         w.step();
+        if part == "tele" && let Control::Ruled(_, Rules { score: Some(_), .. }) = [red, blue][who] {
+            for (n, x) in plan::INPUT.iter().zip(plan::inputs(&w, who)) { add(format!("plan input, {n}"), x / 2700.) }
+        }
         if part != "gap" {
             for (k, b) in w.bots[base..base + 3].iter().enumerate() {
                 let loaded = b.note.is_some();
@@ -255,6 +305,8 @@ fn watch(red: &Control, blue: &Control, seed: u32, who: usize) -> Sums {
         }
     }
     if let Some((_, left)) = window { add(format!("windows with {} notes", 4 - left), 1.) }
+    add("seconds of feeding".into(), w.plan[who].feeding);
+    add("changes of plan".into(), w.plan[who].switches as f64);
     if bank == 2 { add("charged at the end, unused".into(), 1.) }
     if bank == 1 { add("one amp note at the end, unused".into(), 1.) }
     for b in &w.bots[base..base + 3] { add("notes held at the end".into(), b.note.is_some() as u8 as f64) }
@@ -393,10 +445,48 @@ pub fn tune(state: &str, file: &str, first: u32, gens: usize, pop: usize, fixtur
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sim_core::v;
     #[test]
     fn a_rule_that_never_acts_changes_nothing() {
         let p = crate::joint::founder(crate::coach::Habits { hold: 1., space: 1. });
         let (a, b) = (Control::Joint(p.clone()), Control::Ruled(p, Rules::parse("p0/3/999")));
         for s in [617_900, 617_901] { assert_eq!(crate::play::game(&a, &a, s, false).score(), crate::play::game(&b, &a, s, false).score()) }
+    }
+    fn coach(spec: &str) -> Control {
+        side(&format!("rule={spec}={}/../../policies/warm/joint/s41.coach.json", env!("CARGO_MANIFEST_DIR"))).unwrap()
+    }
+    /// The camper takes far more passes than an ordinary opponent, one that follows the landing included.
+    #[test]
+    fn a_camper_steals_passes() {
+        let feed = coach("P0/3/20,m");
+        let stolen = |spec: &str| {
+            let foe = coach(spec);
+            (611_000..611_003).map(|s| crate::play::game(&feed, &foe, s, false).stats.theft[1]).sum::<u32>()
+        };
+        let plain = stolen("p0/3/999");
+        for spec in ["T", "U"] { let n = stolen(spec); assert!(n > plain + 6, "{spec}: {n} against {plain}") }
+    }
+    /// A loaded passer at x 8 with an empty amp: the old rule sends it to the amp, the corrected one lets it pass.
+    /// An empty one may take a note where the opponent's passes land only under the corrected rule.
+    #[test]
+    fn the_corrected_plan_keeps_passers_passing() {
+        for (spec, load, loot) in [("p0/3/20,m", AMP_, false), ("P0/3/20,m", PASS, true)] {
+            let c = coach(spec);
+            let Control::Ruled(_, r) = &c else { panic!() };
+            let d = draft(611_005);
+            let mut w = World::new(d.map(|k| &crate::ROSTER[k]), [&c, &c], 611_005, false);
+            while w.tick < AUTO + GAP { w.step() }
+            let (passers, _) = r.roles(&w, 0);
+            let i = (0..3).find(|&i| passers[i] && w.bots[i].rated.amp.1 > 0.).unwrap();
+            for b in &mut w.bots { b.job = None; if let Some(n) = b.note.take() { w.notes[n] = Note::Lost } }
+            w.bank = [0; 2];
+            w.bots[i].b.p = v(8., 4.);
+            let kinds = |w: &World| { let mut t = w.actors(0); r.restrict(w, 0, &mut t); t.into_iter().find(|a| a.who == Who::Robot(i)).unwrap().options };
+            w.notes[0] = Note::Floor(v(14.3, 6.3));
+            assert_eq!(kinds(&w).iter().any(|c| c.act == PICK && c.target == 0), loot, "{spec}");
+            w.notes[0] = Note::Held(i);
+            w.bots[i].note = Some(0);
+            assert!(kinds(&w).iter().all(|c| c.act == load), "{spec}")
+        }
     }
 }

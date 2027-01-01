@@ -3,6 +3,7 @@ pub mod coach;
 pub mod coach_cli;
 pub mod control;
 pub mod joint;
+pub mod plan;
 pub mod play;
 pub mod report;
 pub mod rules;
