@@ -9,7 +9,7 @@ A panel is played only by its own study, after its protocol is committed. Traine
 
 | Panel | Game | Study | State |
 | --- | --- | --- | --- |
-| 970000-970399 | Crescendo | [Test 1](crescendo-1-followup.md) | **Sealed.** One use, by the orchestrator |
+| 970000-970399 | Crescendo | [Test 1](crescendo-1-followup.md) | **Used once 2027-01-01**, by the orchestrator |
 | 973000-973399 | Crescendo | [Test 2](crescendo-2-amp-pass.md) | Unopened |
 | 974000-974399 | Crescendo | Test 3, defender and traffic | Unopened |
 | 975000-975399 | Crescendo | [Climb](climb.md) | Unopened |

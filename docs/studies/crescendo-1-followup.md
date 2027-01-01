@@ -1,6 +1,6 @@
 # Crescendo Test 1: the follow-up runs
 
-**Status: frozen 2027-01-01 04:12, before the panel was opened.** All 21 coaches are complete. Coach list, comparisons, physics settings, measures and analysis do not change from here.
+**Status: finished. Frozen 2027-01-01 04:12, panel played once from 04:12 to 04:23.** All 21 coaches are complete. Coach list, comparisons, physics settings, measures and analysis do not change from here.
 
 ## Question
 Does the decision structure (joint or independent) matter when continuing one good coach, and how does a slower midfield change that?
@@ -82,3 +82,53 @@ The development check passed for all 31 rows in both settings. Prior use of 9700
 | G23 | `5273b2965a1ec408948c1a100662dd4d7ee6c345bc2ed5cc04196c777581daa7` |
 | G24 | `a5acce7dd6706586792ba91a90ac9517502c3daa75be42f31dcec233014b7ed3` |
 | H21 | `f7568bc710217553088b41ecb0f0e6088c51c5a5111919bb01d20fdb9c4bb33d` |
+
+## Results
+Panel 970000-970399, used once. Margins with 95% intervals over 400 fixtures. Two numbers in a cell: normal / midfield 60%. Passes and amp work are per match and side.
+Outputs `panel-970000-mid1.json` (SHA-256 `21977f77...`) and `panel-970000-mid0.6.json` (`e6f3df27...`), tables from `show.py`.
+
+| Coach | Normal | Midfield 60% | Passes | Relays | Stolen | Amp points | Amplified |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A41 | +17.3 ± 0.6 | +12.5 ± 0.6 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 11.5 / 10.5 | 14.5 / 12.3 |
+| A42 | +17.0 ± 0.6 | +12.2 ± 0.6 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 12.1 / 11.1 | 14.8 / 12.6 |
+| B41 | +13.8 ± 0.7 | +8.8 ± 0.6 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 12.5 / 11.6 | 14.2 / 12.0 |
+| B42 | +15.9 ± 0.7 | +10.5 ± 0.6 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 12.4 / 11.7 | 14.3 / 12.2 |
+| B51 | +13.9 ± 0.6 | +8.9 ± 0.6 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 12.8 / 11.8 | 14.2 / 12.0 |
+| B52 | +14.4 ± 0.6 | +8.9 ± 0.6 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 12.4 / 11.4 | 14.1 / 11.7 |
+| C51 | +16.5 ± 0.6 | +11.4 ± 0.6 | 0.0 / 0.1 | 0.0 / 0.1 | 0.0 / 0.0 | 11.8 / 10.9 | 14.5 / 12.3 |
+| C52 | +17.7 ± 0.7 | +13.6 ± 0.6 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 11.7 / 10.7 | 15.0 / 12.8 |
+| D51 | +17.3 ± 0.7 | +13.8 ± 0.6 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 11.6 / 10.7 | 14.7 / 12.8 |
+| D52 | +17.2 ± 0.6 | +12.8 ± 0.6 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 11.7 / 10.6 | 14.7 / 12.6 |
+| E51 | +14.5 ± 0.7 | +10.2 ± 0.6 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 12.4 / 11.5 | 14.0 / 12.0 |
+| E52 | +13.7 ± 0.6 | +10.2 ± 0.6 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 12.3 / 11.3 | 13.7 / 11.8 |
+| F21 | +17.4 ± 0.6 | +13.2 ± 0.6 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 11.2 / 10.2 | 14.4 / 12.5 |
+| F22 | +11.3 ± 0.7 | +8.4 ± 0.6 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 11.3 / 10.5 | 13.8 / 12.2 |
+| F23 | -15.8 ± 0.5 | -14.9 ± 0.5 | 0.0 / 0.2 | 0.0 / 0.1 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 |
+| F24 | -15.1 ± 0.5 | -14.0 ± 0.5 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 |
+| G21 | -10.4 ± 0.6 | -9.0 ± 0.6 | 15.4 / 20.3 | 12.8 / 16.3 | 1.8 / 2.9 | 0.0 / 0.0 | 0.0 / 0.0 |
+| G22 | -14.9 ± 0.5 | -14.0 ± 0.5 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 |
+| G23 | -15.1 ± 0.5 | -14.0 ± 0.5 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 |
+| G24 | -14.7 ± 0.6 | -14.2 ± 0.5 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 |
+| H21 | +11.9 ± 0.7 | +7.3 ± 0.6 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 12.3 / 11.5 | 14.3 / 12.0 |
+
+| Direct | Normal | Midfield 60% |
+| --- | --- | --- |
+| A41 against B41 | +2.6 ± 0.7 | +2.4 ± 0.6 |
+| A42 against B42 | +1.9 ± 0.7 | +1.8 ± 0.6 |
+| C51 against B51 | +3.6 ± 0.7 | +3.9 ± 0.6 |
+| C52 against B52 | +3.7 ± 0.7 | +4.0 ± 0.6 |
+| D51 against E51 | +2.2 ± 0.7 | +3.2 ± 0.6 |
+| D52 against E52 | +1.5 ± 0.7 | +2.4 ± 0.6 |
+| D51 against C51 | +0.2 ± 0.7 | +1.7 ± 0.6 |
+| D52 against C52 | -1.6 ± 0.7 | -0.2 ± 0.5 |
+| E51 against B51 | +1.5 ± 0.7 | +1.9 ± 0.6 |
+| E52 against B52 | +0.1 ± 0.7 | +1.7 ± 0.6 |
+
+**What it says**
+- **Joint beats independent in all twelve direct comparisons,** by 1.5 to 3.7 points in normal physics and 1.8 to 4.0 with the slower midfield. All start from the same source, so this holds
+  for that source.
+- **Continuing a good coach adds points:** the source scores +11.9 and every continued coach +13.7 to +17.7.
+- **Training with a slower midfield buys little.** Tested there, it is worth +1.7, -0.2 (joint) and +1.9, +1.7 (independent).
+- **A slower midfield does not teach passing.** None of the coaches trained there pass. Only G21, trained in normal physics, passes, and it loses by 10.
+- **From scratch, the amp decides.** Two of eight joint runs found it (F21, F22), and only these two beat `cycle`. F21 is as good as the best continued coaches. The other six never use the amp
+  and lose by 10 to 16. Both finds were in the slower midfield, but 2 of 4 against 0 of 4 is no evidence that the midfield helped.
