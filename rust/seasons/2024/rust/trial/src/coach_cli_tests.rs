@@ -1,0 +1,214 @@
+//! Continuing from a trained joint coach, and training its passing weights only.
+use super::*;
+use crate::joint::*;
+use sim_core::{Random, discovery::EsResult};
+use std::{collections::HashSet, path::PathBuf};
+
+const S41: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../policies/warm/joint/s41.coach.json");
+const S42: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../policies/warm/joint/s42.coach.json");
+const ROW: usize = 3 * JOINT_WIDTH + 5;
+
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("trial-{}-{name}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+/// Four generations of four calls and the final selection of thirty. A match of two joint coaches takes a while.
+fn tiny() -> EsConfig {
+    EsConfig { duels: 2, duel_seeds: 2, pools: 1, pool_seeds: 1, snapshots: 4, ..EsConfig::for_budget(46, 0.) }
+}
+fn bits(p: &Policy) -> Vec<u64> {
+    p.weights().iter().map(|w| w.to_bits()).collect()
+}
+/// A run, then a copy cut in the middle of a record, which must end the same.
+fn run_and_resume(dir: &Path, seed: u32, source: &str, passing: bool) -> (Saved, String) {
+    let begin = || origin(source, false);
+    let whole = train(true, &dir.join("whole"), seed, begin(), passing, tiny());
+    let cut = dir.join("cut");
+    fs::create_dir_all(&cut).unwrap();
+    let (note, log) = (format!("s{seed}.journal.json"), format!("s{seed}.journal"));
+    fs::copy(dir.join("whole").join(&note), cut.join(&note)).unwrap();
+    fs::write(cut.join(&log), &fs::read(dir.join("whole").join(&log)).unwrap()[..16 * 30 + 5]).unwrap();
+    let again = train(true, &cut, seed, begin(), passing, tiny());
+    assert!((30..46).contains(&again.resumed_calls), "{}", again.resumed_calls);
+    assert_eq!((whole.callback_calls, again.callback_calls, whole.resumed_calls), (46, 46, 0));
+    assert!(whole.champions.iter().map(bits).eq(again.champions.iter().map(bits)), "resumed run differs");
+    assert_eq!(whole.fixture_seeds, again.fixture_seeds);
+    let file = dir.join("whole").join(format!("s{seed}.coach.json")).to_str().unwrap().to_string();
+    let saved = load(&file);
+    assert!(saved.champions.iter().map(bits).eq(whole.champions.iter().map(bits)), "the file differs");
+    (saved, file)
+}
+/// The source is recorded, and the run began at exactly its last champion.
+fn comes_from(s: &Saved, file: &str) {
+    let source = load(file);
+    let o = s.from.as_ref().unwrap();
+    assert_eq!((o.file.as_str(), o.champion, &o.crowd), (file, source.champions.len() - 1, &None));
+    assert_eq!(o.sha256, sha256(&fs::read(file).unwrap()));
+    let union: BTreeSet<u32> = source.fixture_seeds.iter().chain(source.from.iter().flat_map(|o| &o.fixture_seeds)).copied().collect();
+    assert_eq!(o.fixture_seeds, union);
+    assert_eq!(s.seen(), &union | &s.fixture_seeds);
+    assert_eq!(bits(&s.champions[0]), bits(source.champions.last().unwrap()), "the start differs from the source");
+    assert_eq!((s.version, s.habits, s.relay_start), (VERSIONS[1], Habits::default(), None));
+}
+
+#[test]
+fn a_joint_coach_can_be_continued() {
+    let dir = folder("free");
+    let (s, _) = run_and_resume(&dir, 610_061, S41, false);
+    comes_from(&s, S41);
+    // From `sha256sum`, not from this program.
+    assert_eq!(s.from.as_ref().unwrap().sha256, "6bd687e7464873d32cda3fe8362d4c31ca9c1a0245f38f66f02456aed73b1a14");
+    assert_eq!(s.trained, None);
+    // Everything takes part.
+    let (a, b) = (s.champions[0].weights(), s.champions[4].weights());
+    assert!(a.iter().zip(b).filter(|(a, b)| a != b).count() > a.len() * 99 / 100);
+    fs::remove_dir_all(dir).unwrap()
+}
+#[test]
+fn a_passing_stage_moves_passing_only_and_can_be_continued() {
+    let dir = folder("stages");
+    let free = passing_weights();
+    let (one, file) = run_and_resume(&dir.join("one"), 610_062, S42, true);
+    comes_from(&one, S42);
+    assert_eq!(one.trained.as_deref(), Some(ONLY_PASSING));
+    assert_eq!(one.es.weights, [free.iter().filter(|f| **f).count(); 2], "the report counts what was trained");
+    let source = load(S42).champions.pop().unwrap();
+    assert_eq!(one.champions.len(), 6);
+    for (n, p) in one.champions.iter().enumerate() {
+        for (k, f) in free.iter().enumerate() {
+            assert!(*f || p.weights()[k].to_bits() == source.weights()[k].to_bits(), "champion {n}: fixed weight {k} moved")
+        }
+        let moved = free.iter().enumerate().filter(|(k, f)| **f && p.weights()[*k] != source.weights()[*k]).count();
+        assert!(if n == 0 { moved == 0 } else { moved > 0 }, "champion {n}: {moved} moved")
+    }
+    // Another setup must not pick up this journal.
+    let other = dir.join("other");
+    fs::create_dir_all(&other).unwrap();
+    for end in ["journal", "journal.json"] { fs::copy(dir.join(format!("one/whole/s610062.{end}")), other.join(format!("s610062.{end}"))).unwrap(); }
+    assert!(std::panic::catch_unwind(|| train(true, &other, 610_062, origin(S42, false), false, tiny())).is_err());
+
+    // Stage two: everything free again, from the last champion of stage one.
+    train(true, &dir.join("two"), 611_062, origin(&file, false), false, tiny());
+    let last = dir.join("two/s611062.coach.json").to_str().unwrap().to_string();
+    let two = load(&last);
+    comes_from(&two, &file);
+    assert_eq!(two.trained, None);
+    let root = load(S42).seen();
+    assert_eq!(two.seen(), &(&root | &one.fixture_seeds) | &two.fixture_seeds);
+    assert!(one.fixture_seeds.len() > 5 && two.fixture_seeds.is_disjoint(&one.fixture_seeds) && one.fixture_seeds.is_disjoint(&root));
+    let moved = free.iter().enumerate().filter(|(k, f)| !**f && two.champions[5].weights()[*k] != source.weights()[*k]).count();
+    assert!(moved > 5000, "{moved}");
+    // No stage's fixture can be evaluated, the first source's included. Refused before any match.
+    for s in [&root, &one.fixture_seeds, &two.fixture_seeds].map(|s| *s.first().unwrap()) {
+        let args = [dir.join("no.json").to_str().unwrap().into(), s.to_string(), "1".into(), format!("{}:cycle", relative(&last))];
+        assert!(std::panic::catch_unwind(|| eval(&args, &|_| panic!("played"))).unwrap_err().downcast_ref::<String>().unwrap().contains("used in training"))
+    }
+    fs::remove_dir_all(dir).unwrap()
+}
+/// Side names must not contain the colon of a drive.
+fn relative(path: &str) -> String {
+    path.split_once(':').map_or(path, |p| p.1).into()
+}
+#[test]
+fn the_passing_list_is_what_it_says() {
+    let free = passing_weights();
+    assert_eq!(free.len(), ROWS * ROW);
+    // By name: all of four rows; two inputs of PICK and three of each other pair row, in all three parts of a row.
+    let input = |row: usize, k: usize| [1 + k, JOINT_WIDTH + 3 + k, 2 * JOINT_WIDTH + 5 + k].map(|j| row * ROW + j);
+    let mut expect = HashSet::new();
+    for row in [PASS, MEET, KINDS + PASS, KINDS + MEET] { expect.extend(row * ROW..(row + 1) * ROW) }
+    for k in [FLYING, FLYING + 1] { expect.extend(input(PICK, k)) }
+    for row in KINDS..ROWS { for k in [PASS, FED, KINDS + 8] { expect.extend(input(row, k)) } }
+    assert_eq!(free.iter().enumerate().filter(|(_, f)| **f).map(|(k, _)| k).collect::<HashSet<_>>(), expect);
+    assert_eq!(expect.len(), 4 * ROW + 6 + 15 * 9);
+}
+/// `p` with new random values in all free weights.
+fn scrambled(p: &Policy, seed: u32) -> Policy {
+    let mut r = Random(seed);
+    let mut json = json!(p);
+    for (k, f) in passing_weights().iter().enumerate() {
+        if *f { json["weights"][k] = ((r.draw() - 0.5) * 4.).into() }
+    }
+    serde_json::from_value(json).unwrap()
+}
+/// Whatever the free weights are, they say nothing about a team plan without a pass, a wait for one or a pass in the air.
+#[test]
+fn without_a_pass_the_choice_is_the_sources() {
+    let (mut plain, mut kept, mut changed, mut idle) = (0, 0, 0, 0);
+    for (file, seed) in [(S41, 610_030), (S42, 610_031)] {
+        let source = load(file).champions.pop().unwrap();
+        let other = scrambled(&source, seed);
+        let mut w = game_start(&source, seed);
+        while w.1.tick < TICKS {
+            let world = &mut w.1;
+            world.step();
+            if world.tick % 10 != 0 || world.tick > AUTO && world.tick < AUTO + GAP { continue }
+            for side in 0..2 {
+                let team = world.actors(side);
+                let pass = |c: &Cand| matches!(c.act, PASS | MEET) || c.act == PICK && matches!(world.notes[c.target], Note::Pass { .. });
+                let find = |team: &[Actor], p: &Policy| joint::search(world, side, team, p, &mut Random(world.tick as u32), LIMIT);
+                // Without the options about passing both agree on the plan and, to the last bit, on its worth.
+                let bare: Vec<Actor> = team.iter().map(|a| Actor { who: a.who, now: a.now && !pass(&a.options[0]), options: a.options.iter().filter(|c| !pass(c)).copied().collect() }).collect();
+                // Somebody is throwing right now.
+                if bare.iter().any(|a| a.options.is_empty()) { continue }
+                let (a, b) = (find(&bare, &source), find(&bare, &other));
+                assert_eq!((&a.0, a.1.to_bits()), (&b.0, b.1.to_bits()), "tick {} side {side}", world.tick);
+                plain += 1;
+                // With them, a plan may only differ because one of the two contains such a job.
+                let (a, b) = (find(&team, &source).0, find(&team, &other).0);
+                let about = |n: &[usize]| team.iter().zip(n).any(|(t, n)| pass(&t.options[*n]));
+                if a == b { kept += 1 } else {
+                    assert!(about(&a) || about(&b), "tick {} side {side}", world.tick);
+                    changed += 1;
+                    // The mask's known gap: waiting at a landing is free even if nobody passes.
+                    let job = |n: &[usize], act| team.iter().zip(n).any(|(t, n)| t.options[*n].act == act);
+                    idle += (job(&b, MEET) && !job(&b, PASS) && !world.notes.iter().any(|n| matches!(n, Note::Pass { .. }))) as u32
+                }
+            }
+        }
+    }
+    println!("{plain} positions without passing options agree; of the same with them {kept} agree and {changed} differ, {idle} of those by waiting with no pass about");
+    assert!(plain > 1000 && kept > 0 && changed > 100 && idle > 0);
+}
+/// A match of a policy against itself, before its first step. The control is leaked: a few kilobytes of a test.
+fn game_start(p: &Policy, seed: u32) -> (u32, World<'static>) {
+    let c: &'static Control = Box::leak(Box::new(control(true, p)));
+    (seed, World::new(crate::draft(seed).map(|k| &crate::ROSTER[k]), [c, c], seed, false))
+}
+/// The search never sees the fixed weights' own walk: with other values there, even at the limit of 8, the free weights
+/// take the same path to the same choice.
+#[test]
+fn the_walk_of_fixed_weights_stays_outside() {
+    let free = passing_weights();
+    let a = load(S41).champions.pop().unwrap();
+    let mut json = json!(a);
+    for (k, f) in free.iter().enumerate() { if !*f { json["weights"][k] = if k % 2 == 0 { 8. } else { -7.9 }.into() } }
+    let b: Policy = serde_json::from_value(json).unwrap();
+    let run = |base: &Policy| -> (Vec<Vec<u64>>, EsResult) {
+        let real = |p: &Policy| hold_fixed(p, base, &free);
+        let r = evolution_strategy(base.clone(), 610_063, &EsConfig { duels: 16, duel_seeds: 4, pools: 8, pool_seeds: 2, ..EsConfig::for_budget(1000, 0.) }, |p, q, s| {
+            let (p, q) = (real(p), real(q));
+            // Rough, often zero and free of the fixed weights, like the margins of this stage.
+            let worth = |p: &Policy| p.weights().iter().zip(&free).enumerate().filter(|(_, (_, f))| **f)
+                .map(|(k, (w, _))| w * ((k as u32).wrapping_mul(s | 1) % 7) as f64).sum::<f64>();
+            ((worth(&p) - worth(&q)) / 20.).trunc()
+        });
+        (r.champions.iter().map(|p| real(p).weights().iter().zip(&free).filter(|(_, f)| **f).map(|(w, _)| w.to_bits()).collect()).collect(), r)
+    };
+    let ((x, r), (y, s)) = (run(&a), run(&b));
+    assert!(x == y && x[0] != *x.last().unwrap());
+    assert_eq!((r.report.chosen, &r.report.finalists, r.report.lead), (s.report.chosen, &s.report.finalists, s.report.lead));
+    // The unmasked centre does wander, which only its own diagnostics show.
+    let k = free.iter().position(|f| !f).unwrap();
+    assert_ne!(r.champions[0].weights()[k], r.champions[12].weights()[k]);
+    assert_ne!(r.report.generations.last().unwrap().size, s.report.generations.last().unwrap().size)
+}
+#[test]
+fn starts_that_make_no_sense_are_refused() {
+    let none = |f: fn()| assert!(std::panic::catch_unwind(f).is_err());
+    none(|| { origin(S41, true); });
+    none(|| { start(false, &origin(S41, false)); });
+    none(|| { train(false, &folder("bad"), 610_064, Start::Fresh(Habits::default(), None), true, tiny()); });
+    let _ = fs::remove_dir_all(folder("bad"));
+}

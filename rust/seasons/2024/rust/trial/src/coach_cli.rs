@@ -14,6 +14,10 @@ use std::{
     time::Instant,
 };
 
+#[cfg(test)]
+#[path = "coach_cli_tests.rs"]
+mod tests;
+
 const FORMAT: &str = "crescendo-coach";
 /// Version 1 files hold a coach that decides robot by robot, version 2 files one that decides jointly.
 const VERSIONS: [u32; 2] = [1, 2];

@@ -305,6 +305,80 @@ fn midfield_slowdown() {
         println!("{}", text.lines().find(|l| l.contains("midfield 0.6:")).unwrap())
     }
 }
+/// `TRIAL_ALL_AMP`: S5 and T7 get the added amp on either side, nobody else changes, and they use it. Physics are read
+/// once per process, so the test runs itself again with the option on.
+#[test]
+fn added_amps() {
+    use crate::{ADDED_AMP, coach, joint};
+    let on = physics().all_amp;
+    let without = |name: &str| name.starts_with("S5") || name.starts_with("T7");
+    let c = zero();
+    let mut same = 0xcbf2_9ce4_8422_2325u64;
+    // Every robot in every place of both sides.
+    for k in 0..10 {
+        let mut w = World::new(std::array::from_fn(|i| &ROSTER[(k + i) % 10]), [&c, &c], 610_000 + k as u32, false);
+        w.set_clock(TELE);
+        for i in 0..6 {
+            let spec = &ROSTER[(k + i) % 10];
+            let b = &w.bots[i];
+            let added = on && without(spec.name);
+            let amp = if added { ADDED_AMP } else { spec.amp };
+            assert_eq!((b.s.amp, b.rated.amp), (amp, amp), "{}", spec.name);
+            assert_eq!(spec.amp.1 == 0., without(spec.name));
+            let plain = |s: &crate::Spec| serde_json::to_string(&crate::Spec { amp: (0., 0.), ..s.clone() }).unwrap();
+            assert_eq!(plain(&b.rated), plain(spec), "only the amp may change");
+            for x in plain(&b.s).bytes() { same = (same ^ x as u64).wrapping_mul(0x0100_0000_01b3) }
+            let offer = w.options(i).into_iter().find(|o| o.act == AMP_);
+            assert_eq!(offer.is_some(), amp.1 > 0., "{} side {}", spec.name, i / 3);
+            // Both kinds of inputs show the mechanism, whatever the job.
+            let see = if amp.1 > 0. { ((1.1 - amp.0) * 2.).clamp(-1., 1.) } else { -1. };
+            for o in w.options(i) {
+                assert_eq!((o.x[17], coach::inputs(&w, i, &o)[17], joint::single(&w, &o)[17]), (see, see, see), "{}", spec.name)
+            }
+            if let Some(o) = offer {
+                assert_eq!((o.prob, o.p), (amp.1, own(i / 3, AMP)));
+                assert!((o.time - w.travel(i, o.p) - amp.0).abs() < 1e-9);
+                assert_eq!(coach::handling(AMP_, &b.rated), amp.0)
+            }
+        }
+        // The pair rows see it too: with a weight on that input alone, each robot counts once per partner.
+        let mut json = serde_json::to_value(Policy::new(joint::ROWS, joint::JOINT_WIDTH)).unwrap();
+        for a in 0..KINDS { json["weights"][(KINDS + a) * (3 * joint::JOINT_WIDTH + 5) + 1 + KINDS + 23] = 1.into() }
+        let p: Policy = serde_json::from_value(json).unwrap();
+        for side in 0..2 {
+            let team = w.actors(side);
+            assert_eq!(team.len(), 3);
+            let value = joint::search(&w, side, &team, &p, &mut sim_core::Random(1), joint::LIMIT).1;
+            let expect: f64 = w.bots[side * 3..side * 3 + 3].iter().map(|b| if b.s.amp.1 > 0. { ((1.1 - b.s.amp.0) * 2.).clamp(-1., 1.) } else { -1. }).sum();
+            assert!((value - 2. * expect).abs() < 1e-9, "{value} {expect}")
+        }
+    }
+    // Whole matches: an amp lover, and a trained joint coach.
+    let mut json = serde_json::to_value(Policy::new(ACTIONS, FEATURES)).unwrap();
+    for (a, x) in [(AMP_, 4.), (PICK, 2.), (SOURCE, 2.)] { json["weights"][a * (3 * FEATURES + 5)] = x.into() }
+    let lover = Control::learned(&serde_json::from_value(json).unwrap());
+    let trained = crate::coach_cli::side(concat!(env!("CARGO_MANIFEST_DIR"), "/../../policies/warm/joint/s41.coach.json")).unwrap();
+    for (name, c, least) in [("amp lover", &lover, 1), ("s41", &trained, 1)] {
+        let mut scored = [[0; 2]; 10];
+        for seed in 610_010..610_022 {
+            let d = draft(seed);
+            let mut w = World::new(d.map(|k| &ROSTER[k]), [c, c], seed, true);
+            w.play();
+            for (_, i, s) in w.trace.as_ref().unwrap() { scored[d[*i]][*i / 3] += (s == "  amp ok") as u32 }
+        }
+        println!("{name}, added amps {on}: notes by S5 {:?} and T7 {:?} on red and blue", scored[4], scored[6]);
+        for k in [4, 6] { assert!(scored[k].iter().all(|n| if on { *n >= least } else { *n == 0 }), "{name} {scored:?}") }
+    }
+    println!("added amps {on}, rest {same:016x}");
+    if !on {
+        let run = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "tests::added_amps", "--nocapture"])
+            .env("TRIAL_ALL_AMP", "1").output().unwrap();
+        let text = String::from_utf8_lossy(&run.stdout);
+        // Form on the day included, all else is the same in both processes.
+        assert!(run.status.success() && text.contains(&format!("added amps true, rest {same:016x}")), "{text}{}", String::from_utf8_lossy(&run.stderr));
+        println!("{text}")
+    }
+}
 /// The coach's inputs and choices, midway through a match of two trained-looking policies.
 mod coach_port {
     use super::*;
