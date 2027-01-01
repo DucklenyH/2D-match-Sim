@@ -28,6 +28,21 @@ Panel 988000-988399, 400 colour-swapped fixtures, once. Joint coaches s41, s42 (
 - Same rows with scatter 1.5 and 2, and with the defender model at its centre setting.
 - With the defender model, plan and plain coach of s41 and s42 each against `dedicated`.
 
+### Result of part A, 2027-01-01
+The plan over a coach against the same coach, 400 fixtures. Outputs `a-*.json`, log `part-a.log`, program commit `1fa5111`, SHA-256 `ac85715f...5cf3d14`.
+
+| | s41 | s42 | s51 | s52 |
+| --- | --- | --- | --- | --- |
+| **Normal** | +12.7 ± 0.9 | +12.3 ± 0.9 | +12.5 ± 0.9 | +7.8 ± 0.8 |
+| Landing scatter x 1.5 | +9.3 ± 0.9 | +9.6 ± 1.0 | +9.2 ± 0.9 | +4.5 ± 0.9 |
+| Landing scatter x 2 | +5.0 ± 1.0 | +5.5 ± 1.0 | +5.6 ± 0.9 | +0.3 ± 0.9 |
+| Defender model on, nobody defends | +11.2 ± 1.0 | +11.3 ± 1.0 | +12.7 ± 1.0 | +7.8 ± 0.9 |
+
+Defender model on, against `cycle` with a full-time defender: with the plan +15.0 ± 1.0 (s41) and +13.2 ± 1.0 (s42), without it +16.2 ± 0.9 and +15.2 ± 0.9.
+
+So the hand-made plan wins on fresh matches against a coach that does not react. It is worse than cycling against a defender, and the review below shows that
+one camper beats it.
+
 **Part A had already been opened when the review below arrived.** Its rows are kept as written. The camper and rolling notes get their own panel.
 
 ## Review, 2027-01-01

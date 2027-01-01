@@ -17,7 +17,7 @@ A panel is played only by its own study, after its protocol is committed. Traine
 | 977000-977399 | Rebuilt | [Separating the changes](rebuilt-2-ablation.md) | Unopened |
 | 983000-983399 | Rebuilt | [Climb](climb.md) | **Used 2027-01-01** |
 | 985000-985399 | Rebuilt | [Wheel-lock sensitivity](small-checks.md) | **Used 2027-01-01** |
-| 988000-988399 | Crescendo | [Feeding plan, hand-made](crescendo-4-feeding.md) | Opened 2027-01-01 |
+| 988000-988399 | Crescendo | [Feeding plan, hand-made](crescendo-4-feeding.md) | **Used 2027-01-01** |
 | 989000-989399 | Crescendo | [Feeding plan, trained](crescendo-4-feeding.md) | Unopened |
 | 986000-986399 | Crescendo | [Shortlist length](small-checks.md) | **Used 2027-01-01** |
 
