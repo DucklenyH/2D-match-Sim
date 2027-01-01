@@ -35,7 +35,7 @@ unless they say "over pairs". "Development" means matches that were looked at wh
 | Why joint runs from scratch miss the amp, new | **Done** | [Check D](docs/studies/small-checks.md) | |
 | **Rebuilt 1.** Confirm seed 31 | **Done** | [Results](docs/studies/rebuilt-1-seed31.md) | |
 | **Rebuilt 2.** Separate the changes | **Done** | [Results](docs/studies/rebuilt-2-ablation.md). Longer training +30 ± 24. Shooting while collecting +12 ± 18 and joint decisions +43 ± 80 are not settled | Many more seeds for the two open parts |
-| **Rebuilt 3, new.** Hold the rival zone | Queued | [Protocol and untrained results](docs/studies/rebuilt-3-zone.md) | Ten runs, panel 991000. Whether real scorers give way: match video |
+| **Rebuilt 3, new.** Hold the rival zone | **Done:** helps | [Results](docs/studies/rebuilt-3-zone.md). Five of five pairs, +16.2 ± 7.1 over equal practice, +6.5 ± 5.6 over the handwritten rule | Whether real scorers give way or push through: match video |
 | Learn to climb | **Done:** worth almost nothing for seed 31 | [Results](docs/studies/climb.md): +1.6 ± 1.3 | |
 | Check the pass count | Partly answered | See below | Nobody has published fuel passed per alliance |
 | Vary the wheel-lock numbers | **Done:** they do not change the order | [Check B](docs/studies/small-checks.md) | |

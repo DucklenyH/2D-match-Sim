@@ -1,6 +1,8 @@
 # Rebuilt 3: a robot that holds the rival zone
 
-**Status: fixed 2027-01-01 before any training. Reviewed twice. The reviewer approved the training and asked for the cautious contact rule, used below.**
+**Status: finished 2027-01-01. Coaches that practise holding the rival zone beat coaches with equal practice without it, in five of five pairs: +16.2 ± 7.1.**
+
+**Protocol fixed 2027-01-01 before any training. Reviewed twice. The reviewer approved the training and asked for the cautious contact rule, used below.**
 
 **Why.** In 22 of 32 Einstein alliance scores one robot spent at least 85 TELEOP seconds in the rival alliance zone. Our coaches had no such job: their
 marking job follows one robot over the field. Sources:
@@ -60,3 +62,40 @@ Panel 991000-991399, 400 colour-swapped fixtures, once, after all ten runs, with
 - **Reading.** Claims are made with equal right of way. The other rule shows how much depends on it. A claim needs an interval above 0. Otherwise it is "not settled", with the interval. Coaches differ by 10 to 12 points (SD), so the half width is
   about 13 points. A true gain of 10 would be found in about 4 of 10 such studies, 20 in 9 of 10.
 - **Limits.** C never practises against a zone holder, so a part of any gain may be that C is unprepared. The defender's pins and contact are the simulator's own model. Fuel is already 30% above Einstein, and the trench fix raises it.
+
+## Result
+Panel 991000-991399, played once. Fixture intervals for each pair, paired t interval over the five pairs. Equal right of way:
+
+| | 131 | 132 | 133 | 134 | 135 | Over pairs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Primary: Z against C** | +12.7 ± 3.3 | +14.1 ± 3.2 | +20.2 ± 3.5 | +24.1 ± 3.2 | +10.1 ± 3.7 | **+16.2 ± 7.1** |
+| **Second: Z against C with the untrained start** | +9.8 ± 3.4 | +11.0 ± 3.4 | +18.3 ± 3.5 | +14.5 ± 3.1 | +14.8 ± 3.9 | **+13.7 ± 4.2** |
+| **Third: Z against C with the handwritten rule** | +6.1 ± 3.9 | +7.6 ± 3.9 | -0.7 ± 4.1 | +7.9 ± 3.8 | +11.6 ± 4.1 | **+6.5 ± 5.6** |
+| Z minus C, against the old coach with the rule | +25.3 ± 5.8 | +23.6 ± 5.1 | +26.2 ± 5.6 | +26.0 ± 5.8 | +13.0 ± 5.6 | +22.8 ± 6.9 |
+| Z minus C, against coach 35 | +23.0 ± 5.0 | +13.6 ± 4.7 | +25.8 ± 4.9 | +30.2 ± 4.6 | +16.4 ± 5.0 | +21.8 ± 8.5 |
+| Z minus C, against `manual` | +5.4 ± 5.2 | +2.1 ± 4.9 | +8.8 ± 5.1 | +10.9 ± 4.5 | -10.5 ± 5.1 | +3.3 ± 10.5 |
+| Z against `manual` | +142.6 | +128.3 | +131.4 | +138.3 | +75.0 | +123.1 ± 34.1 |
+
+| Rivals give way to the holder | Over pairs |
+| --- | ---: |
+| Z against C | +25.0 ± 10.1 |
+| Z against C with the untrained start | +16.5 ± 9.0 |
+| Z against C with the handwritten rule | -3.2 ± 4.6 |
+
+**All three planned claims hold with equal right of way.** The job helps, practice improves it, and the trained coach is a little better than the handwritten rule on the same coach.
+If rivals give way, training and rule are equal.
+
+- **Behaviour:** one robot holds the rival zone for 44 to 49 s per match, mostly in the two long spells in which the rival hub is lit. Fuel passed falls by 40 to 70.
+- **The job mainly helps against strong scorers.** Against `manual`, which scores little, it is not settled, and pair 135 loses 10.
+- **At a real scoring pace** (development, 40 fixtures, scores near 630 instead of 800; no new training) Z against C is +13.7 ± 7.7 with hit chance -0.2, and +10.2 ± 16.3 with speed 0.7 and hit
+  chance -0.15. Against C with the rule the difference is not settled there.
+- **Three matches were recorded**, one typical win and two of the worst losses (-76 and -60 as pair margins; one side of each pair was recorded). The holder leaves as soon as the rival hub goes dark, nobody
+  stands longer than 1.7 s, and there are no fouls. The losses build up in the periods when the rival hub is lit: the holder does not stop a strong alliance there.
+
+**How far to trust it**
+- At Einstein, 22 of 32 alliance scores had a robot in the rival zone for at least 85 TELEOP seconds. Ours stays about half as long. The best plan of real teams and that of the trained coach point the same way.
+- In the three recorded matches a rival is within 1.5 m of the holder for 66% to 79% of the time. In real matches it was 28%. So our holder fights more closely than real ones, and contact is the
+  simulator's own model. If real scorers push straight through, the untrained job was a loss. **Match video has to settle this.**
+- C never met a zone holder in practice. Part of the gain may be surprise. The [practice study](practice-opponents.md) tests that.
+
+Files: `simulation-results/studies/rebuilt-3-zone/`: `tables-zone.txt` (SHA-256 `efd3ed2eab8519df...`), `panel-zone/` with `panel-zone.sha256`, `inputs.sha256`, `score.py`, `replays/`. Real pace: `../dev/rebuilt-pace/zone.py`.
