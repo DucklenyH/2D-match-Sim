@@ -22,6 +22,8 @@ use sim_core::{Random, V, discovery::Policy, v};
 
 /// Number of rows in a full joint coach policy (`0..ACTIONS` individual, `ACTIONS..2*ACTIONS` pairs).
 pub const POLICY_ROWS: usize = 2 * ACTIONS;
+/// Rows that score CLIMB itself: alone, and as the job of the first robot of a pair.
+pub const CLIMB_ROWS: [usize; 2] = [CLIMB as usize, ACTIONS + CLIMB as usize];
 /// Version identifier for the pair-relation input layout (width `coach::WIDTH`).
 pub const PAIR_LAYOUT_VERSION: u32 = 1;
 /// Soft per-robot shortlist size used by bounded joint search during live play and training.

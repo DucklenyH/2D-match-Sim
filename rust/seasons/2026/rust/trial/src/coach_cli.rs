@@ -1,5 +1,5 @@
 //! Training, saved files and held-out evaluation of the coach. One call is one colour-swapped fixture: two matches.
-use crate::{coach, coach_joint, decide::Brain, study::*, world::*};
+use crate::{coach, coach_joint, decide::Brain, journal::{Journal, sha256}, study::*, world::*};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -11,10 +11,44 @@ const LEGACY_VERSION: u32 = 1;
 const JOINT_VERSION: u32 = 2;
 const USAGE: &str = "coach learn OUTDIR SEED                                           60,000 calls, joint coach, habits 1 and 1
 coach es OUTDIR SEED CALLS [+hold=X] [+space=X] [+no-pairs] [+independent]
+coach es OUTDIR SEED CALLS +from=FILE.json [+train=climb]         start at the last champion of a joint coach, which has its own habits.
+    train=climb changes only the single and the pair row of CLIMB
+    both keep a journal: run a stopped command again to continue it. Any other seed, budget, mode, habits, physics or program is refused
 coach eval A B SEED PAIRS [OUT.json]                              match seeds SEED..SEED+PAIRS, refused if A or B trained on them
 coach smoke OUTDIR
 coach parity SEED COUNT                                           fingerprints of recorded manual and zero matches
+physics of learn, es and eval, for both sides, saved with every result: TRIAL26_MOVING_SHOTS, TRIAL26_COLLECT_SHOTS (0 or 1),
+    TRIAL26_BRACE_DISTANCE, TRIAL26_BRACE_SPEED, TRIAL26_BRACE_RATIO, TRIAL26_CONTACT, TRIAL26_INTAKE, TRIAL26_PASS_ROLL in the environment
 sides: coach:FILE.json[:N][+nopairs] | zero-joint | habits-joint | zero-joint-nopairs | habits-joint-nopairs | zero-coach | habits | manual | zero | any older side";
+
+/// The finished joint coach a run started from.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Origin {
+    file: String,
+    sha256: String,
+    /// Which of its champions: always the last.
+    champion: usize,
+    /// Match seeds that file was trained on, its own origin included.
+    fixture_seeds: BTreeSet<u32>,
+}
+/// Everything that defines a training run.
+pub struct Plan {
+    seed: u32,
+    config: EsConfig,
+    habits: coach::Habits,
+    mode: Mode,
+    physics: Physics,
+    from: Option<(Policy, Origin)>,
+    /// Train only these policy rows. The others keep every bit.
+    rows: Option<Vec<usize>>,
+}
+fn origin(path: &str) -> (Policy, Origin) {
+    let (s, mode) = load(path);
+    assert_eq!(mode, Mode::Joint, "{path}: +from takes a joint coach with pairs");
+    let champion = s.champions.len() - 1;
+    let sha256 = sha256(&std::fs::read(path).unwrap());
+    (s.champions[champion].clone(), Origin { file: path.into(), sha256, champion, fixture_seeds: s.seen() })
+}
 
 #[derive(Serialize, Deserialize)]
 pub struct Saved {
@@ -32,20 +66,39 @@ pub struct Saved {
     seed: u32,
     /// Starting weights, which training could change.
     habits: coach::Habits,
+    /// The game it was trained in. Older files do not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    physics: Option<Physics>,
+    /// The coach whose weights this run started from. `habits` is zero then: nothing was added.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    from: Option<Origin>,
+    /// The only policy rows that were trained, if not all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    trained_rows: Option<Vec<usize>>,
     budget_calls: usize,
     callback_calls: usize,
     training_calls: usize,
     selection_calls: usize,
     matches: usize,
+    /// Calls answered by the journal of a stopped run. They count in the budget once.
+    #[serde(default)]
+    resumed_calls: usize,
     /// Determinism and colour checks, outside the budget.
     check_calls: usize,
     threads: usize,
+    /// Of the finishing process only, when a run was continued.
     wall_seconds: f64,
     /// Every match seed of training and selection, so that evaluation can stay held out.
     fixture_seeds: BTreeSet<u32>,
     /// Founder, snapshots, then the submitted policy.
     champions: Vec<Policy>,
     es: EsReport,
+}
+impl Saved {
+    /// Every match seed that shaped these policies, the source's included.
+    fn seen(&self) -> BTreeSet<u32> {
+        self.fixture_seeds.iter().chain(self.from.iter().flat_map(|o| &o.fixture_seeds)).copied().collect()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,17 +193,18 @@ pub fn side(s: &str) -> Option<Brain> {
     Some(mode.to_brain(list[pick.unwrap_or(list.len() - 1)].clone(), force_no_pairs))
 }
 
-fn fixture(mode: Mode, p: &Policy, q: &Policy, seed: u32) -> f64 {
-    margin(&mode.to_brain(p.clone(), false), &mode.to_brain(q.clone(), false), seed, &Physics::default())
+fn fixture(mode: Mode, p: &Policy, q: &Policy, seed: u32, physics: &Physics) -> f64 {
+    margin(&mode.to_brain(p.clone(), false), &mode.to_brain(q.clone(), false), seed, physics)
 }
 
 /// The callback repeats itself, turns its sign with the sides and gives a policy nothing against itself.
-fn check(mode: Mode, p: &Policy, q: &Policy, seed: u32) {
-    let m = fixture(mode, p, q, seed);
-    assert_eq!(m, fixture(mode, p, q, seed), "a match does not repeat");
-    assert_eq!(m, -fixture(mode, q, p, seed), "colours are not balanced");
-    assert_eq!(fixture(mode, p, p, seed), 0.);
-    assert_eq!(fixture(mode, q, q, seed), 0.);
+fn check(mode: Mode, p: &Policy, q: &Policy, seed: u32, physics: &Physics) {
+    let play = |p, q| fixture(mode, p, q, seed, physics);
+    let m = play(p, q);
+    assert_eq!(m, play(p, q), "a match does not repeat");
+    assert_eq!(m, -play(q, p), "colours are not balanced");
+    assert_eq!(play(p, p), 0.);
+    assert_eq!(play(q, q), 0.);
 }
 
 fn founder_for(mode: Mode, habits: coach::Habits) -> Policy {
@@ -161,23 +215,59 @@ fn founder_for(mode: Mode, habits: coach::Habits) -> Policy {
     }
 }
 
-pub fn train(path: &Path, seed: u32, config: &EsConfig, habits: coach::Habits) -> Saved {
-    train_mode(path, seed, config, habits, Mode::Joint)
+/// Changes with the rules of the game, the decisions of this kind of coach or the search.
+fn fingerprint(mode: Mode, p: &Policy, physics: &Physics) -> String {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    let mut add = |x: u64| {
+        h = (h ^ x).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        h ^= h >> 29
+    };
+    let coach = mode.to_brain(p.clone(), false);
+    let manual = Brain::Manual { passes: true };
+    for (k, rival) in [&manual, &coach, &Brain::Forced(MARK), &Brain::Forced(PASS)].into_iter().enumerate() {
+        for first in [&coach, &manual] {
+            let seed = 634_900 + k as u32;
+            let w = play(lineup(seed), seed, [first, rival], physics, false);
+            w.score.iter().for_each(|s| add(*s as u64));
+            w.bots.iter().map(|b| b.b.p).chain(w.balls.iter().map(|b| b.p)).for_each(|p| [p.x, p.y].iter().for_each(|x| add(x.to_bits())))
+        }
+    }
+    let small = EsConfig { duels: 4, duel_seeds: 2, pools: 2, pool_seeds: 1, snapshots: 4, ..EsConfig::for_budget(80, 0.) };
+    let toy = evolution_strategy(Policy::new(2, 2), 1, &small, |p, q, s| p.score(0, &[0.5, s as f64 / 4e9]) - q.score(0, &[0.5, s as f64 / 4e9]));
+    toy.champions.iter().flat_map(|p| p.weights()).for_each(|w| add(w.to_bits()));
+    format!("{h:016x}")
 }
 
-pub fn train_mode(path: &Path, seed: u32, config: &EsConfig, habits: coach::Habits, mode: Mode) -> Saved {
-    let mut cfg = config.clone();
+pub fn train(path: &Path, plan: Plan) -> Saved {
+    let Plan { seed, config: mut cfg, habits, mode, physics, from, rows } = plan;
+    let physics = &physics;
+    assert!(from.is_none() || mode == Mode::Joint && habits == coach::Habits::default(), "+from takes no other mode and no habits");
+    assert!(rows.is_none() || from.is_some(), "+train needs +from");
     if mode == Mode::JointNoPairs {
         cfg.skipped_rows = ACTIONS;
     }
     cfg.validate().unwrap();
     assert!(!path.exists(), "{} exists", path.display());
     let (calls, seeds, start) = (AtomicUsize::new(0), Mutex::new(BTreeSet::new()), Instant::now());
-    let founder = founder_for(mode, habits);
-    check(mode, &founder, &founder_for(mode, coach::Habits::default()), seed);
-    let out = evolution_strategy(founder, seed, &cfg, |p, q, s| {
+    let (founder, from) = from.map_or_else(|| (founder_for(mode, habits), None), |(p, o)| (p, Some(o)));
+    check(mode, &founder, &founder_for(mode, coach::Habits::default()), seed, physics);
+    let mut about = json!({
+        "seed": seed, "mode": format!("{mode:?}"), "habits": habits, "config": cfg, "physics": physics,
+        "program": fingerprint(mode, &founder, physics),
+    });
+    if let Some(o) = &from {
+        about["from"] = json!({"sha256": o.sha256, "champion": o.champion})
+    }
+    if let Some(r) = &rows {
+        about["trained_rows"] = json!(r)
+    }
+    // With chosen rows the search sees a policy of those rows alone.
+    let whole = |p: &Policy| rows.as_ref().map_or_else(|| p.clone(), |r| founder.with_rows(r, p));
+    let begin = rows.as_ref().map_or_else(|| founder.clone(), |r| founder.rows(r));
+    let journal = Journal::open(path, &about, cfg.generation_cost().max(cfg.selection_calls()));
+    let out = evolution_strategy(begin, seed, &cfg, |p, q, s| {
         seeds.lock().unwrap().insert(s);
-        let m = fixture(mode, p, q, s);
+        let m = journal.margin(p, q, s, || fixture(mode, &whole(p), &whole(q), s, physics));
         let n = calls.fetch_add(1, Relaxed) + 1;
         if n % 2000 == 0 {
             eprintln!("{n} of {} calls, {:.0} s", cfg.evaluations, start.elapsed().as_secs_f64())
@@ -186,6 +276,7 @@ pub fn train_mode(path: &Path, seed: u32, config: &EsConfig, habits: coach::Habi
     });
     let calls = calls.into_inner();
     assert_eq!(calls, cfg.evaluations, "calls differ from the budget");
+    let champions = out.champions.iter().map(whole).collect();
     let is_joint = mode != Mode::Independent;
     let saved = Saved {
         format: FORMAT.into(),
@@ -197,25 +288,30 @@ pub fn train_mode(path: &Path, seed: u32, config: &EsConfig, habits: coach::Habi
         pair_layout_version: is_joint.then_some(coach_joint::PAIR_LAYOUT_VERSION),
         seed,
         habits,
+        physics: Some(physics.clone()),
+        from,
+        trained_rows: rows,
         budget_calls: cfg.evaluations,
         callback_calls: calls,
         training_calls: out.report.training_calls,
         selection_calls: out.report.selection_calls,
         matches: 2 * calls,
+        resumed_calls: journal.resumed(),
         check_calls: 5,
         threads: rayon::current_num_threads(),
         wall_seconds: start.elapsed().as_secs_f64(),
         fixture_seeds: seeds.into_inner().unwrap(),
-        champions: out.champions,
+        champions,
         es: out.report,
     };
     let part = path.with_extension("part");
     std::fs::write(&part, serde_json::to_vec(&saved).unwrap()).unwrap();
     std::fs::rename(&part, path).unwrap();
     let es = &saved.es;
+    println!("physics: {}", physics.name());
     println!(
-        "{mode:?}: {calls} calls ({} training, {} selection), {} matches, {} seeds, {:.0} s on {} threads -> {}",
-        es.training_calls, es.selection_calls, saved.matches, saved.fixture_seeds.len(), saved.wall_seconds, saved.threads, path.display()
+        "{mode:?}: {calls} calls ({} training, {} selection, {} from the journal), {} matches, {} seeds, {:.0} s on {} threads -> {}",
+        es.training_calls, es.selection_calls, saved.resumed_calls, saved.matches, saved.fixture_seeds.len(), saved.wall_seconds, saved.threads, path.display()
     );
     for part in es.generations.chunks(es.generations.len().div_ceil(8)) {
         let mean = |f: fn(&sim_core::discovery::Generation) -> f64| part.iter().map(f).sum::<f64>() / part.len() as f64;
@@ -234,12 +330,22 @@ fn eval(args: &[String], brain: impl Fn(&str) -> Brain) {
     assert!(args.len() >= 4, "{USAGE}");
     let (base, n): (u32, u32) = (args[2].parse().expect("seed"), args[3].parse().expect("pairs"));
     assert!(n > 1);
+    let physics = Physics::from_env();
+    println!("physics: {}", physics.name());
+    let mut trained = serde_json::Map::new();
     for (path, _, _) in args[..2].iter().filter_map(|s| split(s)) {
-        assert!(load(&path).0.fixture_seeds.range(base..base + n).next().is_none(), "{path}: trained on these seeds")
+        let saved = load(&path).0;
+        assert!(saved.seen().range(base..base + n).next().is_none(), "{path}: trained on these seeds");
+        if let Some(note) = physics_note(&path, saved.physics.as_ref(), &physics) {
+            println!("{note}")
+        }
+        trained.insert(path, json!(saved.physics));
     }
     let list: Vec<u32> = (base..base + n).collect();
     let start = Instant::now();
-    let mut r = compare_on(&format!("{} vs {}", args[0], args[1]), &brain(&args[0]), &brain(&args[1]), &list, &Physics::default());
+    let mut r = compare_on(&format!("{} vs {}", args[0], args[1]), &brain(&args[0]), &brain(&args[1]), &list, &physics);
+    r["physics"] = json!(physics);
+    r["trained_in_physics"] = trained.into();
     r["seeds"] = json!([base, base + n - 1]);
     println!("  {:.1} s for {} matches", start.elapsed().as_secs_f64(), 2 * n);
     if let Some(out) = args.get(4) {
@@ -247,24 +353,69 @@ fn eval(args: &[String], brain: impl Fn(&str) -> Brain) {
     }
 }
 
-/// Smallest real run. Checks exact spending, the saved file and that another number of threads changes nothing.
+fn physics_note(path: &str, trained: Option<&Physics>, now: &Physics) -> Option<String> {
+    match trained {
+        Some(p) if p == now => None,
+        Some(p) => Some(format!("note: {path} was trained in other physics: {}", p.name())),
+        None => Some(format!("note: {path} does not say in which physics it was trained")),
+    }
+}
+
+/// Smallest real run. Checks exact spending, the saved file, that another number of threads changes nothing and that
+/// a cut run ends the same.
 fn smoke(dir: &Path) {
     std::fs::create_dir_all(dir).unwrap();
     let config = EsConfig { duels: 4, duel_seeds: 2, pools: 2, pool_seeds: 1, snapshots: 4, ..EsConfig::for_budget(80, 0.) };
     let habits = coach::Habits { hold: 1., space: 1. };
-    let run = |threads: usize| {
-        let path = dir.join(format!("smoke-t{threads}.json"));
-        let _ = std::fs::remove_file(&path);
+    let run = |threads: usize, cut: Option<&Path>| {
+        let path = dir.join(format!("smoke-t{threads}{}.json", if cut.is_some() { "-cut" } else { "" }));
+        for end in ["json", "journal", "journal.json"] {
+            let _ = std::fs::remove_file(path.with_extension(end));
+        }
+        if let Some(from) = cut {
+            std::fs::copy(from.with_extension("journal.json"), path.with_extension("journal.json")).unwrap();
+            // In the middle of a record, as a killed process may leave it.
+            std::fs::write(path.with_extension("journal"), &std::fs::read(from.with_extension("journal")).unwrap()[..16 * 37 + 5]).unwrap()
+        }
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-        let saved = pool.install(|| train_mode(&path, 7, &config, habits, Mode::Joint));
+        let plan = Plan { seed: 7, config: config.clone(), habits, mode: Mode::Joint, physics: Physics::default(), from: None, rows: None };
+        let saved = pool.install(|| train(&path, plan));
         let (back, mode) = load(path.to_str().unwrap());
         assert_eq!(mode, Mode::Joint);
         assert!(back.champions == saved.champions && back.fixture_seeds == saved.fixture_seeds, "file does not round trip");
         assert!(back.training_calls + back.selection_calls == 80 && back.fixture_seeds.iter().all(|s| !(900_000..1_000_000).contains(s)));
-        check(mode, back.champions.last().unwrap(), &back.champions[0], 11);
+        check(mode, back.champions.last().unwrap(), &back.champions[0], 11, &Physics::default());
+        assert!(if cut.is_some() { back.resumed_calls >= 37 } else { back.resumed_calls == 0 });
         back.champions
     };
-    assert_eq!(run(1), run(4), "threads change the result");
+    let whole = run(4, None);
+    assert_eq!(run(4, Some(&dir.join("smoke-t4.json"))), whole, "a cut changes the result");
+    assert_eq!(run(1, None), whole, "threads change the result");
+    // Two stages: climb rows alone, then every row, each from the one before.
+    let source = dir.join("smoke-t4.json");
+    let stage = |name: &str, from: &Path, rows: Option<Vec<usize>>| {
+        let path = dir.join(name);
+        for end in ["json", "journal", "journal.json"] {
+            let _ = std::fs::remove_file(path.with_extension(end));
+        }
+        let from = Some(origin(from.to_str().unwrap()));
+        let plan = Plan { seed: 8, config: config.clone(), habits: coach::Habits::default(), mode: Mode::Joint, physics: Physics::default(), from, rows };
+        rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap().install(|| train(&path, plan));
+        (load(path.to_str().unwrap()).0, path)
+    };
+    let (climb, path) = stage("smoke-climb.json", &source, Some(coach_joint::CLIMB_ROWS.to_vec()));
+    let start = whole.last().unwrap();
+    let bits = |p: &Policy, rows: &[usize]| p.rows(rows).weights().iter().map(|w| w.to_bits()).collect::<Vec<_>>();
+    let others: Vec<usize> = (0..coach_joint::POLICY_ROWS).filter(|r| !coach_joint::CLIMB_ROWS.contains(r)).collect();
+    assert!(climb.champions.iter().all(|p| bits(p, &others) == bits(start, &others)), "another row changed");
+    for r in coach_joint::CLIMB_ROWS {
+        assert_ne!(bits(climb.champions.last().unwrap(), &[r]), bits(start, &[r]), "a climb row did not train")
+    }
+    let (all, _) = stage("smoke-from.json", &path, None);
+    assert_eq!(all.champions[0], *climb.champions.last().unwrap());
+    assert_ne!(bits(all.champions.last().unwrap(), &others), bits(start, &others));
+    let first = load(source.to_str().unwrap()).0.fixture_seeds;
+    assert!([&first, &climb.fixture_seeds, &all.fixture_seeds].iter().all(|s| all.seen().is_superset(s)), "training seeds are missing");
     println!("smoke ok")
 }
 
@@ -288,6 +439,7 @@ pub fn run(args: &[String], brain: impl Fn(&str) -> Brain + Sync) {
             assert!(args.len() == 3 && learn || args.len() >= 4 && !learn, "{USAGE}");
             let mut habits = coach::Habits::default();
             let mut mode = Mode::Joint;
+            let (mut from, mut rows, mut named) = (None, None, false);
             if learn {
                 habits = coach::Habits { hold: 1., space: 1. }
             } else {
@@ -295,7 +447,10 @@ pub fn run(args: &[String], brain: impl Fn(&str) -> Brain + Sync) {
                     match a.as_str() {
                         "+no-pairs" => mode = Mode::JointNoPairs,
                         "+independent" => mode = Mode::Independent,
+                        "+train=climb" => rows = Some(coach_joint::CLIMB_ROWS.to_vec()),
+                        _ if a.starts_with("+from=") => assert!(from.replace(origin(&a[6..])).is_none(), "one +from only"),
                         _ => {
+                            named = true;
                             let (k, v) = a.split_once('=').expect(USAGE);
                             let v: f64 = v.parse().expect("number");
                             assert!((0. ..=8.).contains(&v), "habits run from 0 to 8");
@@ -308,6 +463,7 @@ pub fn run(args: &[String], brain: impl Fn(&str) -> Brain + Sync) {
                     }
                 }
             }
+            assert!(from.is_none() || !named, "+from cannot be combined with +hold or +space: the source has learned its own");
             let calls = if learn { 60_000 } else { number(3) as usize };
             let dir = Path::new(&args[1]);
             std::fs::create_dir_all(dir).unwrap();
@@ -316,7 +472,7 @@ pub fn run(args: &[String], brain: impl Fn(&str) -> Brain + Sync) {
                 Mode::JointNoPairs => "coach-nopairs",
                 Mode::Independent => "coach-ind",
             };
-            train_mode(&dir.join(format!("{prefix}-s{}.json", number(2))), number(2), &EsConfig::for_budget(calls, 0.), habits, mode);
+            train(&dir.join(format!("{prefix}-s{}.json", number(2))), Plan { seed: number(2), config: EsConfig::for_budget(calls, 0.), habits, mode, physics: Physics::from_env(), from, rows });
         }
         Some("eval") => eval(&args[1..], brain),
         Some("smoke") if args.len() == 2 => smoke(Path::new(&args[1])),
@@ -352,6 +508,33 @@ mod tests {
     }
 
     #[test]
+    fn climb_rows_are_cut_out_and_put_back_exactly() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../policies/turret-joint/train/coach-s31.json");
+        let (p, o) = origin(path.to_str().unwrap());
+        assert_eq!((o.champion, o.fixture_seeds.len() > 1000, o.sha256.len()), (13, true, 64));
+        assert_eq!(coach_joint::CLIMB_ROWS.map(|r| NAMES[r % ACTIONS]), ["climb"; 2]);
+        let part = p.rows(&coach_joint::CLIMB_ROWS);
+        assert_eq!(p.with_rows(&coach_joint::CLIMB_ROWS, &part), p);
+        let blank = p.with_rows(&coach_joint::CLIMB_ROWS, &Policy::new(2, coach::WIDTH));
+        let width = 3 * coach::WIDTH + 5;
+        for (r, (a, b)) in p.weights().chunks(width).zip(blank.weights().chunks(width)).enumerate() {
+            let same = a.iter().zip(b).all(|(a, b)| a.to_bits() == b.to_bits());
+            assert_eq!(same, !coach_joint::CLIMB_ROWS.contains(&r), "row {r}");
+        }
+    }
+
+    #[test]
+    fn eval_notes_other_training_physics() {
+        let (usual, other) = (Physics::default(), Physics { moving_shots: false, ..Physics::default() });
+        assert_eq!(physics_note("f", Some(&usual), &usual), None);
+        assert!(physics_note("f", None, &usual).is_some());
+        assert!(physics_note("f", Some(&other), &usual).unwrap().ends_with("moving_shots=false"));
+        // Retained coaches have no physics field.
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../policies/turret-joint/train/coach-s31.json");
+        assert_eq!(load(root.to_str().unwrap()).0.physics, None);
+    }
+
+    #[test]
     fn saved_roundtrip_accepts_v1_and_v2() {
         let dir = std::env::temp_dir().join(format!("rebuilt-coach-cli-test-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
@@ -376,11 +559,15 @@ mod tests {
             pair_layout_version: (mode != Mode::Independent).then_some(coach_joint::PAIR_LAYOUT_VERSION),
             seed: 1,
             habits: coach::Habits::default(),
+            physics: None,
+            from: None,
+            trained_rows: None,
             budget_calls: 80,
             callback_calls: 0,
             training_calls: 0,
             selection_calls: 0,
             matches: 0,
+            resumed_calls: 0,
             check_calls: 0,
             threads: 1,
             wall_seconds: 0.,

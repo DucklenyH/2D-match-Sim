@@ -2,7 +2,7 @@
 use crate::decide::{self, Brain, Cand};
 use crate::field::*;
 use crate::roster::Robot;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sim_core::traffic::{Driver, steer_in};
 use sim_core::{Body, Field, Random, V, v};
 
@@ -33,7 +33,8 @@ pub const SPOTS: [V; 6] = [
 pub const LANDINGS: [V; 5] = [v(2.4, 1.6), v(2.7, 4.0), v(2.4, 6.4), v(6.6, 2.0), v(6.6, 6.1)];
 
 /// The guesses a field test should replace.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Physics {
     pub hit_shift: f64,
     pub miss: (f64, f64),
@@ -43,6 +44,17 @@ pub struct Physics {
     pub human_hit: f64,
     pub human_rate: f64,
     pub climb_time: f64,
+    /// Turrets fire at the hub while driving faster than `MOVING`. Off: they slow down and stop for it.
+    pub moving_shots: bool,
+    /// Turrets fire at the hub during a collect job and keep their aim between pickups. Off restores the rules
+    /// from before the turret change. Fixed shooters never did either.
+    pub collect_shots: bool,
+    /// A loaded scorer in range brakes and locks its wheels when a rival is nearer than this, in metres.
+    pub brace_distance: f64,
+    /// Locked wheels resist a push once the robot is slower than this, in m/s.
+    pub brace_speed: f64,
+    /// Resistance of locked wheels to a push, against 1 for rolling ones.
+    pub brace_ratio: f64,
 }
 impl Default for Physics {
     fn default() -> Self {
@@ -55,9 +67,67 @@ impl Default for Physics {
             human_hit: 0.35,
             human_rate: 0.5,
             climb_time: 1.,
+            moving_shots: true,
+            collect_shots: true,
+            brace_distance: 1.5,
+            brace_speed: 0.25,
+            brace_ratio: 4.,
         }
     }
 }
+/// Settings of the coach commands, each with its range.
+pub const SETTINGS: [(&str, std::ops::RangeInclusive<f64>); 8] = [
+    ("TRIAL26_MOVING_SHOTS", 0. ..=1.),
+    ("TRIAL26_COLLECT_SHOTS", 0. ..=1.),
+    ("TRIAL26_BRACE_DISTANCE", 0. ..=20.),
+    ("TRIAL26_BRACE_SPEED", 0. ..=10.),
+    ("TRIAL26_BRACE_RATIO", 1. ..=100.),
+    ("TRIAL26_CONTACT", 0. ..=1.),
+    ("TRIAL26_INTAKE", 0.05..=10.),
+    ("TRIAL26_PASS_ROLL", 0.3..=10.),
+];
+impl Physics {
+    /// Normal physics with the given settings changed. A misspelt or impossible setting is an error.
+    pub fn with(settings: impl IntoIterator<Item = (String, String)>) -> Result<Self, String> {
+        let mut p = Self::default();
+        for (k, text) in settings {
+            let Some((_, range)) = SETTINGS.iter().find(|s| s.0 == k) else { return Err(format!("unknown setting {k}")) };
+            let v: f64 = text.parse().map_err(|_| format!("{k}={text} is not a number"))?;
+            if !range.contains(&v) {
+                return Err(format!("{k}={text} is outside {range:?}"));
+            }
+            let on = || if v == 0. || v == 1. { Ok(v == 1.) } else { Err(format!("{k} is 0 or 1")) };
+            match k.as_str() {
+                "TRIAL26_MOVING_SHOTS" => p.moving_shots = on()?,
+                "TRIAL26_COLLECT_SHOTS" => p.collect_shots = on()?,
+                "TRIAL26_BRACE_DISTANCE" => p.brace_distance = v,
+                "TRIAL26_BRACE_SPEED" => p.brace_speed = v,
+                "TRIAL26_BRACE_RATIO" => p.brace_ratio = v,
+                "TRIAL26_CONTACT" => p.contact_hit = v,
+                "TRIAL26_INTAKE" => p.intake = v,
+                "TRIAL26_PASS_ROLL" => p.pass_roll.1 = v,
+                _ => unreachable!(),
+            }
+        }
+        Ok(p)
+    }
+    pub fn from_env() -> Self {
+        let set = std::env::vars_os().filter_map(|(k, v)| {
+            // Windows names are not case sensitive.
+            let k = k.to_string_lossy().to_uppercase();
+            k.starts_with("TRIAL26_").then(|| (k, v.to_string_lossy().into_owned()))
+        });
+        Self::with(set).unwrap_or_else(|e| panic!("{e}"))
+    }
+    /// What differs from normal.
+    pub fn name(&self) -> String {
+        let (now, usual) = (serde_json::json!(self), serde_json::json!(Self::default()));
+        let list: Vec<String> = now.as_object().unwrap().iter().filter(|(k, v)| usual[*k] != **v).map(|(k, v)| format!("{k}={v}")).collect();
+        if list.is_empty() { "normal".into() } else { list.join(" ") }
+    }
+}
+/// Above this pace a shot counts as fired on the move and is less accurate.
+const MOVING: f64 = 0.6;
 const ROLL: f64 = 1.2;
 const HUB_RANGE: f64 = 5.2;
 const PASS_RANGE: f64 = 9.5;
@@ -161,6 +231,25 @@ pub struct Stats {
     pub pins: u32,
     pub reserve_at_opening: Vec<u32>,
 }
+/// Counters behind the behaviour block of an evaluation. Kept apart from `Stats`, whose recorded form is fingerprinted.
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Deeds {
+    /// Fuel passed, by the landing it was aimed at.
+    pub passes_to: [u32; LANDINGS.len()],
+    /// Passed fuel that the same alliance picked up from the floor, once per pass.
+    pub pass_collected: u32,
+    /// Robot-seconds in which a pass was being fired.
+    pub pass_seconds: f64,
+    /// Robot-seconds sweeping at the place of a collect or sweep job with room in the hopper, and the fuel taken in them.
+    pub pickup_seconds: f64,
+    pub pickups: u32,
+    /// Starts of a climb by the level it was for, and the climbs that got there. A slip does not end an attempt.
+    pub climb_attempts: [u32; 3],
+    pub climb_successes: [u32; 3],
+    pub climb_slips: u32,
+    /// Robots on each level at the end.
+    pub final_levels: [u32; 3],
+}
 #[derive(Clone, Serialize)]
 pub struct Log {
     pub t: f64,
@@ -181,6 +270,9 @@ pub struct World<'a> {
     pub auto_fuel: [u32; 2],
     pub score: [i32; 2],
     pub stats: [Stats; 2],
+    pub deeds: [Deeds; 2],
+    /// Passed fuel that nobody has picked up yet.
+    relayed: Vec<bool>,
     /// Fuel on the floor per world cell: reachable by all, then in trenches.
     pub count: [[u16; CELLS]; 2],
     pub zone_stock: [u32; 2],
@@ -281,6 +373,8 @@ impl<'a> World<'a> {
             put(St::Floor, p);
         }
         let mut w = World {
+            relayed: vec![false; balls.len()],
+            deeds: Default::default(),
             hw,
             bots,
             balls,
@@ -532,7 +626,11 @@ impl<'a> World<'a> {
     pub fn finish(&mut self) {
         self.t = FINAL;
         for i in 0..6 {
-            let points = [0, 10, 20, 30][self.level(i) as usize];
+            let level = self.level(i) as usize;
+            let points = [0, 10, 20, 30][level];
+            if level > 0 {
+                self.deeds[i / 3].final_levels[level - 1] += 1
+            }
             self.stats[i / 3].tower += points;
             self.score[i / 3] += points as i32;
         }
@@ -664,10 +762,13 @@ impl<'a> World<'a> {
         if b.done || next != old {
             b.chosen = t;
             b.gain_at = t;
-            let tracks = |a| matches!(a, SCORE | SWEEP_SCORE) || (self.hw[i].turret && a == COLLECT);
+            let collects = self.physics.collect_shots;
+            let tracks = |a| matches!(a, SCORE | SWEEP_SCORE) || (collects && self.hw[i].turret && a == COLLECT);
             if !tracks(next.action) || !tracks(old.action) {
                 b.aim = 0.;
-                b.shots = 0.;
+                if collects {
+                    b.shots = 0.;
+                }
             }
             b.way_until = 0.;
             self.stats[i / 3].picks[next.action as usize] += 1;
@@ -769,7 +870,7 @@ impl<'a> World<'a> {
         let b = &self.bots[i];
         matches!(b.choice.action, SCORE | SWEEP_SCORE) && b.tower == Tower::Off
             && !b.load.is_empty() && self.active(i / 3) && self.in_hub_range(i)
-            && self.enemy_near(i, 1.5)
+            && self.enemy_near(i, self.physics.brace_distance)
     }
 
     fn drive(&mut self) {
@@ -792,17 +893,19 @@ impl<'a> World<'a> {
                 self.bots[i].done = true;
             }
             let docked = self.bots[i].tower != Tower::Off;
+            // A turret that may not fire on the move has to slow down and unload, as a fixed shooter does.
+            let halts = self.hw[i].turret && !self.physics.moving_shots;
             match c.action {
                 COLLECT | SWEEP_SCORE | SWEEP_PASS => {
                     let k = cell(goal);
                     let (n, cap) = (self.bots[i].load.len(), self.hw[i].hopper);
                     let b = &mut self.bots[i];
-                    b.unload = c.action != COLLECT && !self.hw[i].turret && (n >= cap || b.unload && n * 2 > cap);
+                    b.unload = (c.action != COLLECT && !self.hw[i].turret || c.action == SWEEP_SCORE && halts) && (n >= cap || b.unload && n * 2 > cap);
                     let at = b.b.p;
                     if self.bots[i].unload && at.dist(goal) < 2.6 {
                         // Turn on the spot, creeping towards the target.
                         goal = if c.action == SWEEP_SCORE { rel(side, v(3.2, HUB.y)) } else { self.landing(side, at).map_or(goal, |k| rel(side, LANDINGS[k])) };
-                        top = 0.8;
+                        top = if halts { 0.5 } else { 0.8 };
                     } else if at.dist(goal) < 2.2 {
                         if let Some(q) = self.nearest_ball(i, k) {
                             goal = q;
@@ -823,7 +926,7 @@ impl<'a> World<'a> {
                     let me = self.bots[i].b.p;
                     let near = me.dist(rel(side, HUB)) < 3.2 && rel(side, me).x < LINE - 0.1;
                     if near {
-                        top = if self.hw[i].turret { 1.8 } else { 0.5 }
+                        top = if self.hw[i].turret && !halts { 1.8 } else { 0.5 }
                     }
                 }
                 MARK => {
@@ -932,15 +1035,16 @@ impl<'a> World<'a> {
             }
             settle(b, tall, auto);
         }
-        // Model locked wheels as four times the resistance, never an immovable obstacle.
-        let locked: [bool; 6] = std::array::from_fn(|i| brace[i] && self.bots[i].b.vel.len() < 0.25);
+        // Model locked wheels as a multiple of the resistance, never an immovable obstacle.
+        let ratio = self.physics.brace_ratio;
+        let locked: [bool; 6] = std::array::from_fn(|i| brace[i] && self.bots[i].b.vel.len() < self.physics.brace_speed);
         for a in 0..6 {
             for c in a + 1..6 {
                 let (x, y) = self.bots.split_at_mut(c);
                 let (p, q) = (&mut x[a], &mut y[0]);
                 let share = match (locked[a], locked[c]) {
-                    (true, false) => 0.2,
-                    (false, true) => 0.8,
+                    (true, false) => 1. / (1. + ratio),
+                    (false, true) => ratio / (1. + ratio),
                     _ => 0.5,
                 };
                 if self.arena.resolve_weighted(&mut p.b, &mut q.b, 0.5, share).is_some() {
@@ -995,14 +1099,18 @@ impl<'a> World<'a> {
         let before = self.bots[i].load.len();
         self.gather(i);
         let intake = self.bots[i].load.len() > before;
+        if matches!(c.action, COLLECT | SWEEP_SCORE | SWEEP_PASS) && before < hw.hopper && me.dist(self.place(i, c)) < 1.6 {
+            self.deeds[side].pickup_seconds += DT;
+            self.deeds[side].pickups += (self.bots[i].load.len() - before) as u32;
+        }
         match c.action {
-            SCORE | SWEEP_SCORE | COLLECT if c.action != COLLECT || (hw.turret && self.active(side)) => {
+            SCORE | SWEEP_SCORE | COLLECT if c.action != COLLECT || (hw.turret && self.physics.collect_shots && self.active(side)) => {
                 let shots = self.stats[side].shots;
                 self.fire_hub(i, c.action == SCORE);
                 if hw.turret {
                     let s = &mut self.stats[side];
                     let fired = s.shots - shots;
-                    if self.bots[i].b.pace > 0.6 { s.turret_moving_shots += fired; }
+                    if self.bots[i].b.pace > MOVING { s.turret_moving_shots += fired; }
                     if intake { s.turret_intake_shots += fired; }
                     if c.action == COLLECT { s.turret_collect_shots += fired; }
                 }
@@ -1019,6 +1127,7 @@ impl<'a> World<'a> {
                 {
                     self.bots[i].tower = Tower::Going { from: t, start: 0, level: c.target, slot };
                     self.bots[i].b.docked = true;
+                    self.deeds[side].climb_attempts[c.target as usize - 1] += 1;
                 }
             }
             OUTPOST => {
@@ -1088,6 +1197,7 @@ impl<'a> World<'a> {
                 b.st = St::Held(i as u8);
                 b.vel = V::ZERO;
                 b.passed = b.passed * (b.passed as usize == side + 1) as u8;
+                self.deeds[side].pass_collected += (std::mem::take(&mut self.relayed[id]) && b.passed > 0) as u32;
                 let x = rel(side, b.p).x;
                 let s = &mut self.stats[side];
                 if x < LINE {
@@ -1113,13 +1223,17 @@ impl<'a> World<'a> {
         let hw = self.hw[i];
         let me = self.bots[i].b.p;
         let d = me.dist(rel(side, HUB));
-        if !self.in_hub_range(i) || (!hw.turret && self.bots[i].load.is_empty()) || t < self.bots[i].jam_until {
+        let tracks = hw.turret && self.physics.collect_shots;
+        if !self.in_hub_range(i) || (!tracks && self.bots[i].load.is_empty()) || t < self.bots[i].jam_until {
             self.bots[i].aim = 0.;
             self.bots[i].shots = 0.;
             return;
         }
         let pace = self.bots[i].b.pace;
         if !hw.turret && (aimed && pace > 0.9 || !aimed && !self.faces(i, rel(side, HUB))) {
+            return;
+        }
+        if hw.turret && !self.physics.moving_shots && pace > MOVING {
             return;
         }
         let defended = self.enemy_near(i, 2. * R + 0.03);
@@ -1135,7 +1249,7 @@ impl<'a> World<'a> {
         }
         b.shots += hw.shoot * b.form * DT;
         let mut hit = hw.hit + self.physics.hit_shift - 0.04 * (d - 2.5).max(0.);
-        if pace > 0.6 {
+        if pace > MOVING {
             hit *= if hw.turret { 0.93 } else { 0.75 }
         }
         hit = hit.clamp(0.02, 0.98);
@@ -1181,10 +1295,12 @@ impl<'a> World<'a> {
             }
             return;
         }
-        let to = rel(side, LANDINGS[k.unwrap()]);
+        let k = k.unwrap();
+        let to = rel(side, LANDINGS[k]);
         if !self.hw[i].turret && c.action == SWEEP_PASS && !self.faces(i, to) {
             return;
         }
+        self.deeds[side].pass_seconds += DT;
         self.bots[i].shots += self.hw[i].shoot * self.bots[i].form * DT * 0.85;
         while self.bots[i].shots >= 1. {
             self.bots[i].shots -= 1.;
@@ -1204,6 +1320,8 @@ impl<'a> World<'a> {
                 passed: side as u8 + 1,
             };
             self.stats[side].passes += 1;
+            self.deeds[side].passes_to[k] += 1;
+            self.relayed[id as usize] = true;
         }
     }
     fn climb(&mut self, i: usize) {
@@ -1214,6 +1332,8 @@ impl<'a> World<'a> {
                 let need = (self.hw[i].climb_time[level as usize - 1] - base) * self.physics.climb_time;
                 if t - from >= need {
                     let ok = self.bots[i].rng.draw() < self.hw[i].climb_ok;
+                    let d = &mut self.deeds[i / 3];
+                    if ok { d.climb_successes[level as usize - 1] += 1 } else { d.climb_slips += 1 }
                     self.bots[i].tower = if ok {
                         Tower::On { level, slot }
                     } else {
@@ -1225,7 +1345,8 @@ impl<'a> World<'a> {
             Tower::On { level, slot } => {
                 let c = self.bots[i].choice;
                 if c.action == CLIMB && c.target > level {
-                    self.bots[i].tower = Tower::Going { from: t, start: level, level: c.target, slot }
+                    self.bots[i].tower = Tower::Going { from: t, start: level, level: c.target, slot };
+                    self.deeds[i / 3].climb_attempts[c.target as usize - 1] += 1
                 }
             }
             _ => {}
@@ -1390,6 +1511,84 @@ mod defense_tests {
                 assert_eq!(w.stats[side].shots, hw.turret as u32);
                 assert_eq!(w.bots[i].load.len(), (!hw.turret) as usize);
             }
+        }
+    }
+
+    #[test]
+    fn turret_switches_stop_collect_and_moving_shots_separately() {
+        let robots = crate::roster();
+        // (moving, collect) and whether a turret fires while collecting, while driving to score and standing still.
+        for (moving, collect, want) in [
+            (true, true, [true, true, true]), (true, false, [false, true, true]),
+            (false, true, [false, false, true]), (false, false, [false, false, true]),
+        ] {
+            for i in [0, 3] {
+                for (k, (action, pace)) in [(COLLECT, 3.), (SCORE, 1.5), (SCORE, 0.)].into_iter().enumerate() {
+                    let mut w = setup(&robots[1], i);
+                    (w.physics.moving_shots, w.physics.collect_shots) = (moving, collect);
+                    w.bots[i].choice = Choice { action, target: 1 };
+                    w.bots[i].b.pace = pace;
+                    for _ in 0..10 { w.work(i); w.t += DT; }
+                    assert_eq!(w.stats[i / 3].shots > 0, want[k], "{moving} {collect} {action}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn whole_matches_obey_the_turret_switches_and_keep_defence() {
+        use crate::study::lineup;
+        let manual = Brain::Manual { passes: true };
+        let total = |moving, collect| {
+            let p = Physics { moving_shots: moving, collect_shots: collect, ..Physics::default() };
+            assert_eq!(p.contact_hit, 0.85);
+            let mut sum = [0; 3];
+            for seed in 630_000..630_004 {
+                let w = play(lineup(seed), seed, [&manual, &manual], &p, false);
+                for s in &w.stats {
+                    sum[0] += s.turret_moving_shots;
+                    sum[1] += s.turret_collect_shots;
+                    sum[2] += s.shots;
+                }
+            }
+            sum
+        };
+        let (on, off, before) = (total(true, true), total(false, false), total(true, false));
+        assert!(on[0] > 0 && on[1] > 0);
+        assert!(off[0] == 0 && off[1] == 0 && off[2] > 0, "{off:?}");
+        assert!(before[0] > 0 && before[1] == 0, "turrets fired on the move before the turret change: {before:?}");
+    }
+
+    #[test]
+    fn settings_reach_the_match_and_defaults_change_nothing() {
+        let set = |list: &[(&str, &str)]| Physics::with(list.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        assert_eq!(set(&[]).unwrap(), Physics::default());
+        // The ratio gives exactly the shares that were written out before.
+        assert_eq!((1. / (1. + 4.), 4. / (1. + 4.)), (0.2, 0.8));
+        let usual = [("MOVING_SHOTS", "1"), ("COLLECT_SHOTS", "1"), ("BRACE_DISTANCE", "1.5"), ("BRACE_SPEED", "0.25"),
+            ("BRACE_RATIO", "4"), ("CONTACT", "0.85"), ("INTAKE", "1"), ("PASS_ROLL", "1.5")];
+        let other = ["0", "0", "0.5", "3", "1", "0.3", "0.5", "4"];
+        let hash = |p: &Physics| {
+            let bot = Brain::Coach(crate::coach::founder(crate::coach::Habits { hold: 1., space: 1. }));
+            let manual = Brain::Manual { passes: true };
+            // The third brain marks and passes, so that bracing and rolling fuel matter.
+            [[&manual, &manual], [&manual, &Brain::Forced(MARK)], [&bot, &Brain::Forced(PASS)]].map(|b| {
+                let w = play(crate::study::lineup(630_011), 630_011, b, p, false);
+                (w.score, w.bots.each_ref().map(|b| (b.b.p.x.to_bits(), b.b.p.y.to_bits())))
+            })
+        };
+        let normal = hash(&Physics::default());
+        for ((k, v), o) in usual.iter().zip(other) {
+            let k = format!("TRIAL26_{k}");
+            assert_eq!(set(&[(&k, v)]).unwrap(), Physics::default());
+            let p = set(&[(&k, o)]).unwrap();
+            assert_ne!(p.name(), "normal");
+            assert_ne!(hash(&p), normal, "{k} changes nothing");
+            let back: Physics = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+            assert_eq!(back, p);
+        }
+        for bad in [("TRIAL26_BRACE", "1"), ("TRIAL26_CONTACT", "2"), ("TRIAL26_INTAKE", "NaN"), ("TRIAL26_MOVING_SHOTS", "0.5"), ("TRIAL26_INTAKE", "x")] {
+            assert!(set(&[bad]).is_err(), "{bad:?}")
         }
     }
 

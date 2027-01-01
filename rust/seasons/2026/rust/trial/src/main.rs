@@ -54,8 +54,8 @@ fn main() {
         contact_hit: real("--contact", d.contact_hit),
         intake: real("--intake", 1.),
         human_hit: real("--human", d.human_hit),
-        human_rate: d.human_rate,
         climb_time: real("--climb", 1.),
+        ..d.clone()
     };
     let start = std::time::Instant::now();
     match args[0].as_str() {

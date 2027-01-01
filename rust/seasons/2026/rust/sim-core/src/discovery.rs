@@ -37,6 +37,26 @@ impl Policy {
             && self.weights.iter().all(|v| v.is_finite() && v.abs() <= 8.)
     }
 
+    pub fn weights(&self) -> &[f64] {
+        &self.weights
+    }
+    /// The given rows alone, as a smaller policy to train.
+    pub fn rows(&self, rows: &[usize]) -> Self {
+        let width = 3 * self.features + 5;
+        let weights = rows.iter().flat_map(|r| &self.weights[r * width..(r + 1) * width]).copied().collect();
+        Self { actions: rows.len(), features: self.features, weights }
+    }
+    /// This policy with the given rows taken from a smaller one. All other weights keep every bit.
+    pub fn with_rows(&self, rows: &[usize], part: &Self) -> Self {
+        assert_eq!((part.actions, part.features), (rows.len(), self.features));
+        let width = 3 * self.features + 5;
+        let mut p = self.clone();
+        for (r, w) in rows.iter().zip(part.weights.chunks_exact(width)) {
+            p.weights[r * width..(r + 1) * width].copy_from_slice(w)
+        }
+        p
+    }
+
     #[inline]
     pub fn score(&self, action: usize, x: &[f64]) -> f64 {
         assert_eq!(x.len(), self.features);

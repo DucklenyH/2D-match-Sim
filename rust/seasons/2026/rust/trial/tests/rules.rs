@@ -304,6 +304,30 @@ fn opponents_keep_their_secrets() {
 }
 
 #[test]
+fn deeds_agree_with_the_match() {
+    let (pass, up) = (Brain::Forced(PASS), Brain::Forced(CLIMB));
+    let mut sum = [0; 4];
+    for (seed, brains) in [(630_021, [&pass, &MANUAL]), (630_022, [&up, &pass]), (630_023, [&MANUAL, &MANUAL])] {
+        let w = play(lineup(seed), seed, brains, &Physics::default(), false);
+        for side in 0..2 {
+            let (s, d) = (&w.stats[side], &w.deeds[side]);
+            assert_eq!(d.passes_to.iter().sum::<u32>(), s.passes);
+            assert!(d.pass_collected <= s.passes && d.pickups <= s.got_own + s.got_neutral + s.got_opponent);
+            // Fuel leaves no faster than the quickest shooter passes, and comes in no faster than the intake.
+            assert!(s.passes as f64 <= d.pass_seconds * 14. * 1.1 * 0.85 + 30. && d.pickups as f64 <= d.pickup_seconds * 12. + 60.);
+            assert!((0..3).all(|k| d.climb_successes[k] <= d.climb_attempts[k]));
+            let points: u32 = (0..3).map(|k| d.final_levels[k] * 10 * (k as u32 + 1)).sum();
+            assert_eq!(points, s.tower);
+            sum[0] += d.pass_collected;
+            sum[1] += d.climb_successes.iter().sum::<u32>();
+            sum[2] += d.pickups;
+            sum[3] += s.passes_scored;
+        }
+    }
+    assert!(sum.iter().all(|&n| n > 0), "{sum:?}")
+}
+
+#[test]
 fn passes_and_human_moves_have_effects() {
     let pass = prefer(&[(SWEEP_PASS, 5.), (DUMP, 5.)]);
     let w = play(lineup(9), 9, [&pass, &MANUAL], &Physics::default(), false);
