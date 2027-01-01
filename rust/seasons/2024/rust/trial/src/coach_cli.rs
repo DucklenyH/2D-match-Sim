@@ -1,6 +1,6 @@
 //! Training by evolution strategy and held-out evaluation of the drive coach.
 //! One callback call is one colour-swapped fixture: two matches with the rosters of that seed.
-use crate::{climb, coach, coach::Habits, control::*, joint, joint::{Nudge, RelayStart}, play::*, report, rules::Rules, world::*};
+use crate::{climb, coach, coach::Habits, control::*, joint, joint::{Nudge, RelayStart}, plan, play::*, report, rules::Rules, world::*};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -39,6 +39,10 @@ const USAGE: &str = "coach learn joint|independent OUTDIR SEED [EVALUATIONS] [+h
     rule lays a hand-made rule over a joint coach (rules.rs), for both sides of every training match. It is saved, and the file
     always plays with it. A taught strategy, not a discovery.
     sigma is the size of a trial change, 0.35 by default; the step per generation shrinks with it)
+coach plan OUTDIR SEED CALLS FIRST_SEED FILE.coach.json [+rule=P0/3/20,m] [+start=hand|zero] [+against=coach|SPEC ...] [+physics=changed]
+    (freezes the joint coach and trains only when it follows the rule and when it cycles, plan.rs. Every opponent is the same
+    coach, alone or under a rule; coach, P0/3/20,m, T and g by default, in equal parts. CALLS is a multiple of 80 times the opponents.
+    Run again to resume. The new file holds the coach, the rule with the weights, and the opponents)
 coach eval OUT.json FIRST_SEED PAIRS A:B [A:B ...]   (names must not contain ':')
 coach report OUT.json FIRST_SEED PAIRS A:B [A:B ...]   (same margins as eval, and what both sides did; see report.rs)
 coach nudges OUT.json FIRST_SEED TRIALS FIXTURES PAIRS FILE.coach.json NUDGE [NUDGE ...]   (NUDGE as pass=5,far=2,relay=4,catch=1:
@@ -94,6 +98,10 @@ struct Saved {
     /// Hand-made rule the coach was trained inside and plays with. See `rules.rs`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rule: Option<String>,
+    /// How the weights of its plan choice, in `rule`, were trained (`coach plan`). The coach itself was frozen then: its
+    /// weights and `es` are the source's, while calls, seeds and physics are those of the plan training.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    plan: Option<Value>,
     command: Vec<String>,
     budget_evaluations: usize,
     callback_calls: usize,
@@ -287,6 +295,132 @@ fn key(p: &Policy, q: &Policy, s: u32, weights: &impl Fn(&Policy, &mut dyn FnMut
     }
     h
 }
+/// Every match of a run, so that a stopped one can go on. It belongs to one configuration, `about`.
+struct Journal {
+    known: HashMap<u64, f64>,
+    log: Mutex<fs::File>,
+    resumed: AtomicUsize,
+}
+impl Journal {
+    fn open(dir: &Path, seed: u32, about: &Value) -> Self {
+        let about = serde_json::to_string_pretty(about).unwrap();
+        let (note, log) = (dir.join(format!("s{seed}.journal.json")), dir.join(format!("s{seed}.journal")));
+        if note.exists() {
+            assert_eq!(fs::read_to_string(&note).unwrap(), about, "{} is from another setup or other physics", note.display())
+        } else {
+            fs::write(&note, &about).unwrap()
+        }
+        let mut old = fs::read(&log).unwrap_or_default();
+        old.truncate(old.len() / 16 * 16);
+        let known = old.chunks_exact(16)
+            .map(|r| (u64::from_le_bytes(r[..8].try_into().unwrap()), f64::from_le_bytes(r[8..].try_into().unwrap())))
+            .collect();
+        fs::write(&log, &old).unwrap();
+        Journal { known, log: Mutex::new(fs::OpenOptions::new().append(true).open(&log).unwrap()), resumed: AtomicUsize::new(0) }
+    }
+    fn ask(&self, k: u64, play: impl Fn() -> f64) -> f64 {
+        if let Some(&m) = self.known.get(&k) {
+            // A sample is played again, so a changed game cannot continue an old run.
+            if self.resumed.fetch_add(1, Relaxed) < 24 {
+                assert_eq!(m, play(), "the journal does not match this build")
+            }
+            return m;
+        }
+        let m = play();
+        self.log.lock().unwrap().write_all(&[k.to_le_bytes(), m.to_le_bytes()].concat()).unwrap();
+        m
+    }
+}
+
+/// Generations of a plan training. A larger budget tries more directions in each.
+const PLAN_GENERATIONS: usize = 40;
+/// Size of a trial change of each plan weight: larger for the inputs that stay small.
+const PLAN_TRIAL: [f64; plan::INPUTS] = [0.5, 0.5, 0.5, 0.5, 1.5, 1.5, 1.5, 0.5];
+/// Move per generation, in trial sizes, when the results are pure noise.
+const PLAN_STEP: f64 = 0.25;
+/// `coach plan`: see USAGE. The coach is frozen. Only the weights of the plan choice move, by the official margin against
+/// an equal mix of opponents, all with the same frozen coach. The result is the mean of the last half of the run.
+fn learn_plan(args: &[String], generations: usize) -> Saved {
+    let (more, rest): (Vec<&String>, Vec<&String>) = args.iter().partition(|a| a.starts_with('+'));
+    let [dir, seed, calls, first, file] = rest[..] else { panic!("{USAGE}") };
+    let [seed, calls, first] = [seed, calls, first].map(|x| x.parse::<u32>().expect("number"));
+    let (mut rule, mut start, mut against, mut changed) = ("P0/3/20,m", plan::HAND, vec![], false);
+    for a in more {
+        match a[1..].split_once('=').expect("+name=value") {
+            ("rule", v) => rule = v,
+            ("start", "hand") => {}
+            ("start", "zero") => start = [0.; plan::INPUTS],
+            ("against", v) => against.push(v),
+            ("physics", "changed") => changed = true,
+            _ => panic!("{USAGE}"),
+        }
+    }
+    if against.is_empty() { against = vec!["coach", "P0/3/20,m", "T", "g"] }
+    let base = Rules::parse(rule);
+    assert!(base.score.is_none(), "+rule is the plan without h or L");
+    let source = load(file);
+    assert!(source.version == VERSIONS[1] && source.rule.is_none(), "{file}: a joint coach without a rule of its own");
+    let Start::From(coach, _, from) = origin_with(file, false, changed, None, None) else { unreachable!() };
+    let foes: Vec<Control> = against.iter().map(|s| if *s == "coach" { control(true, &coach) } else { Control::Ruled(coach.clone(), Rules::parse(s)) }).collect();
+    let each = 2 * generations * foes.len();
+    let directions = calls as usize / each;
+    assert!(directions >= 2 && directions * each == calls as usize, "calls must be a multiple of {each}, at least {}", 2 * each);
+    let seeds = first..first.checked_add((directions * generations) as u32).unwrap();
+    assert!(seeds.end <= 900_000 || seeds.start >= 1_000_000, "seeds 900000 to 999999 are kept for evaluation");
+    let (dir, clock) = (Path::new(dir), Instant::now());
+    fs::create_dir_all(dir).unwrap();
+    let path = dir.join(format!("s{seed}.coach.json"));
+    assert!(!path.exists(), "{} exists", path.display());
+    println!("physics: {}", physics_name(physics()));
+    let mut about = json!({"mode": "plan-1", "seed": seed, "calls": calls, "first_seed": first, "rule": rule, "start": start, "opponents": against,
+        "generations": generations, "directions": directions, "trial": PLAN_TRIAL, "step": PLAN_STEP, "inputs": plan::INPUT,
+        "from": {"file": from.file, "sha256": from.sha256, "champion": from.champion}, "physics": physics()});
+    let journal = Journal::open(dir, seed, &about);
+    let side = |w: &[f64; plan::INPUTS]| {
+        let mut r = base.clone();
+        r.score = Some(*w);
+        Control::Ruled(coach.clone(), r)
+    };
+    let mut r = sim_core::Random(seed.wrapping_mul(7919).wrapping_add(1));
+    let mut normal = || (0..12).map(|_| r.draw()).sum::<f64>() - 6.;
+    let (mut w, mut sum, mut history) = (start, [0.; plan::INPUTS], vec![]);
+    for g in 0..generations {
+        let ways: Vec<[f64; plan::INPUTS]> = (0..directions).map(|_| std::array::from_fn(|_| normal())).collect();
+        let tried: Vec<([f64; plan::INPUTS], Control)> = ways.iter().flat_map(|d| [1., -1.].map(|s| std::array::from_fn(|i| w[i] + s * PLAN_TRIAL[i] * d[i])))
+            .map(|v| (v, side(&v))).collect();
+        // Both ends of a direction meet every opponent on one fixture of their own.
+        let m: Vec<f64> = (0..tried.len() * foes.len()).into_par_iter().with_max_len(1).map(|t| {
+            let (n, foe) = (t / foes.len(), t % foes.len());
+            let s = first + (g * directions + n / 2) as u32;
+            let k = tried[n].0.iter().map(|x| x.to_bits()).chain([foe as u64]).fold(0xcbf2_9ce4_8422_2325u64 ^ s as u64, |h, x| { let h = (h ^ x).wrapping_mul(0x9e37_79b9_7f4a_7c15); h ^ h >> 29 });
+            journal.ask(k, || pair(&tried[n].1, &foes[foe], s))
+        }).collect();
+        let total: Vec<f64> = m.chunks_exact(foes.len()).map(|x| x.iter().sum()).collect();
+        let gain: Vec<f64> = total.chunks_exact(2).map(|x| x[0] - x[1]).collect();
+        let size = (gain.iter().map(|x| x * x).sum::<f64>() / directions as f64).sqrt().max(1e-9);
+        let by: Vec<f64> = (0..foes.len()).map(|f| m.iter().skip(f).step_by(foes.len()).sum::<f64>() / tried.len() as f64).collect();
+        history.push(json!({"weights": w, "margin_by_opponent": by}));
+        for i in 0..plan::INPUTS {
+            w[i] += PLAN_STEP * PLAN_TRIAL[i] * ways.iter().zip(&gain).map(|(d, g)| d[i] * g / size).sum::<f64>() / (directions as f64).sqrt();
+            if g >= generations / 2 { sum[i] += w[i] / (generations - generations / 2) as f64 }
+        }
+        if (g + 1) % 10 == 0 { println!("generation {}: {} against {}", g + 1, by.iter().map(|x| format!("{x:+.1}")).collect::<Vec<_>>().join(" "), against.join(" | ")) }
+    }
+    about["weights"] = json!(sum);
+    about["history"] = json!(history);
+    let rule = format!("{rule},L{}", sum.map(|x| x.to_string()).join("/"));
+    println!("{}: {calls} calls, {:.1} s\n{rule}", path.display(), clock.elapsed().as_secs_f64());
+    let saved = Saved {
+        seed, from: Some(from), physics: Some(*physics()), trained: None, rule: Some(rule), plan: Some(about), habits: Habits::default(), relay_start: None,
+        command: std::env::args().collect(), budget_evaluations: calls as usize, callback_calls: calls as usize, matches: 2 * calls as usize,
+        resumed_calls: journal.resumed.into_inner(), check_calls: 0, threads: rayon::current_num_threads(), wall_seconds: clock.elapsed().as_secs_f64(),
+        fixture_seeds: seeds.collect(), champions: vec![coach], ..source
+    };
+    let part = path.with_extension("part");
+    fs::write(&part, serde_json::to_vec(&saved).unwrap()).unwrap();
+    fs::rename(&part, &path).unwrap();
+    saved
+}
 fn learn(args: &[String]) -> Saved {
     let (first, rest): (Vec<&String>, Vec<&String>) = args.iter().partition(|a| a.starts_with('+'));
     assert!((3..=4).contains(&rest.len()), "{USAGE}");
@@ -401,22 +535,9 @@ fn train(joint: bool, dir: &Path, seed: u32, begin: Start, only: Option<&str>, r
     let real = |p: &Policy| if only.is_some() { joint::hold_fixed(p, &base, &free) } else { p.clone() };
     // Left out when normal, so that earlier journals can still be continued.
     if *physics() != Physics::NORMAL { about["physics"] = json!(physics()) }
-    let about = serde_json::to_string_pretty(&about).unwrap();
-    let (note, log) = (dir.join(format!("s{seed}.journal.json")), dir.join(format!("s{seed}.journal")));
-    if note.exists() {
-        assert_eq!(fs::read_to_string(&note).unwrap(), about, "{} is from another setup or other physics", note.display())
-    } else {
-        fs::write(&note, &about).unwrap()
-    }
-    let mut old = fs::read(&log).unwrap_or_default();
-    old.truncate(old.len() / 16 * 16);
-    let known: HashMap<u64, f64> = old.chunks_exact(16)
-        .map(|r| (u64::from_le_bytes(r[..8].try_into().unwrap()), f64::from_le_bytes(r[8..].try_into().unwrap())))
-        .collect();
-    fs::write(&log, &old).unwrap();
-    let journal = Mutex::new(fs::OpenOptions::new().append(true).open(&log).unwrap());
+    let journal = Journal::open(dir, seed, &about);
 
-    let (calls, resumed) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let calls = AtomicUsize::new(0);
     let seeds = Mutex::new(BTreeSet::new());
     let words = |p: &Policy, f: &mut dyn FnMut(u64)| p.weights().iter().for_each(|w| f(w.to_bits()));
     let mut result = evolution_strategy(first, seed, &config, |p, q, s| {
@@ -426,17 +547,7 @@ fn train(joint: bool, dir: &Path, seed: u32, begin: Start, only: Option<&str>, r
             eprintln!("{n}/{} calls, {:.0} s", config.evaluations, clock.elapsed().as_secs_f64())
         }
         let (p, q) = (&real(p), &real(q));
-        let k = key(p, q, s, &words);
-        if let Some(&m) = known.get(&k) {
-            // A sample is played again, so a changed game cannot continue an old run.
-            if resumed.fetch_add(1, Relaxed) < 24 {
-                assert_eq!(m, fixture(joint, p, q, s, rules), "the journal does not match this build")
-            }
-            return m;
-        }
-        let m = fixture(joint, p, q, s, rules);
-        journal.lock().unwrap().write_all(&[k.to_le_bytes(), m.to_le_bytes()].concat()).unwrap();
-        m
+        journal.ask(key(p, q, s, &words), || fixture(joint, p, q, s, rules))
     });
     // The search does not know that some weights were kept, so it counts them all.
     if only.is_some() { result.report.weights = [free.iter().filter(|f| **f).count(); 2] }
@@ -454,11 +565,12 @@ fn train(joint: bool, dir: &Path, seed: u32, begin: Start, only: Option<&str>, r
         physics: Some(*physics()),
         trained,
         rule: rule.map(str::to_string),
+        plan: None,
         command: std::env::args().collect(),
         budget_evaluations: config.evaluations,
         callback_calls: calls,
         matches: 2 * calls,
-        resumed_calls: resumed.into_inner(),
+        resumed_calls: journal.resumed.into_inner(),
         check_calls: 4,
         threads: rayon::current_num_threads(),
         wall_seconds: clock.elapsed().as_secs_f64(),
@@ -696,6 +808,7 @@ fn smoke_one(joint: bool, dir: &Path, begin: Start, only: Option<&str>) {
 pub fn run(args: &[String], load_side: &dyn Fn(&str) -> Control) {
     match args.first().map(String::as_str) {
         Some("learn") => { learn(&args[1..]); }
+        Some("plan") => { learn_plan(&args[1..], PLAN_GENERATIONS); }
         Some("eval") => eval(&args[1..], load_side),
         Some("report") => report(&args[1..], load_side),
         Some("nudges") => nudges(&args[1..]),

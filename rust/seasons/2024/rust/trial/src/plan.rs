@@ -113,7 +113,7 @@ mod tests {
             let (me, foe) = (side * 3, (1 - side) * 3);
             for (i, b) in w.bots.iter_mut().enumerate() { b.job = None; b.note = None; b.b.p = own(i / 3, v(3. + i as f64 % 3., 1.)) }
             w.bots[me].note = Some(0);
-            let mut run = |w: &mut World, seconds: f64| for _ in 0..(seconds / DT) as usize { track(w, side, r); w.set_clock(w.tick + 1) };
+            let run = |w: &mut World, seconds: f64| for _ in 0..(seconds / DT) as usize { track(w, side, r); w.set_clock(w.tick + 1) };
             run(&mut w, 8.);
             assert!(w.plan[side].feed);
             w.bots[foe].b.p = own(side, LANDINGS[0]);
