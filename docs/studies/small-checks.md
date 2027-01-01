@@ -26,3 +26,32 @@ A robot that is scoring under defense locks its wheels. The trigger distance (1.
 
 ## Commands
 `simulation-results/studies/small-checks/run.sh`, one use of each panel.
+
+## Results, 2027-01-01
+Margins with 95% intervals over 400 fixtures. Program commit `7d2d93f`, hashes in `inputs.sha256`.
+
+**A. The shortlist costs nothing for these coaches.** All four intervals include zero and lie within 1 point.
+
+| Coach | Every option against 14 | 7 options against 14 |
+| --- | --- | --- |
+| s41 | +0.4 ± 0.5 | -5.3 ± 0.6 |
+| s42 | -0.4 ± 0.5 | -1.5 ± 0.7 |
+| s51 | -0.3 ± 0.5 | |
+| s52 | +0.2 ± 0.5 | |
+
+**B. The passing coach wins in every wheel-lock setting.** The numbers change its lead, not the order.
+
+| Setting | 31 against `manual` | 35 against `manual` | 31 against 35 | 31 against old 13 |
+| --- | --- | --- | --- | --- |
+| Normal | +118.4 | +63.2 | +25.8 | +31.2 |
+| Trigger 0.95 m | +118.8 | +70.7 | +18.3 | +23.8 |
+| Trigger 1.8 m | +119.1 | +64.8 | +26.8 | +34.4 |
+| Speed 0.10 m/s | +118.3 | +62.6 | +26.7 | +31.6 |
+| Speed 0.50 m/s | +117.9 | +61.3 | +23.7 | +31.3 |
+| Ratio 1 | +118.9 | +66.6 | +20.7 | +28.8 |
+| Ratio 9 | +119.3 | +65.3 | +24.6 | +32.6 |
+| All in favor of defense | +119.1 | +69.3 | **+16.8** | **+19.2** |
+| All against defense | +118.1 | +60.0 | +31.7 | +36.0 |
+
+Every interval is between ±3.7 and ±4.4. The trigger distance matters most. No setting calls for retraining by the rule above. Whether a
+coach trained from scratch in the defense-friendly setting would defend more stays open.
