@@ -64,31 +64,30 @@ fn clash(c: &Cand, due: f64, j: &Job, j_due: f64) -> f64 {
     if c.p.dist(j.p) < 2. * R { (1. - (due - j_due).abs() / APART).max(0.) } else { 0. }
 }
 
-pub fn inputs(w: &World, i: usize, c: &Cand) -> [f64; WIDTH] {
-    let me = &w.bots[c.by];
-    let (side, s) = (me.side, &me.rated);
-    let foe = 1 - side;
-    let mut x = [0.; WIDTH];
-    x[..FEATURES].copy_from_slice(&c.x);
-    // Rebuild the three inputs that carry the hidden form.
-    let go = trip(me, c.act, c.p);
-    let arrive = w.t() + go;
-    x[0] = go / 2.5 - 1.;
-    x[9] = if w.amplified(side, arrive) { (w.amp_end[side] - arrive) / 5. - 1. } else { -1. };
-    x[18] = (s.speed - 4.15) / 0.55;
-    let robot = c.act <= PARK || c.act == MEET;
-    let team = &w.bots[side * 3..side * 3 + 3];
-    if robot {
-        x[KEEPS] = bit(me.job.is_some_and(|j| (j.act, j.target) == (c.act, c.target)));
-        // Being on the chain already leaves nothing to do.
-        let due = go + if me.stage.is_some() && c.act == CLIMB { 0. } else { handling(c.act, s) };
-        for (k, b) in team.iter().enumerate().filter(|(k, _)| side * 3 + k != i) {
-            if let Some(j) = &b.job {
-                debug_assert_ne!(side * 3 + k, c.by);
+/// What the inputs of all options of one robot have in common.
+pub struct Scene<'a> {
+    w: &'a World<'a>,
+    pub me: &'a Bot,
+    pub side: usize,
+    /// Inputs that no option changes. The rest is zero.
+    x: [f64; WIDTH],
+    /// The partners' present jobs and when they are due.
+    jobs: [Option<(&'a Job, f64)>; 2],
+}
+impl<'a> Scene<'a> {
+    pub fn new(w: &'a World, by: usize) -> Self {
+        let me = &w.bots[by];
+        let (side, s) = (me.side, &me.rated);
+        let foe = 1 - side;
+        let team = &w.bots[side * 3..side * 3 + 3];
+        let mut jobs = [None; 2];
+        for (slot, (_, b)) in jobs.iter_mut().zip(team.iter().enumerate().filter(|(k, _)| side * 3 + k != by)) {
+            *slot = b.job.as_ref().map(|j| {
                 let left = if j.working || j.act == WAIT { 0. } else { handling(j.act, &b.rated) };
-                x[CROWDS] = f64::max(x[CROWDS], clash(c, due, j, trip(b, j.act, j.p) + left))
-            }
+                (j, trip(b, j.act, j.p) + left)
+            })
         }
+        let mut x = [0.; WIDTH];
         let turn = if side == 0 { 1. } else { -1. };
         x[24..36].copy_from_slice(&[
             (s.accel - 5.1) / 0.9,
@@ -104,17 +103,46 @@ pub fn inputs(w: &World, i: usize, c: &Cand) -> [f64; WIDTH] {
             turn * me.b.vel.x / 4.5,
             me.b.vel.y / 4.5,
         ]);
-        x[36] = bit(me.stage.is_some())
+        x[36] = bit(me.stage.is_some());
+        let left = |a: usize| if w.amplified(a, w.t()) { (w.amp_end[a] - w.t()) / 10. } else { 0. };
+        x[37..].copy_from_slice(&[
+            team.iter().filter(|b| b.stage.is_some()).count() as f64 / 3.,
+            w.supply[side] as f64 / 22.5 - 1.,
+            w.bank[foe] as f64 - 1.,
+            left(side),
+            left(foe),
+            if w.auto() { (AUTO - w.tick) as f64 / AUTO as f64 } else { 0. },
+            team.iter().filter(|b| b.note.is_some() && own(side, b.b.p).x < WING).count() as f64 / 1.5 - 1.,
+        ]);
+        Scene { w, me, side, x, jobs }
     }
-    let left = |a: usize| if w.amplified(a, w.t()) { (w.amp_end[a] - w.t()) / 10. } else { 0. };
-    x[37..].copy_from_slice(&[
-        team.iter().filter(|b| b.stage.is_some()).count() as f64 / 3.,
-        w.supply[side] as f64 / 22.5 - 1.,
-        w.bank[foe] as f64 - 1.,
-        left(side),
-        left(foe),
-        if w.auto() { (AUTO - w.tick) as f64 / AUTO as f64 } else { 0. },
-        team.iter().filter(|b| b.note.is_some() && own(side, b.b.p).x < WING).count() as f64 / 1.5 - 1.,
-    ]);
-    x.map(|x| x.clamp(-1., 1.))
+    /// `go` is the option's `trip`.
+    pub fn inputs(&self, c: &Cand, go: f64) -> [f64; WIDTH] {
+        let (w, me, side, s) = (self.w, self.me, self.side, &self.me.rated);
+        let mut x = self.x;
+        x[..FEATURES].copy_from_slice(&c.x);
+        // Rebuild the three inputs that carry the hidden form.
+        let arrive = w.t() + go;
+        x[0] = go / 2.5 - 1.;
+        x[9] = if w.amplified(side, arrive) { (w.amp_end[side] - arrive) / 5. - 1. } else { -1. };
+        x[18] = (s.speed - 4.15) / 0.55;
+        if c.act <= PARK || c.act == MEET {
+            x[KEEPS] = bit(me.job.is_some_and(|j| (j.act, j.target) == (c.act, c.target)));
+            // Being on the chain already leaves nothing to do.
+            let due = go + if me.stage.is_some() && c.act == CLIMB { 0. } else { handling(c.act, s) };
+            for &(j, j_due) in self.jobs.iter().flatten() {
+                x[CROWDS] = f64::max(x[CROWDS], clash(c, due, j, j_due))
+            }
+        } else {
+            // The human player has no body.
+            x[24..37].fill(0.)
+        }
+        x.map(|x| x.clamp(-1., 1.))
+    }
+}
+/// Robot `i` decides. For the human player's choices `c.by` is the robot whose facts stand in.
+pub fn inputs(w: &World, i: usize, c: &Cand) -> [f64; WIDTH] {
+    debug_assert!(i == c.by || c.act > PARK && c.act != MEET);
+    let s = Scene::new(w, c.by);
+    s.inputs(c, trip(s.me, c.act, c.p))
 }

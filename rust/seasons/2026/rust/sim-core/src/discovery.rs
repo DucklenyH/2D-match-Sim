@@ -225,3 +225,6 @@ where
 #[path = "../../../../../shared/es.rs"]
 mod es;
 pub use es::*;
+#[path = "../../../../../shared/pairs.rs"]
+mod pairs;
+pub use pairs::*;
