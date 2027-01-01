@@ -4,6 +4,7 @@
 //! on one fixture, and moves the centre by the rank-weighted sum of all of them. A direction is tried either in
 //! a duel (forward against backward, one call) or against the pool (forward and backward each meet the same past
 //! centre in the same match, two calls). Directions share a few fixtures per generation. The only signal is the match margin: no labels, no shaping.
+//! Some of the pool fixtures can be given to a field of practice opponents (`evolution_strategy_in_field`).
 use super::Policy;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -36,6 +37,12 @@ pub struct EsConfig {
     /// meet the same opponents on the same seeds and try the same changes in the rows they share.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub skipped_rows: usize,
+    /// Practice opponents, by names that the callback understands, and how many of the `pool_seeds` fixtures of every
+    /// generation go to them, in turn.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub field: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub field_seeds: usize,
 }
 fn is_zero(n: &usize) -> bool {
     *n == 0
@@ -60,18 +67,32 @@ impl EsConfig {
             snapshots: 12,
             selection_share: 0.05,
             skipped_rows: 0,
+            field: vec![],
+            field_seeds: 0,
         }
+    }
+    /// With these practice opponents in `seeds` of the pool fixtures.
+    pub fn with_field(self, field: Vec<String>, seeds: usize) -> Self {
+        Self { field, field_seeds: seeds, ..self }
     }
     /// Calls of a full generation.
     pub fn generation_cost(&self) -> usize {
         self.duels + 2 * self.pools
     }
-    /// Fixtures of the round robin.
+    /// Fixtures of the round robin of a run without a field. They set the cost of the selection of every run.
     pub fn selection_seeds(&self) -> usize {
         ((self.evaluations as f64 * self.selection_share) as usize / GAMES).max(2)
     }
     pub fn selection_calls(&self) -> usize {
         self.selection_seeds() * GAMES
+    }
+    /// Fixtures of the round robin and fixtures against the field. About half of the calls go to each, and the total is
+    /// that of a run without a field: 2 x 15 calls of the round robin pay for 5 x 6.
+    fn selection_split(&self) -> (usize, usize) {
+        let all = self.selection_seeds();
+        if self.field.is_empty() { return (all, 0) }
+        let k = (all / 4).max(1);
+        (all - 2 * k, 5 * k)
     }
     pub fn training_calls(&self) -> usize {
         self.evaluations.saturating_sub(self.selection_calls())
@@ -89,6 +110,13 @@ impl EsConfig {
         }
         if !(0. ..1.).contains(&self.momentum) || !(0. ..=1.).contains(&self.linear_share) {
             return Err("momentum must be in 0..1 and linear_share in 0..=1".into());
+        }
+        if self.field.is_empty() != (self.field_seeds == 0) || self.field_seeds > self.pool_seeds {
+            return Err(format!("a field takes 1 to {} of the pool fixtures", self.pool_seeds));
+        }
+        let (robin, field) = self.selection_split();
+        if !self.field.is_empty() && (robin < 2 || field < self.field.len()) {
+            return Err("too few calls for a final selection against every opponent of the field".into());
         }
         if self.snapshots < 4 || self.generations() < self.snapshots {
             return Err(format!("need at least 4 snapshots and a generation for each, got {} generations", self.generations()));
@@ -108,6 +136,18 @@ pub struct Generation {
     pub drive: f64,
     /// Size of the centre in natural units per weight. Trial changes have size sigma.
     pub size: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub field: Vec<FieldResult>,
+}
+/// One fixture of a generation against a practice opponent.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FieldResult {
+    /// Place in `EsConfig::field`.
+    pub opponent: usize,
+    /// Mean margin of the trial changes, both ways.
+    pub margin: f64,
+    /// As `Generation::spread`.
+    pub spread: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -118,11 +158,31 @@ pub struct EsReport {
     pub training_calls: usize,
     pub selection_calls: usize,
     pub generations: Vec<Generation>,
-    /// Mean margin of each finalist against the other five.
+    /// Mean margin of each finalist against the other five. With a field, the mean of that and of its lead over the
+    /// average finalist against the field.
     pub finalists: Vec<(String, f64)>,
+    /// Mean margin of each finalist against each opponent of the field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub field: Vec<Vec<f64>>,
     pub chosen: usize,
     /// Mean margin of the chosen finalist over the runner-up in their own matches, and its standard error.
     pub lead: (f64, f64),
+}
+
+impl EsReport {
+    /// One line per practice opponent: margins over the run, and those of the chosen finalist.
+    pub fn field_lines(&self) -> Vec<String> {
+        let half = self.generations.len() / 2;
+        let mean = |part: &[Generation], k: usize, f: fn(&FieldResult) -> f64| {
+            let v: Vec<f64> = part.iter().flat_map(|g| &g.field).filter(|r| r.opponent == k).map(f).collect();
+            v.iter().sum::<f64>() / v.len() as f64
+        };
+        self.config.field.iter().enumerate().map(|(k, name)| {
+            let [a, b] = [&self.generations[..half], &self.generations[half..]].map(|g| mean(g, k, |r| r.margin));
+            format!("against {name}: {a:+.1} in the first half, {b:+.1} in the second, spread {:.1}; the chosen one {:+.1}",
+                mean(&self.generations, k, |r| r.spread), self.field[self.chosen][k])
+        }).collect()
+    }
 }
 
 pub struct EsResult {
@@ -248,6 +308,19 @@ pub fn evolution_strategy<F>(founder: Policy, seed: u32, c: &EsConfig, evaluate:
 where
     F: Fn(&Policy, &Policy, u32) -> f64 + Sync,
 {
+    assert!(c.field.is_empty(), "the field needs evolution_strategy_in_field");
+    evolution_strategy_in_field(founder, seed, c, |p, q, _, s| evaluate(p, q, s))
+}
+/// The same with practice opponents. With Some(k) the second side is opponent k of `c.field`. It can be that
+/// policy, a past centre, under a plan, or a side of its own that ignores the policy.
+///
+/// Only the opponent changes: match seeds, past centres and random directions are drawn as in a run without a field. Both
+/// ends of a direction meet the same opponent in the same match, so its strength cancels in their difference. Each
+/// field fixture ranks its directions apart, so an opponent that makes margins wild or tame has no more or less say.
+pub fn evolution_strategy_in_field<F>(founder: Policy, seed: u32, c: &EsConfig, evaluate: F) -> EsResult
+where
+    F: Fn(&Policy, &Policy, Option<usize>, u32) -> f64 + Sync,
+{
     c.validate().unwrap_or_else(|e| panic!("invalid ES config: {e}"));
     let mut rng = Draws((seed as u64) << 32 | 0x4553);
     let mut seeds = Seeds { rng: Draws((seed as u64) << 32 | 0x5345_4544), used: HashSet::new() };
@@ -283,16 +356,18 @@ where
             directions.par_iter().map(|d| [1., -1.].map(|s| centre.moved(d, &scale, s * c.sigma))).collect();
         let duel_seeds: Vec<u32> = (0..c.duel_seeds).map(|_| seeds.next()).collect();
         let pool: Vec<(usize, u32)> = (0..c.pool_seeds).map(|_| (rng.index(past.len()), seeds.next())).collect();
+        // The first fixtures are the field's.
+        let opponent = |slot: usize| (slot < c.field_seeds).then(|| (g * c.field_seeds + slot) % c.field.len());
         let margins: Vec<f64> = (0..budget)
             .into_par_iter()
             .with_max_len(1)
             .map(|t| {
                 let m = if t < duels {
-                    evaluate(&pairs[t][0], &pairs[t][1], duel_seeds[t % c.duel_seeds])
+                    evaluate(&pairs[t][0], &pairs[t][1], None, duel_seeds[t % c.duel_seeds])
                 } else {
                     let (n, back) = ((t - duels) / 2, (t - duels) % 2);
                     let (rival, s) = pool[n % c.pool_seeds];
-                    evaluate(&pairs[duels + n][back], &past[rival], s)
+                    evaluate(&pairs[duels + n][back], &past[rival], opponent(n % c.pool_seeds), s)
                 };
                 assert!(m.is_finite(), "margin must be finite");
                 m
@@ -300,8 +375,20 @@ where
             .collect();
         spent += budget;
         let versus: Vec<f64> = margins[duels..].chunks_exact(2).map(|m| m[0] - m[1]).collect();
+        let mut shaped = vec![0.; pools];
+        let mut field = vec![];
+        for slot in 0..=c.field_seeds {
+            let group: Vec<usize> = (0..pools).filter(|n| (n % c.pool_seeds).min(c.field_seeds) == slot).collect();
+            if group.is_empty() { continue }
+            let d: Vec<f64> = group.iter().map(|&n| versus[n]).collect();
+            group.iter().zip(shape(&d)).for_each(|(&n, u)| shaped[n] = u);
+            if slot < c.field_seeds {
+                let sum: f64 = group.iter().map(|n| margins[duels + 2 * n] + margins[duels + 2 * n + 1]).sum();
+                field.push(FieldResult { opponent: opponent(slot).unwrap(), margin: sum / 2. / group.len() as f64, spread: rms(d.into_iter()) })
+            }
+        }
         // Under pure noise each entry of the combined direction, and so of the path, has unit variance.
-        let weight = [shape(&margins[..duels]), shape(&versus)].concat();
+        let weight = [shape(&margins[..duels]), shaped].concat();
         let fade = (1. - c.momentum * c.momentum).sqrt() / (k as f64).sqrt();
         path.par_iter_mut().enumerate().for_each(|(i, p)| {
             let sum: f64 = directions.iter().zip(&weight).map(|(d, u)| u * d[i]).sum();
@@ -325,22 +412,24 @@ where
             spread: [rms(margins[..duels].iter().copied()), rms(versus.iter().copied())],
             drive: rms(path.iter().zip(&linear).filter(|(_, l)| !only_linear || **l).map(|(p, _)| *p)),
             size: rms(centre.weights.iter().zip(&scale).zip(&linear).filter(|(_, l)| **l).map(|((w, s), _)| w / s)),
+            field,
         });
     }
 
-    // The run's own last policies meet each other. Nothing outside the run has a say.
+    // The run's own last policies meet each other. Without a field nothing outside the run has a say.
     let mut names: Vec<String> = (past.len() - 4..past.len()).map(|i| format!("snapshot {i}")).collect();
     names.extend(["mean of last quarter".to_string(), "mean of last half".to_string()]);
     let mut finalists = past[past.len() - 4..].to_vec();
     finalists.push(mean_policy(&quarter.0, quarter.1, &centre));
     finalists.push(mean_policy(&half.0, half.1, &centre));
     let games: Vec<(usize, usize)> = (0..FINALISTS).flat_map(|a| (0..a).map(move |b| (a, b))).collect();
-    let panel: Vec<u32> = (0..c.selection_seeds()).map(|_| seeds.next()).collect();
+    let (robin, field_fixtures) = c.selection_split();
+    let panel: Vec<u32> = (0..robin).map(|_| seeds.next()).collect();
     let margins: Vec<f64> = (0..GAMES * panel.len())
         .into_par_iter()
         .map(|t| {
             let (a, b) = games[t / panel.len()];
-            let m = evaluate(&finalists[a], &finalists[b], panel[t % panel.len()]);
+            let m = evaluate(&finalists[a], &finalists[b], None, panel[t % panel.len()]);
             assert!(m.is_finite(), "margin must be finite");
             m
         })
@@ -351,6 +440,27 @@ where
         score[a] += mean;
         score[b] -= mean
     }
+    // All finalists meet the same field: a plan is played by the last centre.
+    let panel_field: Vec<u32> = (0..field_fixtures).map(|_| seeds.next()).collect();
+    let met: Vec<f64> = (0..FINALISTS * field_fixtures)
+        .into_par_iter()
+        .map(|t| {
+            let (f, k) = (t / field_fixtures, t % field_fixtures);
+            let m = evaluate(&finalists[f], &past[past.len() - 1], Some(k % c.field.len()), panel_field[k]);
+            assert!(m.is_finite(), "margin must be finite");
+            m
+        })
+        .collect();
+    let mut field = vec![];
+    if field_fixtures > 0 {
+        field = met.chunks_exact(field_fixtures).map(|m| (0..c.field.len()).map(|k| {
+            let v: Vec<f64> = m.iter().skip(k).step_by(c.field.len()).copied().collect();
+            v.iter().sum::<f64>() / v.len() as f64
+        }).collect()).collect();
+        let mean: Vec<f64> = field.iter().map(|m: &Vec<f64>| m.iter().sum::<f64>() / m.len() as f64).collect();
+        let all = mean.iter().sum::<f64>() / FINALISTS as f64;
+        score.iter_mut().zip(mean).for_each(|(s, m)| *s = (*s + m - all) / 2.)
+    }
     let mut order: Vec<usize> = (0..FINALISTS).collect();
     order.sort_by(|&a, &b| score[b].total_cmp(&score[a]).then(b.cmp(&a)));
     let (first, second) = (order[0], order[1]);
@@ -359,7 +469,7 @@ where
     let head: Vec<f64> = margins[game * panel.len()..][..panel.len()].iter().map(|m| sign * m).collect();
     let mean = head.iter().sum::<f64>() / head.len() as f64;
     let var = head.iter().map(|m| (m - mean).powi(2)).sum::<f64>() / (head.len() - 1).max(1) as f64;
-    assert_eq!(spent + margins.len(), c.evaluations);
+    assert_eq!(spent + margins.len() + met.len(), c.evaluations);
     let mut champions = past;
     champions.push(finalists[first].clone());
     EsResult {
@@ -368,9 +478,10 @@ where
             config: c.clone(),
             weights: [count(c.linear_share == 0.), count(c.linear_share < 1.)],
             training_calls: spent,
-            selection_calls: margins.len(),
+            selection_calls: margins.len() + met.len(),
             generations: log,
             finalists: names.into_iter().zip(score).collect(),
+            field,
             chosen: first,
             lead: (mean, (var / head.len() as f64).sqrt()),
         },
@@ -584,6 +695,79 @@ mod tests {
             assert_eq!(long.report.finalists, short.report.finalists);
             assert_eq!(long.report.weights, short.report.weights.map(|n| 2 * n))
         }
+    }
+    fn names(n: usize) -> Vec<String> {
+        (0..n).map(|k| k.to_string()).collect()
+    }
+    /// With drawn matches the centre stays, so every call of both runs can be compared.
+    #[test]
+    fn a_field_changes_the_opponent_and_nothing_else() {
+        type Call = (u32, Vec<u64>, Vec<u64>, Option<usize>);
+        let run = |c: &EsConfig| {
+            let calls = std::sync::Mutex::new(Vec::<Call>::new());
+            let bits = |p: &Policy| p.weights.iter().map(|w| w.to_bits()).collect();
+            let out = evolution_strategy_in_field(Policy::new(2, 2), 3, c, |p, q, k, s| {
+                calls.lock().unwrap().push((s, bits(p), bits(q), k));
+                0.
+            });
+            let mut calls = calls.into_inner().unwrap();
+            calls.sort();
+            (out.report, calls)
+        };
+        let plain = config(0.);
+        let ((a, x), (b, y)) = (run(&plain), run(&plain.clone().with_field(names(3), 2)));
+        assert_eq!((x.len(), y.len(), a.training_calls), (4_000, 4_000, b.training_calls));
+        // In the end everybody is the start, but for the rounding of a mean.
+        let training = |v: &[Call]| v.iter().filter(|c| (f64::from_bits(c.1[0]) - f64::from_bits(c.2[0])).abs() > 1e-9).map(|c| (c.0, c.1.clone(), c.2.clone())).collect::<Vec<_>>();
+        assert_eq!(training(&x).len(), a.training_calls);
+        assert_eq!(training(&x), training(&y));
+        assert!(x.iter().all(|c| c.3.is_none()));
+        // 29 full generations, one with 12 directions against the field, and 15 fixtures of the six finalists.
+        let count = |k: usize| y.iter().filter(|c| c.3 == Some(k)).count();
+        assert_eq!((0..3).map(count).sum::<usize>(), 29 * 32 + 2 * 12 + 15 * 6);
+        assert!((0..3).all(|k| count(k) > 300));
+        assert!(b.generations.iter().all(|g| g.field.len() == 2));
+        for bad in [plain.clone().with_field(names(3), 0), plain.clone().with_field(vec![], 1), plain.clone().with_field(names(3), 5), plain.clone().with_field(names(16), 2)] {
+            assert!(bad.validate().is_err())
+        }
+    }
+    /// A hopeless or a helpless opponent, or one that makes margins wild, moves the centre like any other.
+    #[test]
+    fn strength_of_the_field_does_not_distort_the_update() {
+        let t = target();
+        let clean = game(&t, ACTIONS, FEATURES, 0.);
+        let run = |threads: usize, offset: f64, factor: f64| {
+            let c = config(0.).with_field(names(2), 2);
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+            pool.install(|| evolution_strategy_in_field(Policy::new(ACTIONS, FEATURES), 3, &c, |p, q, k, s| {
+                let m = (clean(p, q, s) * 64.).round();
+                if k == Some(1) { factor * m + offset } else { m }
+            }))
+        };
+        let usual = run(4, 0., 1.);
+        for (threads, offset, factor) in [(1, 0., 1.), (4, 1e5, 1.), (4, -1e5, 1.), (4, 0., 32.)] {
+            let other = run(threads, offset, factor);
+            // The submitted one may differ when wild margins count in points, as the final selection does.
+            let n = usual.champions.len() - (factor != 1.) as usize;
+            assert_eq!(usual.champions[..n], other.champions[..n]);
+            let g = [&usual, &other].map(|r| r.report.generations[0].field[1].margin);
+            assert!((g[1] - factor * g[0] - offset).abs() < 1e-6);
+        }
+    }
+    /// A weight that matters against the field alone is learned with it only, and the final choice looks at it.
+    #[test]
+    fn the_field_teaches_what_self_play_cannot() {
+        let run = |c: &EsConfig| evolution_strategy_in_field(Policy::new(2, 2), 3, c, |p, q, k, _| {
+            if k.is_some() { p.weights[1] - 50. } else { p.weights[0] - q.weights[0] }
+        });
+        let (without, with) = (run(&config(0.)), run(&config(0.).with_field(names(2), 2)));
+        let last = |r: &EsResult| r.champions.last().unwrap().weights[1];
+        assert!(last(&with) > 1. && last(&with) > 3. * last(&without).abs(), "{} {}", last(&with), last(&without));
+        let r = &with.report;
+        assert_eq!((r.field.len(), r.field[0].len(), r.field_lines().len()), (6, 2, 2));
+        assert_eq!(r.field[r.chosen][0], last(&with) - 50.);
+        let (most, _) = r.finalists.iter().enumerate().max_by(|a, b| a.1.1.total_cmp(&b.1.1)).unwrap();
+        assert_eq!(most, r.chosen)
     }
     #[test]
     fn shaping_keeps_signs_and_ignores_scale() {
