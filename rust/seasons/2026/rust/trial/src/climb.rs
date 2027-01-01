@@ -27,11 +27,15 @@ pub struct Plan {
     pub level: u8,
     /// Use that level even when it no longer fits (for timing).
     pub exact: bool,
+    /// This robot does nothing but mark in TELEOP: 1 the coach picks whom, 2 the rival with most fuel near its hub.
+    pub guard: Option<(usize, u8)>,
+    /// The guard works only while the rival hub is lit.
+    pub lit_only: bool,
 }
 impl Plan {
     /// "k3,t12" | "k2,s1.5" | "l1" (level 1 at most) | "r1,t10,u9" (robot 1, free again below 9 s) | "x2" (exactly level 2)
     pub fn parse(s: &str) -> Self {
-        let mut p = Plan { robots: 0, only: None, from: -1., to: -1., spare: None, fill: 1., level: 3, exact: false };
+        let mut p = Plan { robots: 0, only: None, from: -1., to: -1., spare: None, fill: 1., level: 3, exact: false, guard: None, lit_only: false };
         for f in s.split(',') {
             let (k, v) = f.split_at(1);
             let n: f64 = v.parse().expect("number");
@@ -43,6 +47,9 @@ impl Plan {
                 "s" => p.spare = Some(n),
                 "f" => p.fill = n,
                 "l" => p.level = n as u8,
+                "g" => p.guard = Some((n as usize, 1)),
+                "h" => p.guard = Some((n as usize, 2)),
+                "o" => p.lit_only = n > 0.,
                 "x" => (p.level, p.exact) = (n as u8, true),
                 _ => panic!("unknown climb plan {s}"),
             }
@@ -61,8 +68,23 @@ impl Plan {
     }
     fn restrict(&self, w: &World, side: usize, lists: &mut [Vec<Cand>; 3]) {
         if w.auto() { return }
+        if let Some((k, kind)) = self.guard && (!self.lit_only || w.active(1 - side)) {
+            let list = &mut lists[k];
+            let worth = |c: &Cand| {
+                let j = (1 - side) * 3 + c.target as usize;
+                let home = (HUB.x - rel(1 - side, w.bots[j].b.p).x).max(-4.) / 4.;
+                w.bots[j].load.len() as f64 / w.hw[j].hopper as f64 + home.min(0.) - 0.15 * c.travel + if c.same { 0.3 } else { 0. }
+            };
+            let mut marks: Vec<Cand> = list.iter().filter(|c| c.action == MARK).copied().collect();
+            if kind == 2 {
+                marks.sort_by(|a, b| worth(b).total_cmp(&worth(a)));
+                marks.truncate(1);
+            }
+            if !marks.is_empty() { *list = marks }
+        }
         for (k, list) in lists.iter_mut().enumerate() {
             let i = side * 3 + k;
+            if self.guard.is_some_and(|g| g.0 == k) { continue }
             if !self.picks(w, i) || list.len() < 2 { continue }
             let can = |c: &&Cand| c.action == CLIMB && c.target <= self.level && (!self.exact || c.target == self.level);
             let held = match w.bots[i].tower { Tower::Going { level, .. } | Tower::On { level, .. } => level, _ => 0 };
@@ -240,7 +262,7 @@ fn finish(name: &str, first: u32, n: u32, level: u8, times: &[f64], once: bool) 
     println!("level {level}\nT | tries | on tower at the end % | wait s | way s (rated) | slips, left per try | end: on the way %, climbing %, other %, no order %");
     let mut by = vec![vec![]; ROSTER.len()];
     for &t in times {
-        let plan = |i: usize| Plan { robots: 0, only: Some(i % 3), from: t, to: if once { t - 1.1 } else { -1. }, spare: None, fill: 1., level, exact: true };
+        let plan = |i: usize| Plan { robots: 0, only: Some(i % 3), from: t, to: if once { t - 1.1 } else { -1. }, spare: None, fill: 1., level, exact: true, guard: None, lit_only: false };
         let all: Vec<Try> = seeds.iter().flat_map(|&s| (0..6).map(move |i| (s, i))).filter(|&(s, i)| ROSTER[trios(s)[i]].climb_time[level as usize - 1] > 0.).collect::<Vec<_>>()
             .into_par_iter().map(|(s, i)| attempt(&p, &c, plan(i), s, i)).collect();
         let m = |f: &dyn Fn(&Try) -> f64| mean(all.iter().map(f).filter(|x| x.is_finite()));

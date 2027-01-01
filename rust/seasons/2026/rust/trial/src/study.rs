@@ -12,9 +12,31 @@ pub static ROSTER: LazyLock<Vec<Robot>> = LazyLock::new(roster);
 pub fn lineup(seed: u32) -> [&'static Robot; 6] {
     trios(seed).map(|k| &ROSTER[k])
 }
+/// The same robots with the hardware settings of `physics`.
+pub fn lineup_in(seed: u32, physics: &Physics) -> [&'static Robot; 6] {
+    type Made = Vec<([f64; 4], &'static [Robot])>;
+    static MADE: std::sync::Mutex<Made> = std::sync::Mutex::new(vec![]);
+    let key = [physics.shoot, physics.hopper, physics.speed, physics.low as u8 as f64];
+    if key == [1., 1., 1., 0.] {
+        return lineup(seed);
+    }
+    let mut made = MADE.lock().unwrap();
+    let list = made.iter().find(|m| m.0 == key).map(|m| m.1).unwrap_or_else(|| {
+        let list = roster().into_iter().map(|r| Robot {
+            shoot: r.shoot * key[0],
+            hopper: (r.hopper as f64 * key[1]).round().max(1.) as usize,
+            speed: r.speed * key[2],
+            tall: r.tall && !physics.low,
+            ..r
+        }).collect::<Vec<_>>().leak() as &'static [Robot];
+        made.push((key, list));
+        list
+    });
+    trios(seed).map(|k| &list[k])
+}
 /// Two matches with the same robots and seed. Each controller plays both colours and both trios.
 pub fn pair(a: &Brain, b: &Brain, seed: u32, physics: &Physics) -> [World<'static>; 2] {
-    let hw = lineup(seed);
+    let hw = lineup_in(seed, physics);
     [play(hw, seed, [a, b], physics, false), play(hw, seed, [b, a], physics, false)]
 }
 pub fn margin(a: &Brain, b: &Brain, seed: u32, physics: &Physics) -> f64 {

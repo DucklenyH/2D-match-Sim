@@ -52,15 +52,15 @@ fn main() {
     let opt = |k: &str, d: &str| args.iter().position(|a| a == k).map_or(d.to_string(), |i| args[i + 1].clone());
     let num = |k: &str, d: usize| opt(k, &d.to_string()).parse::<usize>().unwrap();
     let real = |k: &str, d: f64| opt(k, &d.to_string()).parse::<f64>().unwrap();
-    let d = Physics::default();
+    let d = Physics::from_env();
     let physics = Physics {
-        hit_shift: real("--hit", 0.),
+        hit_shift: real("--hit", d.hit_shift),
         miss: (d.miss.0, real("--miss", d.miss.1)),
         pass_roll: (d.pass_roll.0, real("--roll", d.pass_roll.1)),
         contact_hit: real("--contact", d.contact_hit),
-        intake: real("--intake", 1.),
+        intake: real("--intake", d.intake),
         human_hit: real("--human", d.human_hit),
-        climb_time: real("--climb", 1.),
+        climb_time: real("--climb", d.climb_time),
         ..d.clone()
     };
     let start = std::time::Instant::now();
@@ -91,7 +91,7 @@ fn main() {
         "match" => {
             let (a, b) = (brain(&opt("--a", "manual")), brain(&opt("--b", "manual")));
             let seed = num("--seed", 1) as u32;
-            let hw = lineup(seed);
+            let hw = lineup_in(seed, &physics);
             let w = play(hw, seed, [&a, &b], &physics, true);
             println!("{:?} {:?} winner {}", hw.map(|h| h.name), w.score, w.winner);
             println!("{:?}\n{:?}", w.stats[0], w.stats[1]);
