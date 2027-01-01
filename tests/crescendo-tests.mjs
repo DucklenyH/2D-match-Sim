@@ -29,11 +29,12 @@ function legacyPolicy(random){
  return {version:1,episodes:7,weights:weights.filter((_,i)=>i%crescendoFeatures.length<30)}
 }
 
-test('original saved robots, v1 policies and their upgrades reproduce the original results',()=>{
- // SHA-256 of the full unrecorded match at 8714719, before changing any robot or policy.
+test('original saved robots, v1 policies and their upgrades reproduce the reviewed results',()=>{
+ // Full unrecorded matches from 8714719. Only seed 42 changed when AUTO notes
+ // started counting toward MELODY. Check the corrected result and the old record.
  const fixtures=[
   [7,'b41d7c7ffe8c2d00e37b600d23f7fd8883a0d85bcd515ac49001151378f79fc4'],
-  [42,'a632818fea87d18db396b7a7394e56c7989c0b53447c67e8e05c824eb2fd774c'],
+  [42,'c226c31538144135767baae3daa983701ab7454a61dc7db8e72078c7eeb28962'],
   [2024,'95bbd5e836be9a0c37e49ca5e90a54114aa51442159ea2821c4d5861b83f0383'],
   [97431,'573d8a5965ec5348f5191b0478c54ebb9fcb66fba3364a7b8d29c31fe601108e']
  ]
@@ -43,6 +44,16 @@ test('original saved robots, v1 policies and their upgrades reproduce the origin
   for(const i of [1,4,5])robots[i].learnedCrescendoPolicy=legacyPolicy(random)
   const match=()=>simulateCrescendo(project({robots,seed}),false)
   const original=match()
+  if(seed===42){
+   // Restore only the old blue ranking decision. All other fields must still match.
+   const previous=structuredClone(original),blue=previous.results[1]
+   assert.equal(blue.melody,true)
+   blue.melody=blue.bonus[0]=false
+   blue.rp--
+   previous.bonus[1]=blue.bonus.some(Boolean)
+   assert.equal(createHash('sha256').update(JSON.stringify(previous)).digest('hex'),
+    'a632818fea87d18db396b7a7394e56c7989c0b53447c67e8e05c824eb2fd774c')
+  }
   assert.equal(createHash('sha256').update(JSON.stringify(original)).digest('hex'),hash)
   for(const i of [1,4,5]){
    const policy=crescendoTraining.upgradePolicy(robots[i].learnedCrescendoPolicy)
