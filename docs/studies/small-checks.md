@@ -81,3 +81,15 @@ Development only, `simulation-results/studies/dev/amp-discovery/`. In [Test 1](c
   notes cost points. Only the whole habit pays: fill the amp, then shoot in the window.
 - **What works:** train independent robots first, then continue as a joint coach. Four of five independent runs from scratch found the amp, and the joint coaches continued from one of
   them are the best we have. [Study 6](crescendo-6-sources.md) tests that recipe on three other sources.
+
+## E. Should AUTO collect while shooting? (Rebuilt), 2027-01-01
+60 development fixtures (645000), trench fix on, coach against itself, outputs in `dev/auto-collect/`. The switch covers the whole match, not AUTO alone.
+
+| Turrets fire during collect jobs | 31, AUTO fuel | 34, AUTO fuel | Einstein, 32 alliance scores |
+| --- | ---: | ---: | ---: |
+| No | 125 | 119 | 142 |
+| Yes | 133 | 124 | 142 |
+
+**Decision: yes, a robot that can shoot on the move may collect while shooting in AUTO.** It adds only 4 to 8 fuel, and even then AUTO stays below the real value, so it does not make
+AUTO too strong. The Rust trainer already does this. The browser's AUTO editor runs the steps a person wrote, so its Shoot step should keep its meaning. A combined "collect and shoot"
+step would be the right addition there. Nothing in the browser was changed.
