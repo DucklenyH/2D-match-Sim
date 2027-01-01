@@ -223,3 +223,36 @@ fn starts_that_make_no_sense_are_refused() {
     none(|| { train(false, &folder("bad"), 610_064, Start::Fresh(Habits::default(), None), true, tiny()); });
     let _ = fs::remove_dir_all(folder("bad"));
 }
+
+/// A report plays the same matches as an evaluation, and says what was played.
+#[test]
+fn a_report_has_the_margins_of_an_evaluation() {
+    let dir = folder("report");
+    let out = |name: &str| dir.join(name).to_str().unwrap().to_string();
+    let match_ups = [format!("{}:cycle", relative(S41)), "relay:guard".to_string()];
+    let args = |name: &str| [vec![out(name), "610040".into(), "2".into()], match_ups.to_vec()].concat();
+    let sides = |name: &str| side(name).unwrap_or_else(|| Control::Manual(match name { "cycle" => Style::Cycle, "relay" => Style::Relay, "guard" => Style::Guard, _ => panic!() }));
+    eval(&args("eval.json"), &sides);
+    report(&args("report.json"), &sides);
+    let read = |name: &str| -> Value { serde_json::from_slice(&fs::read(out(name)).unwrap()).unwrap() };
+    let (e, r) = (read("eval.json"), read("report.json"));
+    for k in 0..2 {
+        let (x, y) = (&e["rows"][k], &r["rows"][k]);
+        for part in ["a", "b", "mean", "ci95", "won", "lost", "margins", "disjoint"] { assert_eq!(x[part], y[part], "{part}") }
+        for (n, s) in ["side_a", "side_b"].iter().enumerate() {
+            assert!((x["mean_score"][n].as_f64().unwrap() - y[s]["score"].as_f64().unwrap()).abs() < 1e-9)
+        }
+    }
+    assert_eq!(r["physics"], json!(physics()));
+    assert_eq!(r["rows"][0]["files"][0]["sha256"], sha256(&fs::read(S41).unwrap()));
+    assert!(r["rows"][0]["files"][1].is_null() && r["program_sha256"].as_str().unwrap().len() == 64);
+    // The relay style throws to one spot only.
+    let passes = &r["rows"][1]["side_a"]["passes"];
+    for (k, name) in crate::field::LANDING_NAMES.iter().enumerate() {
+        assert_eq!(passes["by_spot"][name]["thrown"].as_f64().unwrap() > 0., k == 2, "{name}")
+    }
+    // Nobody plays a fixture of its own training here either.
+    let seen = load(S41).seen().first().unwrap().to_string();
+    assert!(std::panic::catch_unwind(|| report(&[out("no.json"), seen, "1".into(), match_ups[0].clone()], &|_| panic!("played"))).is_err());
+    fs::remove_dir_all(dir).unwrap()
+}

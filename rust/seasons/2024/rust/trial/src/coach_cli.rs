@@ -1,6 +1,6 @@
 //! Training by evolution strategy and held-out evaluation of the drive coach.
 //! One callback call is one colour-swapped fixture: two matches with the rosters of that seed.
-use crate::{coach, coach::Habits, control::*, joint, joint::RelayStart, play::*, world::*};
+use crate::{coach, coach::Habits, control::*, joint, joint::RelayStart, play::*, report, world::*};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -33,6 +33,7 @@ const USAGE: &str = "coach learn joint|independent OUTDIR SEED [EVALUATIONS] [+h
     crowd=pair moves the learned crowding cost of a joint coach's source to the pair rows (joint::from_independent_crowd).
     sigma is the size of a trial change, 0.35 by default; the step per generation shrinks with it)
 coach eval OUT.json FIRST_SEED PAIRS A:B [A:B ...]   (names must not contain ':')
+coach report OUT.json FIRST_SEED PAIRS A:B [A:B ...]   (same margins as eval, and what both sides did; see report.rs)
 coach smoke OUTDIR
 sides: FILE.coach.json[@N][!nopairs] | habits | joint-habits | joint-zero | joint-relay=RELAY,CATCH | joint-from=FILE.coach.json[@N] | joint-from-pair=FILE.coach.json[@N] (as +crowd=pair) | any other side
 physics: TRIAL_FEED, TRIAL_SCATTER, TRIAL_RANGE, TRIAL_AIM, TRIAL_SPEED, TRIAL_MID_SLOW, TRIAL_ALL_AMP in the environment, saved with every result";
@@ -407,6 +408,29 @@ fn train(joint: bool, dir: &Path, seed: u32, begin: Start, passing: bool, config
     }
     saved
 }
+/// Refuses fixtures that a coach of this match-up was trained on. Returns what was checked.
+fn held_out(a: &str, b: &str, first: u32, pairs: u32, told: &mut BTreeSet<String>) -> Vec<Value> {
+    let mut checked = vec![];
+    for f in [a, b].into_iter().filter_map(|n| file(n.split('!').next().unwrap())) {
+        let s = load(f);
+        let trained = s.physics.as_ref().map_or("not recorded".into(), physics_name);
+        if s.physics.is_some_and(|p| p != *physics()) && told.insert(f.to_string()) {
+            println!("note: {f} was trained with other physics: {trained}")
+        }
+        let seen = s.seen();
+        let used = seen.range(first..first + pairs).count();
+        assert_eq!(used, 0, "{f}: held-out seeds were used in training");
+        checked.push(json!({"file": f, "training_seeds": seen.len(), "shared_with_panel": used, "trained_with_physics": trained}))
+    }
+    checked
+}
+/// Mean, half width of the 95% interval and fixtures won.
+fn summary(margins: &[f64]) -> (f64, f64, usize) {
+    let n = margins.len() as f64;
+    let mean = margins.iter().sum::<f64>() / n;
+    let ci = 1.96 * (margins.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.) / n).sqrt();
+    (mean, ci, margins.iter().filter(|m| **m > 0.).count())
+}
 /// Held-out panel. Every match-up uses the same seeds, so rows can be compared pair by pair.
 fn eval(args: &[String], load_side: &dyn Fn(&str) -> Control) {
     assert!(args.len() >= 4, "{USAGE}");
@@ -419,18 +443,7 @@ fn eval(args: &[String], load_side: &dyn Fn(&str) -> Control) {
     let mut told = BTreeSet::new();
     for name in &args[3..] {
         let (a, b) = name.split_once(':').expect("A:B");
-        let mut checked = vec![];
-        for f in [a, b].into_iter().filter_map(|n| file(n.split('!').next().unwrap())) {
-            let s = load(f);
-            let trained = s.physics.as_ref().map_or("not recorded".into(), physics_name);
-            if s.physics.is_some_and(|p| p != *physics()) && told.insert(f.to_string()) {
-                println!("note: {f} was trained with other physics: {trained}")
-            }
-            let seen = s.seen();
-            let used = seen.range(first..first + pairs).count();
-            assert_eq!(used, 0, "{f}: held-out seeds were used in training");
-            checked.push(json!({"file": f, "training_seeds": seen.len(), "shared_with_panel": used, "trained_with_physics": trained}))
-        }
+        let checked = held_out(a, b, first, pairs, &mut told);
         let (x, y) = (load_side(a), load_side(b));
         let m: Vec<(f64, [f64; 2])> = (0..pairs).into_par_iter().map(|k| {
             let (g, h) = (game(&x, &y, first + k, false).score(), game(&y, &x, first + k, false).score());
@@ -438,9 +451,7 @@ fn eval(args: &[String], load_side: &dyn Fn(&str) -> Control) {
         }).collect();
         let n = pairs as f64;
         let margins: Vec<f64> = m.iter().map(|r| r.0).collect();
-        let mean = margins.iter().sum::<f64>() / n;
-        let ci = 1.96 * (margins.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.) / n).sqrt();
-        let won = margins.iter().filter(|m| **m > 0.).count();
+        let (mean, ci, won) = summary(&margins);
         let score = [0, 1].map(|s| m.iter().map(|r| r.1[s]).sum::<f64>() / n);
         println!("{a} v {b}: {mean:+.2} +- {ci:.2}, won {won}/{pairs}, scores {:.1} {:.1}", score[0], score[1]);
         rows.push(json!({"a": a, "b": b, "mean": mean, "ci95": ci, "won": won,
@@ -448,6 +459,52 @@ fn eval(args: &[String], load_side: &dyn Fn(&str) -> Control) {
     }
     let v: Value = json!({"first_seed": first, "pairs": pairs, "matches_per_row": 2 * pairs, "command": std::env::args().collect::<Vec<_>>(),
         "physics": physics(), "threads": rayon::current_num_threads(), "seconds": clock.elapsed().as_secs_f64(), "rows": rows});
+    fs::write(out, serde_json::to_string_pretty(&v).unwrap()).unwrap()
+}
+/// The file behind a side, with its hash. None for hand-written and made-up sides.
+fn source_file(name: &str) -> Value {
+    let plain = name.split('!').next().unwrap();
+    if let Some(f) = file(plain) {
+        let s = load(f);
+        let champion = plain.split_once('@').map_or(s.champions.len() - 1, |(_, n)| n.parse().expect("champion index"));
+        return json!({"file": f, "sha256": sha256(&fs::read(f).unwrap()), "version": s.version, "champion": champion, "training_seed": s.seed,
+            "trained": s.trained, "from": s.from.as_ref().map(|o| json!({"file": o.file, "sha256": o.sha256, "champion": o.champion}))})
+    }
+    let f = plain.split('@').next().unwrap();
+    fs::read(f).map_or(Value::Null, |data| json!({"file": f, "sha256": sha256(&data)}))
+}
+/// The panel of `eval` with what both sides did in it.
+fn report(args: &[String], load_side: &dyn Fn(&str) -> Control) {
+    assert!(args.len() >= 4, "{USAGE}");
+    let out = &args[0];
+    assert!(!Path::new(out).exists(), "refusing to overwrite {out}");
+    let (first, pairs): (u32, u32) = (args[1].parse().expect("seed"), args[2].parse().expect("pairs"));
+    let clock = Instant::now();
+    println!("physics: {}", physics_name(physics()));
+    let mut told = BTreeSet::new();
+    let rows: Vec<Value> = args[3..].iter().map(|name| {
+        let (a, b) = name.split_once(':').expect("A:B");
+        let checked = held_out(a, b, first, pairs, &mut told);
+        let panel = report::play_panel(&load_side(a), &load_side(b), first, pairs);
+        let margins: Vec<f64> = panel.iter().map(report::margin).collect();
+        let (mean, ci, won) = summary(&margins);
+        println!("{a} v {b}: {mean:+.2} +- {ci:.2}, won {won}/{pairs}");
+        let sides = [0, 1].map(|who| report::measures(&panel, who));
+        for (name, s) in [a, b].iter().zip(&sides) {
+            let x = |path: &str| s.pointer(path).and_then(Value::as_f64).expect("a measure");
+            println!("   {name}: score {:.1}, amp notes {:.2} (slots {}), amplified {:.2}, passes ordered {:.2} thrown {:.2}, relays {:.2}, stolen {:.2}, climbs {:.2} of {:.2}",
+                x("/score"), x("/amp/scored"), [0, 1, 2].map(|k| format!("{:.2}", x(&format!("/amp/scored_by_slot/{k}")))).join(" "),
+                x("/amplified_speaker_notes"), x("/passes/ordered"), x("/passes/thrown"), x("/passes/completed_relays"), x("/passes/stolen"),
+                x("/stage/climb_succeeded"), x("/stage/climb_tried"))
+        }
+        let [p, q] = sides;
+        json!({"a": a, "b": b, "mean": mean, "ci95": ci, "won": won, "lost": margins.iter().filter(|m| **m < 0.).count(),
+            "margins": margins, "files": [source_file(a), source_file(b)], "disjoint": checked, "side_a": p, "side_b": q})
+    }).collect();
+    let program = fs::read(std::env::current_exe().unwrap()).map(|d| sha256(&d)).ok();
+    let v = json!({"definitions": report::DEFINITIONS, "first_seed": first, "pairs": pairs, "matches_per_row": 2 * pairs,
+        "command": std::env::args().collect::<Vec<_>>(), "program_sha256": program, "physics": physics(),
+        "threads": rayon::current_num_threads(), "seconds": clock.elapsed().as_secs_f64(), "rows": rows});
     fs::write(out, serde_json::to_string_pretty(&v).unwrap()).unwrap()
 }
 /// A tiny run, a round trip of its file and an interrupted copy that must end the same. Not a result.
@@ -501,6 +558,7 @@ pub fn run(args: &[String], load_side: &dyn Fn(&str) -> Control) {
     match args.first().map(String::as_str) {
         Some("learn") => { learn(&args[1..]); }
         Some("eval") => eval(&args[1..], load_side),
+        Some("report") => report(&args[1..], load_side),
         Some("smoke") => smoke(&args[1]),
         _ => eprintln!("{USAGE}"),
     }

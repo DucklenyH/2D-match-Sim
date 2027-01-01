@@ -1,5 +1,5 @@
 use crate::{ROSTER, control::*, draft, field::*, world::*};
-use sim_core::{discovery::Policy, v};
+use sim_core::{V, discovery::Policy, v};
 
 const TELE: usize = AUTO + GAP + 200;
 fn zero() -> Control {
@@ -379,11 +379,79 @@ fn added_amps() {
         println!("{text}")
     }
 }
+/// The report's counters against the events themselves: notes watched step by step, the trace and the points.
+#[test]
+fn report_counts_real_events() {
+    let mut json = serde_json::to_value(Policy::new(ACTIONS, FEATURES)).unwrap();
+    for (a, x) in [(PASS, 4.), (AMP_, 3.5), (CLIMB, 1.), (TRAP, 1.5), (PICK, 2.), (SOURCE, 2.)] { json["weights"][a * (3 * FEATURES + 5)] = x.into() }
+    let mixed = Control::learned(&serde_json::from_value(json).unwrap());
+    // Carries its note to the amp or up the chain, and never passes.
+    let Control::Learned { policy, .. } = &mixed else { unreachable!() };
+    let climber = Control::Learned { policy: policy.clone(), no_action: 1 << PASS, no_input: 0 };
+    let hanger = Control::Learned { policy: policy.clone(), no_action: 1 << PASS | 1 << AMP_, no_input: 0 };
+    let (mut thrown, mut met, mut stolen, mut amps, mut traps, mut climbs) = (0, 0, 0, 0, 0, 0);
+    for (n, (x, y)) in [(&mixed, &Control::Manual(Style::Relay)), (&Control::Manual(Style::Cycle), &mixed), (&climber, &mixed), (&hanger, &Control::Manual(Style::Cycle))].into_iter().enumerate() {
+        let seed = 610_050 + n as u32;
+        let mut w = World::new(draft(seed).map(|k| &ROSTER[k]), [x, y], seed, true);
+        // (note, thrower, aim, place of rest, who picked it up)
+        let mut seen: Vec<(usize, usize, V, Option<V>, Option<usize>)> = vec![];
+        let mut before = w.notes.clone();
+        let mut look = |w: &World| {
+            for (k, now) in w.notes.iter().enumerate() {
+                let old = before.get(k).copied().unwrap_or(Note::Unused);
+                match (old, *now) {
+                    (Note::Held(i), Note::Pass { aim, .. }) => seen.push((k, i, aim, None, None)),
+                    (Note::Pass { .. }, Note::Floor(p)) => seen.iter_mut().rev().find(|s| s.0 == k).unwrap().3 = Some(p),
+                    // Every note lying where a pass left it, when it is taken up.
+                    (Note::Floor(p), Note::Held(i)) => if let Some(s) = seen.iter_mut().rev().find(|s| s.0 == k && s.3 == Some(p) && s.4.is_none()) { s.4 = Some(i) },
+                    _ => {}
+                }
+            }
+            before.clone_from(&w.notes)
+        };
+        while w.tick < TICKS { w.step(); look(&w) }
+        // As `play` ends a match.
+        for _ in 0..100 { w.flights_only(); look(&w) }
+        let s = &w.stats;
+        // Two throws in one tick are seen in another order, so note by note.
+        let mut counted: Vec<_> = s.passes.iter().map(|p| (p.note, p.by, p.aim, p.landed, p.got)).collect();
+        counted.sort_by_key(|p| p.0);
+        seen.sort_by_key(|p| p.0);
+        assert_eq!(counted, seen);
+        for p in &s.passes {
+            assert_eq!(p.aim, own(p.by / 3, LANDINGS[p.spot]));
+            assert!(p.from.dist(w.bots[p.by].b.p).is_finite() && p.from.dist(p.aim) < 9.7)
+        }
+        let said = |i: usize, text: &str| w.trace.as_ref().unwrap().iter().filter(|(_, j, t)| *j == i && t == text).count() as u32;
+        for side in 0..2 {
+            let mine = || s.passes.iter().filter(move |p| p.by / 3 == side);
+            assert_eq!(mine().count() as u32, s.done[side][PASS] - (side * 3..side * 3 + 3).map(|i| said(i, "  pass failed")).sum::<u32>());
+            assert_eq!(s.pass_orders[side].iter().sum::<u32>(), s.chosen[side][PASS]);
+            assert_eq!(mine().filter(|p| p.got.is_some_and(|i| i / 3 == side)).count() as u32, s.passes_got[side]);
+            assert_eq!(mine().filter(|p| p.got.is_some_and(|i| i / 3 == side && i != p.by)).count() as u32, s.relays[side]);
+            assert_eq!(mine().filter(|p| p.got.is_some_and(|i| i / 3 != side)).count() as u32, s.theft[1 - side]);
+            let team = side * 3..side * 3 + 3;
+            assert_eq!(team.clone().map(|i| s.amp[i][1]).sum::<u32>() as f64, s.points[side][3] + s.points[side][2] / 2.);
+            assert_eq!(team.clone().map(|i| s.trap[i][1]).sum::<u32>() as f64, s.points[side][10] / 5.);
+            for i in team {
+                assert_eq!((said(i, "  amp ok"), said(i, "  amp ok") + said(i, "  amp failed") >= s.amp[i][0]), (s.amp[i][1], true));
+                assert_eq!(said(i, "  climb ok") + said(i, "  trap ok"), s.climb[i][2]);
+                assert!(s.climb[i][0] >= s.climb[i][1] && s.climb[i][1] >= s.climb[i][2] && s.climb[i][2] >= s.trap[i][0]);
+                assert!(w.bots[i].stage.is_none() || s.climb[i][2] > 0);
+                amps += s.amp[i][1]; traps += s.trap[i][0]; climbs += s.climb[i][2]
+            }
+            thrown += mine().count();
+            met += s.relays[side];
+            stolen += s.theft[side]
+        }
+    }
+    println!("{thrown} passes, {met} relays, {stolen} stolen, {amps} in the amp, {climbs} climbs, {traps} traps tried");
+    assert!(thrown > 20 && met > 0 && stolen > 0 && amps > 5 && climbs > 3 && traps > 0);
+}
 /// The coach's inputs and choices, midway through a match of two trained-looking policies.
 mod coach_port {
     use super::*;
     use crate::coach::{self, *};
-    use sim_core::V;
     fn busy<'a>(c: &'a Control, seed: u32, ticks: usize) -> World<'a> {
         let mut w = world(c, seed);
         while w.tick < ticks { w.step() }
@@ -465,7 +533,7 @@ mod coach_port {
 mod joint_coach {
     use super::*;
     use crate::{coach::*, joint::{self, *}, play::pair};
-    use sim_core::{Random, V};
+    use sim_core::Random;
     const ROW: usize = 3 * JOINT_WIDTH + 5;
     /// (row, input or None for the bias, weight)
     fn made(set: &[(usize, Option<usize>, f64)]) -> Policy {

@@ -187,6 +187,20 @@ pub struct Bot {
     still: u32,
     blocked: ((usize, usize), f64),
 }
+/// One thrown pass, for reports only.
+#[derive(Clone, Copy, Debug)]
+pub struct Pass {
+    pub by: usize,
+    pub note: usize,
+    /// Place in `LANDINGS`, and that point on the field.
+    pub spot: usize,
+    pub aim: V,
+    pub from: V,
+    /// Where it came to rest, once it has.
+    pub landed: Option<V>,
+    /// Who picked it up.
+    pub got: Option<usize>,
+}
 #[derive(Clone, Default)]
 pub struct Stats {
     pub points: [[f64; CATS]; 2],
@@ -207,6 +221,14 @@ pub struct Stats {
     pub passes_got: [u32; 2],
     /// Passed notes picked up by a teammate of the passer, not by the passer.
     pub relays: [u32; 2],
+    // The rest is for reports only. By robot: notes brought to the amp and scored there.
+    pub amp: [[u32; 2]; 6],
+    /// By robot: climbs ordered from the ground, tried to the end, and successful. A climb for a trap counts too.
+    pub climb: [[u32; 3]; 6],
+    /// By robot: traps tried once up, and scored.
+    pub trap: [[u32; 2]; 6],
+    pub pass_orders: [[u32; LANDINGS.len()]; 2],
+    pub passes: Vec<Pass>,
 }
 pub const FOUL: [&str; 6] = ["auto line", "source/amp", "podium", "stage", "pin", "closed source"];
 
@@ -623,6 +645,8 @@ impl<'a> World<'a> {
         }
         let side = self.bots[i].side;
         self.stats.chosen[side][k.act] += 1;
+        if k.act == PASS { self.stats.pass_orders[side][k.target] += 1 }
+        if matches!(k.act, CLIMB | TRAP) && self.bots[i].stage.is_none() { self.stats.climb[i][0] += 1 }
         if let Some(j) = old {
             self.stats.cut[side][j.act] += 1
         }
@@ -864,6 +888,7 @@ impl<'a> World<'a> {
                             self.stats.passes_got[side] += 1;
                             self.stats.relays[side] += (from != i) as u32
                         } else { self.stats.theft[side] += 1 }
+                        if let Some(p) = self.pass_of(j.target) { p.got = Some(i) }
                     }
                     self.notes[j.target] = Note::Held(i);
                     self.bots[i].note = Some(j.target);
@@ -898,6 +923,8 @@ impl<'a> World<'a> {
             AMP_ => {
                 let Some(n) = self.bots[i].note else { return self.finish(i, false) };
                 let ok = u < j.prob;
+                self.stats.amp[i][0] += 1;
+                self.stats.amp[i][1] += ok as u32;
                 self.bots[i].note = None;
                 if ok {
                     self.notes[n] = Note::Scored;
@@ -920,6 +947,7 @@ impl<'a> World<'a> {
                 b.note = None;
                 self.notes[n] = Note::Pass { t: t + d / PASS_V + SETTLE, to, aim: j.aux };
                 self.passer[n] = Some(i);
+                self.stats.passes.push(Pass { by: i, note: n, spot: j.target, aim: j.aux, from: p, landed: None, got: None });
                 self.finish(i, true)
             }
             CLIMB | TRAP => {
@@ -932,10 +960,14 @@ impl<'a> World<'a> {
                 let shared = self.bots.iter().any(|o| o.side == side && o.stage.is_some_and(|x| x.0 == place.0));
                 let q = self.bots[i].s.climb.1 * if shared { 0.88 } else { 1. };
                 let ok = !busy && u < q;
+                self.stats.climb[i][1] += 1;
+                self.stats.climb[i][2] += ok as u32;
                 if ok {
                     self.bots[i].stage = Some(place);
                     if j.act == TRAP {
                         let hit = self.bots[i].luck.draw() < self.bots[i].s.trap && !self.traps[side][place.0];
+                        self.stats.trap[i][0] += 1;
+                        self.stats.trap[i][1] += hit as u32;
                         if let Some(n) = self.bots[i].note.take() {
                             self.notes[n] = if hit { Note::Scored } else { Note::Floor(self.bots[i].b.p) };
                         }
@@ -1111,11 +1143,18 @@ impl<'a> World<'a> {
             }
         }
     }
+    /// The latest throw of this note.
+    fn pass_of(&mut self, note: usize) -> Option<&mut Pass> {
+        self.stats.passes.iter_mut().rev().find(|p| p.note == note)
+    }
     fn flights(&mut self) {
         let t = self.t();
         for n in 0..self.notes.len() {
             match self.notes[n] {
-                Note::Pass { t: at, to, .. } if t >= at => self.notes[n] = Note::Floor(to),
+                Note::Pass { t: at, to, .. } if t >= at => {
+                    self.notes[n] = Note::Floor(to);
+                    if let Some(p) = self.pass_of(n) { p.landed = Some(to) }
+                }
                 Note::Shot { side, t: at, good, auto, amped, from } if t >= at => {
                     if good {
                         self.notes[n] = Note::Scored;
@@ -1232,11 +1271,13 @@ impl<'a> World<'a> {
             self.step()
         }
         // Notes already in the air still count (6.5 B); robots are off.
-        for _ in 0..100 {
-            self.flights();
-            self.tick += 1;
-        }
+        for _ in 0..100 { self.flights_only() }
         self.stage();
+    }
+    /// A moment after the match, when only notes still move.
+    pub(crate) fn flights_only(&mut self) {
+        self.flights();
+        self.tick += 1;
     }
     pub fn stage(&mut self) {
         for side in 0..2 {
