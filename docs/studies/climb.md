@@ -1,6 +1,6 @@
 # Climbing, both games
 
-**Status: diagnosis finished 2027-01-01. Teaching protocol fixed the same day, before any run or panel.**
+**Status: finished 2027-01-01. Crescendo: climbing late is worth about 4 points. Two hand-written rows give nearly all of it, training adds +0.5. Rebuilt: worth almost nothing.**
 
 ## Diagnosis (development fixtures)
 Full report: `simulation-results/studies/dev/climb/climb.md`, code on branch `t3/climb-diagnosis-both-games`.
@@ -51,3 +51,22 @@ rule, not learning.
 **Result, 2027-01-01: +1.6 ± 1.3 over seed 31** on 400 fresh fixtures, with 7.4 tower points per match. That is less than the development
 estimates of +3.5 and +3.9. In this model climbing is worth next to nothing for seed 31, so its absence is a reasonable choice and not a large
 missed gain. Output: `simulation-results/studies/climb-rebuilt/`.
+
+## Result, Crescendo
+Panel 975000-975399, played once. Fixture intervals per pair, t interval over the four pairs (two sources, so they are not four independent cases).
+
+| | 71 | 72 | 73 | 74 | Over pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **Primary: H against C+hand** | +0.5 ± 0.7 | +0.5 ± 0.6 | +0.3 ± 0.7 | +0.6 ± 0.6 | **+0.5 ± 0.2** |
+| H against C | +4.3 ± 0.7 | +4.4 ± 0.6 | +3.8 ± 0.7 | +4.1 ± 0.6 | +4.2 ± 0.4 |
+| C+hand against C | +4.2 ± 0.4 | +4.4 ± 0.4 | +3.7 ± 0.4 | +4.1 ± 0.4 | +4.1 ± 0.5 |
+| H against its start | +2.8 ± 0.7 | +1.1 ± 0.6 | +0.9 ± 0.6 | +1.1 ± 0.6 | +1.5 ± 1.4 |
+| Against `cycle`: H | +22.4 | +22.1 | +21.4 | +22.7 | +22.1 ± 0.9 |
+| Against `cycle`: C | +18.5 | +18.3 | +17.3 | +17.7 | +17.9 ± 0.9 |
+
+- **Add the two rows to a finished coach.** That costs no training and gives 4.1 of the 4.2 points. Training around the climb adds half a point, which is real but not worth 60,000 calls.
+- Training keeps a taught climb: 2.2 to 2.4 robots are up at the end of a match, of 2.6 to 2.8 that try. They give up about 5 points at the speaker for it.
+- No traps are tried.
+- This is a taught strategy. No coach found it alone.
+
+Files: `simulation-results/studies/crescendo-4-feeding/part-b/tables-climb.txt` (SHA-256 `b79865fb657ad835...`), `climb-normal.json` (`cec8be6386d1273d...`), `inputs.sha256`.

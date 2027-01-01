@@ -28,7 +28,7 @@ unless they say "over pairs". "Development" means matches that were looked at wh
 | **Crescendo 7, new.** Train at a real pace | Queued | [Protocol](docs/studies/crescendo-7-pace.md) | Twelve runs on Windows, panel 995000 |
 | **Crescendo 4, new.** Two feeders and a finisher | Hand-made plan **done**, training running | [Results](docs/studies/crescendo-4-feeding.md) | Four more runs, panel 989000. No real data on how passes scatter and roll |
 | **Crescendo 5, new.** Switch between feeding and cycling | **Done** for the hand-set switch | [Results](docs/studies/crescendo-5-switch.md). Worst case -3 against seven opponents, cycling -14, feeding -18 | A learned switch was no better in development |
-| Climb and trap | Cause found, training running | [Results](docs/studies/climb.md). Hand-set climb +3.8 ± 0.6 (development) | Six more runs, panel 975000 |
+| Climb and trap | **Done** | [Results](docs/studies/climb.md). Two hand-written rows +4.1 ± 0.5, training around them only +0.5 ± 0.2 more | |
 | Another source coach | Queued | [Protocol](docs/studies/crescendo-6-sources.md), three sources | Runs and panel 994000 |
 | Shortlist size | **Done:** costs nothing | [Check A](docs/studies/small-checks.md) | |
 | Pass recovery | **Blocked** | [Real pass counts](docs/studies/crescendo-4-feeding.md#real-pass-data-found-2027-01-01), no published measurements | Somebody must time real robots and notes on carpet |
