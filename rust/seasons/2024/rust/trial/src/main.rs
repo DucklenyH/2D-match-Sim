@@ -33,16 +33,20 @@ fn profile(a: &Control, b: &Control, seed: u32, n: u32) -> Value {
         "amp_windows": sum(&|s, i| s.windows[i][0] as f64), "amplified_notes": sum(&|s, i| s.windows[i][1] as f64),
         "relays_completed": sum(&|s, i| s.relays[i] as f64), "passes_recovered": sum(&|s, i| s.passes_got[i] as f64), "passes_stolen": sum(&|s, i| s.theft[i] as f64)})
 }
-/// zero | cycle | relay | guard | dedicated | joint side[!nopairs][!nopass] | file.json[@generation][!bias][!act:amp,pass][!in:9,10]
+/// zero | cycle | relay | guard | dedicated | joint side[!nopairs][!nopass][!list=N] | file.json[@generation][!bias][!act:amp,pass][!in:9,10]
 fn load(name: &str) -> Control {
     let mut parts = name.split('!');
     let mut c = base(parts.next().unwrap());
     for p in parts {
+        if let (Control::Joint(policy), Some(n)) = (&c, p.strip_prefix("list=")) {
+            c = Control::Listed(policy.clone(), n.parse().expect("options per robot"));
+            continue;
+        }
         if let Control::Joint(policy) = &mut c {
             *policy = match p {
                 "nopairs" => joint::without_pairs(policy),
                 "nopass" => joint::without_passes(policy),
-                _ => panic!("a joint coach takes !nopairs or !nopass only"),
+                _ => panic!("a joint coach takes !nopairs, !nopass, then !list=N"),
             };
             continue;
         }

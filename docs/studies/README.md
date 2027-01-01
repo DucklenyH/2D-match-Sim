@@ -16,7 +16,8 @@ A panel is played only by its own study, after its protocol is committed. Traine
 | 976000-976399 | Rebuilt | [Seed 31 confirmation](rebuilt-1-seed31.md) | **Used 2026-12-31** |
 | 977000-977399 | Rebuilt | [Separating the changes](rebuilt-2-ablation.md) | Unopened |
 | 983000-983399 | Rebuilt | [Climb](climb.md) | **Used 2027-01-01** |
-| 985000-985399 | Rebuilt | Wheel-lock sensitivity | Unopened |
+| 985000-985399 | Rebuilt | [Wheel-lock sensitivity](small-checks.md) | Opened 2027-01-01 |
+| 986000-986399 | Crescendo | [Shortlist length](small-checks.md) | Opened 2027-01-01 |
 
 Prior use was checked on 2026-12-31 by searching every saved result, log and script under `simulation-results/discovery`
 on Windows and the run folders on Linux. The numbers 970000-970199 appear only in DunkTank runs, a different game. The other

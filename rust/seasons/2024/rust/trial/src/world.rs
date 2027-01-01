@@ -830,7 +830,8 @@ impl<'a> World<'a> {
             }
         }
         let policy = self.control[side].joint().unwrap();
-        let n = joint::choose(self, side, &team, policy, &mut lots);
+        let limit = if let Control::Listed(_, n) = self.control[side] { *n } else { joint::LIMIT };
+        let n = joint::search(self, side, &team, policy, &mut lots, limit).0;
         self.lots[side] = lots;
         team.iter().zip(n).map(|(a, n)| (a.who, a.options[n])).collect()
     }

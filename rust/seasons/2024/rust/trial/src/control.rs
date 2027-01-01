@@ -20,6 +20,8 @@ pub enum Control {
     Joint(Policy),
     /// A joint coach whose robots are sent to the chain by a plan (`climb.rs`, analysis only).
     Climber(Policy, crate::climb::Plan),
+    /// A joint coach that looks at another number of options per robot than `joint::LIMIT` (analysis only).
+    Listed(Policy, usize),
     /// A hand-written style with some action types removed (analysis only).
     Cut(Style, u32),
 }
@@ -29,7 +31,7 @@ impl Control {
     }
     /// The policy of a coach that decides for the whole alliance.
     pub fn joint(&self) -> Option<&Policy> {
-        if let Control::Joint(p) | Control::Climber(p, _) = self { Some(p) } else { None }
+        if let Control::Joint(p) | Control::Climber(p, _) | Control::Listed(p, _) = self { Some(p) } else { None }
     }
     /// Bonus for the present job. The coach has to learn its own.
     pub fn stick(&self) -> f64 {
@@ -58,7 +60,7 @@ impl Control {
             }
             Control::Coach(policy) => policy.score(c.act, &coach::inputs(w, i, c)),
             // The world asks for whole assignments instead. This is the job's value without its partners.
-            Control::Joint(policy) | Control::Climber(policy, _) => policy.score_lanes(c.act, &joint::single(w, c)),
+            Control::Joint(policy) | Control::Climber(policy, _) | Control::Listed(policy, _) => policy.score_lanes(c.act, &joint::single(w, c)),
             Control::Manual(style) => manual(*style, w, i, c),
             Control::Cut(_, mask) if mask >> c.act & 1 == 1 => -1e6,
             Control::Cut(style, _) => manual(*style, w, i, c),
