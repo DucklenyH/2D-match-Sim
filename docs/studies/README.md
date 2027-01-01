@@ -13,7 +13,7 @@ A panel is played only by its own study, after its protocol is committed. Traine
 | 973000-973399 | Crescendo | [Test 2](crescendo-2-amp-pass.md) | Unopened |
 | 974000-974399 | Crescendo | Test 3, defender and traffic | Unopened |
 | 975000-975399 | Crescendo | Climb | Unopened |
-| 976000-976399 | Rebuilt | [Seed 31 confirmation](rebuilt-1-seed31.md) | Unopened |
+| 976000-976399 | Rebuilt | [Seed 31 confirmation](rebuilt-1-seed31.md) | **Used 2026-12-31** |
 | 977000-977399 | Rebuilt | [Separating the changes](rebuilt-2-ablation.md) | Unopened |
 | 983000-983399 | Rebuilt | Climb | Unopened |
 | 985000-985399 | Rebuilt | Wheel-lock sensitivity | Unopened |
