@@ -236,9 +236,6 @@ export function simulateCharged(p,record=true){
     }else{b.action='Returning to Charge Station';b.elapsed=0}
     continue
    }
-   const communityDepth=b.y<4.05?3.36:4.91
-   const communityCrossed=sideX(side,b.x)-r.size/2>communityDepth||b.y+r.size/2<2.52
-   if(auto&&!b.inside&&communityCrossed){b.inside=true;score[side]+=3;b.points+=3;metrics[side].mobility+=3;ev(tick,i,'Mobility +3')}
    if(auto&&command?.action==='pickup'&&!pieces.some(f=>!f.loaded&&f.side===side&&f.staged===command.slot)){b.autoStep=(b.autoStep||0)+1;b.action='AUTO pickup unavailable';continue}
    if(!auto&&!b.load&&(r.role==='Defense'||r.role==='Adaptive'&&score[side]>score[1-side]+12)){
     const opponents=bots.filter(o=>o.side!==side&&!o.docked),target=opponents.sort((a,z)=>Math.hypot(a.x-b.x,a.y-b.y)-Math.hypot(z.x-b.x,z.y-b.y))[0]
@@ -301,6 +298,16 @@ export function simulateCharged(p,record=true){
    if(move(b,r,targetX,targetY,.1))b.action='Searching';else b.action='Traveling'
   }
   resolveContacts(tick)
+  // Score the resulting position even when a waypoint or docking step returned early.
+  if(phase==='Auto')bots.forEach((b,i)=>{
+   if(b.inside)return
+   const radius=robots[i].size/2,side=b.side
+   const depth=b.y+radius<4.05?3.36:4.91
+   if(sideX(side,b.x)-radius<=depth&&b.y+radius>=2.52)return
+   b.inside=true
+   score[side]+=3;b.points+=3;metrics[side].mobility+=3
+   ev(tick,i,'Mobility +3')
+  })
   if(tick===179){for(let side=0;side<2;side++){
    const docked=bots.filter(b=>b.side===side&&b.docked),b=docked[0]
    if(b){const points=Math.abs(b.x-sideX(side,3.94))<.22?12:8;score[side]+=points;metrics[side].charge+=points;b.points+=points}
