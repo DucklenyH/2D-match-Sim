@@ -22,7 +22,8 @@ Submitted champion of each file, whatever it scores. None is left out.
 
 Windows 21 and 22 of group F were interrupted at about 43,000 of 60,000 calls. They were continued from verified copies of their
 journals with the same program in `simulation-results/studies/crescendo-recovery`. Seeds 23 and 24 never started in the original
-queue and were run there with the queue's own arguments.
+queue and were run there with the queue's own arguments. From 02:32 on 2027-01-01 (about call 48,000 of seed 23, all
+of seed 24) they ran on a faster program that was proven bit-identical, see the [ledger](README.md#compute).
 
 ## Comparisons
 Panel 970000-970399, 400 colour-swapped fixtures, played once in each physics setting (midfield 1 and 0.6).

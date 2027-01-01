@@ -59,3 +59,13 @@ Windows PC (Ryzen 7 2700X, 16 threads, below-normal priority): Crescendo recover
 Rebuilt ablation, every arm, so that the machine is not mixed up with an arm. The owner lifted the read-only rule for Linux at
 2027-01-01 00:36. Work there goes only into `~/.t3/projects/sim-compute/runs/studies-20270101/`. Only the orchestrator starts runs
 longer than a few minutes.
+
+**Faster programs, 2027-01-01 02:32.** All running queues were switched to builds with the bit-identical speedup (about 2.2 times faster in Crescendo and
+1.5 times in Rebuilt) and continued from their journals. Before the switch the orchestrator repeated four real runs with the new programs: recovered s22, Test 2 `T1` s61 from
+call 18,500, feeding `R` s71 from call 58,000 and the Rebuilt no-collect s31 from call 116,000. Champions, training records and seeds are equal.
+
+| Queue | Old program | New program, commit, SHA-256 |
+| --- | --- | --- |
+| Crescendo recovery and Test 2, Windows | `trial-mid.exe`, `849bf84` | `d3b4fae`, `17ea47ed606a1ef1b907c4de43353dba1ceeb1bb4555d855857abe28ad616910` |
+| Crescendo feeding and climb, Linux | `1fa5111` | `d3b4fae`, `ce69275fea906b444a2a6e9534e4941d58c375b87a090b9c5191f5d4e196a3f1` |
+| Rebuilt ablation, Linux | `175fe67` | `271dbc6`, `cbb0289c0982b97a25f17cc708c75e11f1ffc4f53c3599ed87e7990f11971349` |
