@@ -193,7 +193,9 @@ export function crescendoPartners(b,bots,floor,air){
 export function crescendoResults(state,score){
  return [0,1].map(s=>({total:score[s],...state.points[s],notes:{...state.scored[s]},amplifications:state.amplifications[s],
   onstage:state.onstage[s],harmonyCount:state.harmony[s],passes:state.passes[s],stolen:state.stolen[s],
-  melody:state.scored[s].amp+state.scored[s].speaker+state.scored[s].amplified>=25,ensemble:state.points[s].stage>=10&&state.onstage[s]>=2})).map((r,s)=>{
+  melody:(state.scored[s].autoSpeaker??0)+(state.scored[s].autoAmp??0)+state.scored[s].amp+
+   state.scored[s].speaker+state.scored[s].amplified>=25,
+  ensemble:state.points[s].stage>=10&&state.onstage[s]>=2})).map((r,s)=>{
    const bonus=[r.melody,r.ensemble]
    return {...r,bonus,rp:bonus.filter(Boolean).length+(score[s]>score[1-s]?2:score[s]===score[1-s]?1:0)}
   })
