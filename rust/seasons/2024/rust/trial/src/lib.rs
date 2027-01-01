@@ -41,6 +41,9 @@ pub const ROSTER: [Spec; 10] = [
     Spec { name: "T9 defender",  speed: 4.3, accel: 6.0, tall: true,  near: 0.88, range: 2.8, aim: 0.80, floor: (0.40, 0.90), source: 1.3, amp: (1.6, 0.90), climb: (6.0, 0.80), trap: 0.0,  scatter: 0.08 },
     Spec { name: "T10 finisher", speed: 3.7, accel: 4.2, tall: true,  near: 0.94, range: 3.6, aim: 0.60, floor: (0.35, 0.92), source: 1.1, amp: (1.4, 0.90), climb: (4.0, 0.93), trap: 0.40, scatter: 0.07 },
 ];
+/// Amp time and success for robots without one, when `all_amp` is on. Assumed, not measured: level with the slower
+/// mechanisms of the roster (1.3 to 1.6 s, 0.85 to 0.90).
+pub const ADDED_AMP: (f64, f64) = (1.4, 0.88);
 /// Two from the six strong robots and one third pick per side, no robot twice.
 pub fn draft(seed: u32) -> [usize; 6] {
     let mut r = Random(seed ^ 0x5bd1_e995);

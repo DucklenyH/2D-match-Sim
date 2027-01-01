@@ -12,6 +12,7 @@ pub const TICKS: usize = AUTO + GAP + 2700;
 pub const FEED: f64 = 1.3;
 /// Uncertain physics, changed for both sides by sensitivity tests only.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Physics {
     pub feed: f64,
     pub scatter: f64,
@@ -20,9 +21,15 @@ pub struct Physics {
     pub speed: f64,
     /// Top speed of a robot whose centre is between the two wings, as a share of its normal top speed.
     pub mid_slow: f64,
+    /// Robots without an amp mechanism get a modest one, `crate::ADDED_AMP`. Left out of files when off.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub all_amp: bool,
+}
+impl Default for Physics {
+    fn default() -> Self { Self::NORMAL }
 }
 impl Physics {
-    pub const NORMAL: Physics = Physics { feed: FEED, scatter: 1., range: 0., aim: 1., speed: 1., mid_slow: 1. };
+    pub const NORMAL: Physics = Physics { feed: FEED, scatter: 1., range: 0., aim: 1., speed: 1., mid_slow: 1., all_amp: false };
 }
 pub fn physics() -> &'static Physics {
     static P: std::sync::OnceLock<Physics> = std::sync::OnceLock::new();
@@ -35,6 +42,7 @@ pub fn physics() -> &'static Physics {
             aim: get("TRIAL_AIM", 1.),
             speed: get("TRIAL_SPEED", 1.),
             mid_slow: get("TRIAL_MID_SLOW", 1.),
+            all_amp: match get("TRIAL_ALL_AMP", 0.) { 0. => false, 1. => true, _ => panic!("TRIAL_ALL_AMP is 0 or 1") },
         };
         assert!(p.mid_slow > 0. && p.mid_slow <= 1., "TRIAL_MID_SLOW runs from above 0 to 1");
         p
@@ -244,6 +252,7 @@ impl<'a> World<'a> {
                 s.range += f.range;
                 s.scatter *= f.scatter;
                 s.aim *= f.aim;
+                if f.all_amp && s.amp.1 == 0. { s.amp = crate::ADDED_AMP }
                 let mut rated = s.clone();
                 rated.speed *= f.speed;
                 s.speed *= k * f.speed;
