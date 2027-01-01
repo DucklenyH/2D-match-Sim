@@ -1127,7 +1127,10 @@ impl<'a> World<'a> {
             if on_bump(b.b.p) {
                 top = top.min(BUMP_SPEED)
             }
-            let straight = b.b.p.dist(goal) < 1.2 && !stop;
+            // A guard at the edge of the zone touches the passage, where the router would hold it back. Its zone has no other obstacle than
+            // the tower, which is behind it.
+            let guard = c.action == MARK && (self.physics.mark_zone || c.target == ZONE) && (TOWER_X + R..LINE).contains(&rel(1 - side, b.b.p).x);
+            let straight = b.b.p.dist(goal) < 1.2 && !stop || guard;
             if t >= b.way_until || b.b.p.dist(b.way) < 0.25 {
                 b.way = if straight { goal } else { route_in(b.b.p, goal, self.hw[i].speed, tall, &self.busy[i], slack).1 };
                 b.way_until = t + if straight { 0. } else { 0.3 };
@@ -1690,6 +1693,18 @@ mod defense_tests {
             for _ in 0..40 { w.drive(); w.t += DT; }
             let x = rel(1 - side, w.bots[i].b.p).x;
             assert!(x < LINE && x > TOWER_X, "{x}");
+            // At the edge it still slides along to a rival outside, and back when it has gone too far.
+            w.bots[i].b.p = rel(1 - side, v(LINE - R, 2.35));
+            (w.bots[i].b.vel, w.bots[i].way_until) = (V::ZERO, 0.);
+            for j in 0..3 {
+                w.bots[foe + j].load.clear();
+                w.bots[foe + j].b.p = rel(1 - side, v(7.5 + j as f64, 1.07));
+                w.bots[foe + j].b.vel = V::ZERO;
+                w.bots[foe + j].react = 1e9
+            }
+            for _ in 0..40 { w.drive(); w.t += DT; }
+            let y = rel(1 - side, w.bots[i].b.p).y;
+            assert!((y - 1.07).abs() < 0.15, "{y}");
             // A pin is released from the pinned rival, and a rival on its tower is left alone.
             w.pin[i][foe] = 2.5;
             w.bots[i].flee = w.t + 3.;
