@@ -37,6 +37,10 @@ impl Policy {
             && self.weights.iter().all(|v| v.is_finite() && v.abs() <= 8.)
     }
 
+    pub fn weights(&self) -> &[f64] {
+        &self.weights
+    }
+
     #[inline]
     pub fn score(&self, action: usize, x: &[f64]) -> f64 {
         assert_eq!(x.len(), self.features);

@@ -4,6 +4,7 @@ pub mod coach_cli;
 pub mod coach_joint;
 pub mod decide;
 pub mod field;
+pub mod journal;
 pub mod roster;
 pub mod study;
 pub mod world;

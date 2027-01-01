@@ -1,5 +1,5 @@
 //! Training, saved files and held-out evaluation of the coach. One call is one colour-swapped fixture: two matches.
-use crate::{coach, coach_joint, decide::Brain, study::*, world::*};
+use crate::{coach, coach_joint, decide::Brain, journal::Journal, study::*, world::*};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -11,6 +11,7 @@ const LEGACY_VERSION: u32 = 1;
 const JOINT_VERSION: u32 = 2;
 const USAGE: &str = "coach learn OUTDIR SEED                                           60,000 calls, joint coach, habits 1 and 1
 coach es OUTDIR SEED CALLS [+hold=X] [+space=X] [+no-pairs] [+independent]
+    both keep a journal: run a stopped command again to continue it. Any other seed, budget, mode, habits, physics or program is refused
 coach eval A B SEED PAIRS [OUT.json]                              match seeds SEED..SEED+PAIRS, refused if A or B trained on them
 coach smoke OUTDIR
 coach parity SEED COUNT                                           fingerprints of recorded manual and zero matches
@@ -42,9 +43,13 @@ pub struct Saved {
     training_calls: usize,
     selection_calls: usize,
     matches: usize,
+    /// Calls answered by the journal of a stopped run. They count in the budget once.
+    #[serde(default)]
+    resumed_calls: usize,
     /// Determinism and colour checks, outside the budget.
     check_calls: usize,
     threads: usize,
+    /// Of the finishing process only, when a run was continued.
     wall_seconds: f64,
     /// Every match seed of training and selection, so that evaluation can stay held out.
     fixture_seeds: BTreeSet<u32>,
@@ -167,6 +172,29 @@ fn founder_for(mode: Mode, habits: coach::Habits) -> Policy {
     }
 }
 
+/// Changes with the rules of the game, the decisions of this kind of coach or the search.
+fn fingerprint(mode: Mode, p: &Policy, physics: &Physics) -> String {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    let mut add = |x: u64| {
+        h = (h ^ x).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        h ^= h >> 29
+    };
+    let coach = mode.to_brain(p.clone(), false);
+    let manual = Brain::Manual { passes: true };
+    for (k, rival) in [&manual, &coach, &Brain::Forced(MARK), &Brain::Forced(PASS)].into_iter().enumerate() {
+        for first in [&coach, &manual] {
+            let seed = 634_900 + k as u32;
+            let w = play(lineup(seed), seed, [first, rival], physics, false);
+            w.score.iter().for_each(|s| add(*s as u64));
+            w.bots.iter().map(|b| b.b.p).chain(w.balls.iter().map(|b| b.p)).for_each(|p| [p.x, p.y].iter().for_each(|x| add(x.to_bits())))
+        }
+    }
+    let small = EsConfig { duels: 4, duel_seeds: 2, pools: 2, pool_seeds: 1, snapshots: 4, ..EsConfig::for_budget(80, 0.) };
+    let toy = evolution_strategy(Policy::new(2, 2), 1, &small, |p, q, s| p.score(0, &[0.5, s as f64 / 4e9]) - q.score(0, &[0.5, s as f64 / 4e9]));
+    toy.champions.iter().flat_map(|p| p.weights()).for_each(|w| add(w.to_bits()));
+    format!("{h:016x}")
+}
+
 pub fn train(path: &Path, seed: u32, config: &EsConfig, habits: coach::Habits, mode: Mode, physics: &Physics) -> Saved {
     let mut cfg = config.clone();
     if mode == Mode::JointNoPairs {
@@ -177,9 +205,14 @@ pub fn train(path: &Path, seed: u32, config: &EsConfig, habits: coach::Habits, m
     let (calls, seeds, start) = (AtomicUsize::new(0), Mutex::new(BTreeSet::new()), Instant::now());
     let founder = founder_for(mode, habits);
     check(mode, &founder, &founder_for(mode, coach::Habits::default()), seed, physics);
+    let about = json!({
+        "seed": seed, "mode": format!("{mode:?}"), "habits": habits, "config": cfg, "physics": physics,
+        "program": fingerprint(mode, &founder, physics),
+    });
+    let journal = Journal::open(path, &about, cfg.generation_cost().max(cfg.selection_calls()));
     let out = evolution_strategy(founder, seed, &cfg, |p, q, s| {
         seeds.lock().unwrap().insert(s);
-        let m = fixture(mode, p, q, s, physics);
+        let m = journal.margin(p, q, s, || fixture(mode, p, q, s, physics));
         let n = calls.fetch_add(1, Relaxed) + 1;
         if n % 2000 == 0 {
             eprintln!("{n} of {} calls, {:.0} s", cfg.evaluations, start.elapsed().as_secs_f64())
@@ -205,6 +238,7 @@ pub fn train(path: &Path, seed: u32, config: &EsConfig, habits: coach::Habits, m
         training_calls: out.report.training_calls,
         selection_calls: out.report.selection_calls,
         matches: 2 * calls,
+        resumed_calls: journal.resumed(),
         check_calls: 5,
         threads: rayon::current_num_threads(),
         wall_seconds: start.elapsed().as_secs_f64(),
@@ -218,8 +252,8 @@ pub fn train(path: &Path, seed: u32, config: &EsConfig, habits: coach::Habits, m
     let es = &saved.es;
     println!("physics: {}", physics.name());
     println!(
-        "{mode:?}: {calls} calls ({} training, {} selection), {} matches, {} seeds, {:.0} s on {} threads -> {}",
-        es.training_calls, es.selection_calls, saved.matches, saved.fixture_seeds.len(), saved.wall_seconds, saved.threads, path.display()
+        "{mode:?}: {calls} calls ({} training, {} selection, {} from the journal), {} matches, {} seeds, {:.0} s on {} threads -> {}",
+        es.training_calls, es.selection_calls, saved.resumed_calls, saved.matches, saved.fixture_seeds.len(), saved.wall_seconds, saved.threads, path.display()
     );
     for part in es.generations.chunks(es.generations.len().div_ceil(8)) {
         let mean = |f: fn(&sim_core::discovery::Generation) -> f64| part.iter().map(f).sum::<f64>() / part.len() as f64;
@@ -269,14 +303,22 @@ fn physics_note(path: &str, trained: Option<&Physics>, now: &Physics) -> Option<
     }
 }
 
-/// Smallest real run. Checks exact spending, the saved file and that another number of threads changes nothing.
+/// Smallest real run. Checks exact spending, the saved file, that another number of threads changes nothing and that
+/// a cut run ends the same.
 fn smoke(dir: &Path) {
     std::fs::create_dir_all(dir).unwrap();
     let config = EsConfig { duels: 4, duel_seeds: 2, pools: 2, pool_seeds: 1, snapshots: 4, ..EsConfig::for_budget(80, 0.) };
     let habits = coach::Habits { hold: 1., space: 1. };
-    let run = |threads: usize| {
-        let path = dir.join(format!("smoke-t{threads}.json"));
-        let _ = std::fs::remove_file(&path);
+    let run = |threads: usize, cut: Option<&Path>| {
+        let path = dir.join(format!("smoke-t{threads}{}.json", if cut.is_some() { "-cut" } else { "" }));
+        for end in ["json", "journal", "journal.json"] {
+            let _ = std::fs::remove_file(path.with_extension(end));
+        }
+        if let Some(from) = cut {
+            std::fs::copy(from.with_extension("journal.json"), path.with_extension("journal.json")).unwrap();
+            // In the middle of a record, as a killed process may leave it.
+            std::fs::write(path.with_extension("journal"), &std::fs::read(from.with_extension("journal")).unwrap()[..16 * 37 + 5]).unwrap()
+        }
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
         let saved = pool.install(|| train(&path, 7, &config, habits, Mode::Joint, &Physics::default()));
         let (back, mode) = load(path.to_str().unwrap());
@@ -284,9 +326,12 @@ fn smoke(dir: &Path) {
         assert!(back.champions == saved.champions && back.fixture_seeds == saved.fixture_seeds, "file does not round trip");
         assert!(back.training_calls + back.selection_calls == 80 && back.fixture_seeds.iter().all(|s| !(900_000..1_000_000).contains(s)));
         check(mode, back.champions.last().unwrap(), &back.champions[0], 11, &Physics::default());
+        assert!(if cut.is_some() { back.resumed_calls >= 37 } else { back.resumed_calls == 0 });
         back.champions
     };
-    assert_eq!(run(1), run(4), "threads change the result");
+    let whole = run(4, None);
+    assert_eq!(run(4, Some(&dir.join("smoke-t4.json"))), whole, "a cut changes the result");
+    assert_eq!(run(1, None), whole, "threads change the result");
     println!("smoke ok")
 }
 
@@ -415,6 +460,7 @@ mod tests {
             training_calls: 0,
             selection_calls: 0,
             matches: 0,
+            resumed_calls: 0,
             check_calls: 0,
             threads: 1,
             wall_seconds: 0.,
