@@ -34,7 +34,7 @@ unless they say "over pairs". "Development" means matches that were looked at wh
 | Stuck robots at 60% midfield | **Done:** not caused by the midfield | [Check C](docs/studies/small-checks.md) | |
 | Why joint runs from scratch miss the amp, new | **Done** | [Check D](docs/studies/small-checks.md) | |
 | **Rebuilt 1.** Confirm seed 31 | **Done** | [Results](docs/studies/rebuilt-1-seed31.md) | |
-| **Rebuilt 2.** Separate the changes | Training | [Protocol](docs/studies/rebuilt-2-ablation.md). 13 runs on Linux | The runs, then panel 977000 |
+| **Rebuilt 2.** Separate the changes | **Done** | [Results](docs/studies/rebuilt-2-ablation.md). Longer training +30 ± 24. Shooting while collecting +12 ± 18 and joint decisions +43 ± 80 are not settled | Many more seeds for the two open parts |
 | **Rebuilt 3, new.** Hold the rival zone | Queued | [Protocol and untrained results](docs/studies/rebuilt-3-zone.md) | Ten runs, panel 991000. Whether real scorers give way: match video |
 | Learn to climb | **Done:** worth almost nothing for seed 31 | [Results](docs/studies/climb.md): +1.6 ± 1.3 | |
 | Check the pass count | Partly answered | See below | Nobody has published fuel passed per alliance |
@@ -58,6 +58,8 @@ unless they say "over pairs". "Development" means matches that were looked at wh
 ## 2026 Rebuilt
 
 - **Fuel is too high:** 805 per alliance with seed 31 against itself, 620 at Einstein. A scripted defender on each side brings it to 509-637, without any other change.
+- **Finding the pass separates good seeds from bad ones.** Two of five independent runs and one of eight joint runs never pass fuel, and those are the weakest of their kind, except that
+  joint seed 35 still wins with defense. Train at least three seeds.
 - **No Einstein alliance climbed.** Seed 31 is right to skip it.
 - **Passes.** Seed 31 passes about 350 fuel per match. Real counts are missing. One tracker saw 168 by a single robot in one qualification match, and a video dataset that admits to missing many
   saw 24 to 127. So 300 per alliance is possible, and 350 is at the upper end. Treat the strategy as plausible and the exact rate as unproven.
