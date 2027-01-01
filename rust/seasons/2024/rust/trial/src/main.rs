@@ -2,7 +2,7 @@ use rayon::prelude::*;
 use serde_json::{Value, json};
 use sim_core::discovery::{Policy, evolve};
 use std::{fs, time::Instant};
-use trial::{ROSTER, coach_cli, control::*, draft, joint, play::*, pressure, world::*};
+use trial::{ROSTER, climb, coach_cli, control::*, draft, joint, play::*, pressure, world::*};
 
 fn versus(a: &Control, b: &Control, seed: u32, n: u32) -> Value {
     let m: Vec<f64> = (0..n).into_par_iter().map(|k| pair(a, b, seed + k)).collect();
@@ -66,6 +66,9 @@ fn load(name: &str) -> Control {
     c
 }
 fn base(name: &str) -> Control {
+    if let Some(c) = climb::side(name).or_else(|| climb::hand_side(name)) {
+        return c;
+    }
     if let Some(c) = coach_cli::side(name) {
         return c;
     }
@@ -90,6 +93,7 @@ fn main() {
     let num = |k: usize, d: u32| a.get(k).map_or(d, |x| x.parse().expect("number"));
     let clock = Instant::now();
     match a.first().map(String::as_str) {
+        Some("climb") => climb::run(&a[1..], &load),
         Some("coach") => coach_cli::run(&a[1..], &load),
         Some("trace") => {
             let (x, y) = (load(&a[1]), load(&a[2]));

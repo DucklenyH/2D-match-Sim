@@ -18,6 +18,8 @@ pub enum Control {
     Coach(Policy),
     /// Drive coach that values whole assignments: own rows, then rows for pairs of jobs (`joint.rs`).
     Joint(Policy),
+    /// A joint coach whose robots are sent to the chain by a plan (`climb.rs`, analysis only).
+    Climber(Policy, crate::climb::Plan),
     /// A hand-written style with some action types removed (analysis only).
     Cut(Style, u32),
 }
@@ -25,13 +27,17 @@ impl Control {
     pub fn learned(p: &Policy) -> Self {
         Control::Learned { policy: p.clone(), no_action: 0, no_input: 0 }
     }
+    /// The policy of a coach that decides for the whole alliance.
+    pub fn joint(&self) -> Option<&Policy> {
+        if let Control::Joint(p) | Control::Climber(p, _) = self { Some(p) } else { None }
+    }
     /// Bonus for the present job. The coach has to learn its own.
     pub fn stick(&self) -> f64 {
-        if matches!(self, Control::Coach(_) | Control::Joint(_)) { 0. } else { STICK }
+        if matches!(self, Control::Coach(_)) || self.joint().is_some() { 0. } else { STICK }
     }
     /// Size of the random draw that separates equal options.
     pub fn tie(&self) -> f64 {
-        if matches!(self, Control::Coach(_) | Control::Joint(_)) { 1e-9 } else { 0.02 }
+        if matches!(self, Control::Coach(_)) || self.joint().is_some() { 1e-9 } else { 0.02 }
     }
     pub fn value(&self, w: &World, i: usize, c: &Cand) -> f64 {
         match self {
@@ -52,7 +58,7 @@ impl Control {
             }
             Control::Coach(policy) => policy.score(c.act, &coach::inputs(w, i, c)),
             // The world asks for whole assignments instead. This is the job's value without its partners.
-            Control::Joint(policy) => policy.score_lanes(c.act, &joint::single(w, c)),
+            Control::Joint(policy) | Control::Climber(policy, _) => policy.score_lanes(c.act, &joint::single(w, c)),
             Control::Manual(style) => manual(*style, w, i, c),
             Control::Cut(_, mask) if mask >> c.act & 1 == 1 => -1e6,
             Control::Cut(style, _) => manual(*style, w, i, c),

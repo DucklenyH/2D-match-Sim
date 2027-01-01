@@ -23,13 +23,13 @@ fn bits(p: &Policy) -> Vec<u64> {
 /// A run, then a copy cut in the middle of a record, which must end the same.
 fn run_and_resume(dir: &Path, seed: u32, source: &str, passing: bool) -> (Saved, String) {
     let begin = || origin(source, false);
-    let whole = train(true, &dir.join("whole"), seed, begin(), passing, tiny());
+    let whole = train(true, &dir.join("whole"), seed, begin(), passing.then_some(ONLY_PASSING), tiny());
     let cut = dir.join("cut");
     fs::create_dir_all(&cut).unwrap();
     let (note, log) = (format!("s{seed}.journal.json"), format!("s{seed}.journal"));
     fs::copy(dir.join("whole").join(&note), cut.join(&note)).unwrap();
     fs::write(cut.join(&log), &fs::read(dir.join("whole").join(&log)).unwrap()[..16 * 30 + 5]).unwrap();
-    let again = train(true, &cut, seed, begin(), passing, tiny());
+    let again = train(true, &cut, seed, begin(), passing.then_some(ONLY_PASSING), tiny());
     assert!((30..46).contains(&again.resumed_calls), "{}", again.resumed_calls);
     assert_eq!((whole.callback_calls, again.callback_calls, whole.resumed_calls), (46, 46, 0));
     assert!(whole.champions.iter().map(bits).eq(again.champions.iter().map(bits)), "resumed run differs");
@@ -86,10 +86,10 @@ fn a_passing_stage_moves_passing_only_and_can_be_continued() {
     let other = dir.join("other");
     fs::create_dir_all(&other).unwrap();
     for end in ["journal", "journal.json"] { fs::copy(dir.join(format!("one/whole/s610062.{end}")), other.join(format!("s610062.{end}"))).unwrap(); }
-    assert!(std::panic::catch_unwind(|| train(true, &other, 610_062, origin(S42, false), false, tiny())).is_err());
+    assert!(std::panic::catch_unwind(|| train(true, &other, 610_062, origin(S42, false), None, tiny())).is_err());
 
     // Stage two: everything free again, from the last champion of stage one.
-    train(true, &dir.join("two"), 611_062, origin(&file, false), false, tiny());
+    train(true, &dir.join("two"), 611_062, origin(&file, false), None, tiny());
     let last = dir.join("two/s611062.coach.json").to_str().unwrap().to_string();
     let two = load(&last);
     comes_from(&two, &file);
@@ -220,7 +220,7 @@ fn starts_that_make_no_sense_are_refused() {
     let none = |f: fn()| assert!(std::panic::catch_unwind(f).is_err());
     none(|| { origin(S41, true); });
     none(|| { start(false, &origin(S41, false)); });
-    none(|| { train(false, &folder("bad"), 610_064, Start::Fresh(Habits::default(), None), true, tiny()); });
+    none(|| { train(false, &folder("bad"), 610_064, Start::Fresh(Habits::default(), None), Some(ONLY_PASSING), tiny()); });
     let _ = fs::remove_dir_all(folder("bad"));
 }
 
@@ -308,8 +308,8 @@ fn a_nudged_start_is_recorded() {
     let dir = folder("nudge");
     let n = Nudge { version: NUDGE, relay: 0., catch: 0., pass: 5., far: 2. };
     let seed = 610_065;
-    let begin = |n| origin_with(S41, false, false, n);
-    let s = train(true, &dir, seed, begin(Some(n)), true, tiny());
+    let begin = |n| origin_with(S41, false, false, n, None);
+    let s = train(true, &dir, seed, begin(Some(n)), Some(ONLY_PASSING), tiny());
     let source = load(S41).champions.pop().unwrap();
     assert_eq!(bits(&s.champions[0]), bits(&nudged(&source, &n)));
     let s = load(dir.join(format!("s{seed}.coach.json")).to_str().unwrap());
@@ -320,7 +320,7 @@ fn a_nudged_start_is_recorded() {
     assert_eq!(serde_json::from_str::<Value>(&header).unwrap()["from"]["nudge"], json!(n));
     // The journal continues with the same nudge only, and in the same physics only.
     fs::remove_file(dir.join(format!("s{seed}.coach.json"))).unwrap();
-    let refused = |n| std::panic::catch_unwind(|| train(true, &dir, seed, begin(n), true, tiny())).is_err();
+    let refused = |n| std::panic::catch_unwind(|| train(true, &dir, seed, begin(n), Some(ONLY_PASSING), tiny())).is_err();
     assert!(refused(None) && refused(Some(Nudge { pass: 4., ..n })));
     let mut other: Value = serde_json::from_str(&header).unwrap();
     other["physics"] = json!(Physics { all_amp: true, ..Physics::NORMAL });
@@ -397,4 +397,39 @@ fn trial_changes_are_the_searchs_own() {
     } }
     assert!(((sum / n as f64).sqrt() - EsConfig::for_budget(60_000, 0.).sigma).abs() < 0.01);
     assert_ne!(tried[0], tried[1])
+}
+/// The climb stage starts from the hand-written rows, moves only those two, and can be continued.
+#[test]
+fn a_climb_stage_moves_the_climb_rows_only() {
+    let dir = folder("climb");
+    let hand = [7., 2.5, 1., 8.];
+    let begin = || origin_with(S41, false, false, None, Some(hand));
+    let s = train(true, &dir.join("whole"), 610_071, begin(), Some(ONLY_CLIMB), tiny());
+    let source = load(S41).champions.pop().unwrap();
+    let start = climb::hand_set(&source, hand[0], hand[1], hand[2], hand[3]);
+    // The search fills hinges that are all zero with small values. Their output weight stays zero, so they do nothing yet.
+    let hinge = JOINT_WIDTH + 2;
+    for (k, (a, b)) in s.champions[0].weights().iter().zip(start.weights()).enumerate() {
+        let j = k % ROW;
+        let output = (j > JOINT_WIDTH).then(|| k - (j - 1 - JOINT_WIDTH) % hinge);
+        assert!(a.to_bits() == b.to_bits() || output.is_some_and(|o| o != k && start.weights()[o] == 0. && s.champions[0].weights()[o] == 0.), "{k}: {a} {b}")
+    }
+    assert_eq!((s.trained.as_deref(), s.from.as_ref().unwrap().hand, s.es.weights), (Some(ONLY_CLIMB), Some(hand), [2 * ROW; 2]));
+    let row = |k: usize| k / ROW == CLIMB || k / ROW == KINDS + CLIMB;
+    for p in &s.champions {
+        for (k, (a, b)) in p.weights().iter().zip(source.weights()).enumerate() { assert!(row(k) || a.to_bits() == b.to_bits(), "{k}") }
+    }
+    assert!((0..start.weights().len()).filter(|&k| row(k)).filter(|&k| s.champions[4].weights()[k] != start.weights()[k]).count() > ROW);
+    let cut = dir.join("cut");
+    fs::create_dir_all(&cut).unwrap();
+    fs::copy(dir.join("whole/s610071.journal.json"), cut.join("s610071.journal.json")).unwrap();
+    fs::write(cut.join("s610071.journal"), &fs::read(dir.join("whole/s610071.journal")).unwrap()[..16 * 30 + 5]).unwrap();
+    let again = train(true, &cut, 610_071, begin(), Some(ONLY_CLIMB), tiny());
+    assert!(again.resumed_calls >= 30 && s.champions.iter().map(bits).eq(again.champions.iter().map(bits)));
+    // Another stage or start cannot continue this journal.
+    let refused = |b: Start, o| std::panic::catch_unwind(|| train(true, &cut.join("../other"), 610_071, b.clone(), o, tiny())).is_err();
+    fs::create_dir_all(dir.join("other")).unwrap();
+    fs::copy(cut.join("s610071.journal.json"), dir.join("other/s610071.journal.json")).unwrap();
+    assert!(refused(begin(), Some(ONLY_PASSING)) && refused(begin(), None) && refused(origin(S41, false), Some(ONLY_CLIMB)));
+    fs::remove_dir_all(dir).unwrap()
 }

@@ -1,4 +1,5 @@
 //! Headless REBUILT 2026 with a learned action-ranking controller. See DESIGN-2026.md.
+pub mod climb;
 pub mod coach;
 pub mod coach_cli;
 pub mod coach_joint;

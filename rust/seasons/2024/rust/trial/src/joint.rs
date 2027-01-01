@@ -147,6 +147,16 @@ pub fn passing_weights() -> Vec<bool> {
             else { row == PICK && [FLYING, FLYING + 1].contains(&i) })
     }).collect()
 }
+/// Name of a run that trained only the rows of climbing, as saved in files.
+pub const ONLY_CLIMB: &str = "climb-1";
+/// True for every weight of the single and the pair row of climbing.
+pub fn climb_weights() -> Vec<bool> {
+    let width = 3 * JOINT_WIDTH + 5;
+    (0..ROWS * width).map(|k| k / width % KINDS == CLIMB).collect()
+}
+pub fn free_weights(name: &str) -> Vec<bool> {
+    match name { ONLY_PASSING => passing_weights(), ONLY_CLIMB => climb_weights(), _ => panic!("unknown stage {name}") }
+}
 /// `p` with every weight outside `free` as in `base`.
 pub fn hold_fixed(p: &Policy, base: &Policy, free: &[bool]) -> Policy {
     assert!(p.weights().len() == free.len() && base.weights().len() == free.len());
