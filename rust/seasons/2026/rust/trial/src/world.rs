@@ -24,6 +24,8 @@ pub const OUTPOST: u8 = 9;
 pub const THROW: u8 = 10;
 pub const DUMP: u8 = 11;
 pub const KEEP: u8 = 12;
+/// The target of MARK after the three rivals: hold the rival alliance zone and bother whoever is there.
+pub const ZONE: u8 = 3;
 
 /// Places to shoot from, seen from the own side.
 pub const SPOTS: [V; 6] = [
@@ -67,6 +69,11 @@ pub struct Physics {
     pub mark_zone: bool,
     /// Every robot fits under the trench.
     pub low: bool,
+    /// Robots do not count themselves as traffic, allow for the turns into a trench and do not back out of a passage
+    /// whose side they touch.
+    pub trench_fix: bool,
+    /// A joint coach whose policy has the two rows for it is offered MARK with the target ZONE.
+    pub zone_job: bool,
 }
 impl Default for Physics {
     fn default() -> Self {
@@ -91,11 +98,13 @@ impl Default for Physics {
             speed: 1.,
             mark_zone: false,
             low: false,
+            trench_fix: false,
+            zone_job: false,
         }
     }
 }
 /// Settings of the coach commands, each with its range.
-pub const SETTINGS: [(&str, std::ops::RangeInclusive<f64>); 16] = [
+pub const SETTINGS: [(&str, std::ops::RangeInclusive<f64>); 18] = [
     ("TRIAL26_MOVING_SHOTS", 0. ..=1.),
     ("TRIAL26_COLLECT_SHOTS", 0. ..=1.),
     ("TRIAL26_BRACE_DISTANCE", 0. ..=20.),
@@ -112,6 +121,8 @@ pub const SETTINGS: [(&str, std::ops::RangeInclusive<f64>); 16] = [
     ("TRIAL26_SPEED", 0.3..=2.),
     ("TRIAL26_LOW", 0. ..=1.),
     ("TRIAL26_MARK_ZONE", 0. ..=1.),
+    ("TRIAL26_TRENCH_FIX", 0. ..=1.),
+    ("TRIAL26_ZONE_JOB", 0. ..=1.),
 ];
 impl Physics {
     /// Normal physics with the given settings changed. A misspelt or impossible setting is an error.
@@ -141,6 +152,8 @@ impl Physics {
                 "TRIAL26_SPEED" => p.speed = v,
                 "TRIAL26_LOW" => p.low = on()?,
                 "TRIAL26_MARK_ZONE" => p.mark_zone = on()?,
+                "TRIAL26_TRENCH_FIX" => p.trench_fix = on()?,
+                "TRIAL26_ZONE_JOB" => p.zone_job = on()?,
                 _ => unreachable!(),
             }
         }
@@ -167,6 +180,9 @@ const ROLL: f64 = 1.2;
 const HUB_RANGE: f64 = 5.2;
 const PASS_RANGE: f64 = 9.5;
 const HUB_DELAY: f64 = 0.9;
+/// Between the tower and the hub of the alliance whose zone is held.
+const ZONE_POST: V = v(2.8, 4.);
+const TRENCH_TURNS: f64 = 0.35;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum St {
@@ -284,6 +300,8 @@ pub struct Deeds {
     pub climb_attempts: [u32; 3],
     pub climb_successes: [u32; 3],
     pub climb_slips: u32,
+    /// Robot-seconds in which the rival zone was held as a job of its own.
+    pub zone_seconds: f64,
     /// Robots on each level at the end.
     pub final_levels: [u32; 3],
 }
@@ -367,7 +385,8 @@ pub struct World<'a> {
     still: [f64; 6],
     arena: Field,
     coin: usize,
-    pub busy: [[[f64; 4]; 2]; 2],
+    /// Seconds that traffic adds to each passage (barrier, lane), as each robot sees it.
+    pub busy: [[[f64; 4]; 2]; 6],
     pub log: Option<Vec<Log>>,
     pub frames: Option<Vec<serde_json::Value>>,
 }
@@ -478,7 +497,7 @@ impl<'a> World<'a> {
             still: [0.; 6],
             arena: Field { size: v(W, H), solids: vec![] },
             coin: any.index(2),
-            busy: [[[0.; 4]; 2]; 2],
+            busy: [[[0.; 4]; 2]; 6],
             log: None,
             frames: None,
         };
@@ -526,16 +545,21 @@ impl<'a> World<'a> {
             self.zone_stock[0] += (x < LINE) as u32;
             self.zone_stock[1] += (x > W - LINE) as u32;
         }
-        self.busy = [[[0.; 4]; 2]; 2];
-        for side in 0..2 {
+        // With the fix: what the turns into a trench add to the plain way, measured on free crossings.
+        let turns = if self.physics.trench_fix { TRENCH_TURNS } else { 0. };
+        self.busy = [[[turns, 0., 0., turns]; 2]; 6];
+        for me in 0..6 {
             for (i, o) in self.bots.iter().enumerate() {
+                if self.physics.trench_fix && i == me {
+                    continue;
+                }
                 for k in 0..2 {
                     let x = if k == 0 { HUB.x } else { W - HUB.x };
                     if (o.b.p.x - x).abs() < 1.1 {
                         for (l, lane) in LANES.iter().enumerate() {
                             if (o.b.p.y - lane.0).abs() < 0.8 {
-                                let block = i / 3 != side && o.b.pace < 0.8;
-                                self.busy[side][k][l] += if block { 2.5 } else { 0.5 }
+                                let block = i / 3 != me / 3 && o.b.pace < 0.8;
+                                self.busy[me][k][l] += if block { 2.5 } else { 0.5 }
                             }
                         }
                     }
@@ -598,6 +622,7 @@ impl<'a> World<'a> {
             COLLECT | SWEEP_SCORE | SWEEP_PASS => rel(side, cell_center(c.target as usize)),
             SCORE | STAGE => rel(side, SPOTS[c.target as usize]),
             PASS => rel(side, LANDINGS[c.target as usize]),
+            MARK if c.target == ZONE => rel(1 - side, ZONE_POST),
             MARK => self.bots[(1 - side) * 3 + c.target as usize].b.p,
             BLOCK => rel(1 - side, v(HUB.x, LANES[c.target as usize].0)),
             CLIMB => self.slot(i).map_or(self.bots[i].b.p, |s| Self::slot_place(side, s)),
@@ -968,6 +993,22 @@ impl<'a> World<'a> {
         self.bots[start..start + 3].iter().any(|o| o.b.p.dist(self.bots[i].b.p) < distance)
     }
 
+    /// The rival that a robot holding the zone goes for: near it, full and at home, and off the tower. A pinned one is
+    /// released first. Only what can be seen counts.
+    fn zone_rival(&self, i: usize, last: Option<usize>) -> Option<usize> {
+        let (side, me) = (i / 3, self.bots[i].b.p);
+        let foes = ((1 - side) * 3..(1 - side) * 3 + 3).filter(|&j| self.bots[j].tower == Tower::Off);
+        if self.t < self.bots[i].flee {
+            return foes.max_by(|&a, &b| self.pin[i][a].total_cmp(&self.pin[i][b]));
+        }
+        let worth = |j: usize| {
+            let o = &self.bots[j];
+            let away = (rel(1 - side, o.b.p).x - LINE).max(0.);
+            o.load.len() as f64 / self.hw[j].hopper as f64 - 0.25 * (me.dist(o.b.p) + away) + if last == Some(j) { 0.3 } else { 0. }
+        };
+        foes.max_by(|&a, &b| worth(a).total_cmp(&worth(b)))
+    }
+
     fn in_hub_range(&self, i: usize) -> bool {
         let p = rel(i / 3, self.bots[i].b.p);
         // Same zone and range limits for holding and firing.
@@ -985,6 +1026,7 @@ impl<'a> World<'a> {
         // Brake before locking. A moving robot still has inertia.
         let brace: [bool; 6] = std::array::from_fn(|i| self.brace(i));
         let t = self.t;
+        let slack = if self.physics.trench_fix { 0.08 } else { 0. };
         let snapshot: [V; 6] = std::array::from_fn(|i| self.bots[i].b.p);
         for i in 0..6 {
             let side = i / 3;
@@ -993,7 +1035,7 @@ impl<'a> World<'a> {
             let mut goal = self.place(i, c);
             let mut top = self.hw[i].speed;
             let mut stop = true;
-            self.bots[i].mark = None;
+            let last = self.bots[i].mark.take();
             if let Tower::Leaving { until } = self.bots[i].tower
                 && t >= until
             {
@@ -1037,8 +1079,10 @@ impl<'a> World<'a> {
                         top = if self.hw[i].turret && !halts { 1.8 } else { 0.5 }
                     }
                 }
+                MARK if c.target == ZONE && self.zone_rival(i, last).is_none() => {}
                 MARK => {
-                    let k = (1 - side) * 3 + c.target as usize;
+                    let zone = c.target == ZONE;
+                    let k = if zone { self.zone_rival(i, last).unwrap() } else { (1 - side) * 3 + c.target as usize };
                     self.bots[i].mark = Some(k);
                     let o = &self.bots[k].b;
                     // Visible guess: a loaded robot heads for its hub.
@@ -1050,7 +1094,7 @@ impl<'a> World<'a> {
                         goal = o.p + away.unit() * 2.4;
                         self.bots[i].mark = None;
                     }
-                    if self.physics.mark_zone {
+                    if self.physics.mark_zone || zone {
                         let g = rel(1 - side, goal);
                         goal = rel(1 - side, v(g.x.clamp(TOWER_X + R + 0.1, LINE - R), g.y));
                     }
@@ -1085,7 +1129,7 @@ impl<'a> World<'a> {
             }
             let straight = b.b.p.dist(goal) < 1.2 && !stop;
             if t >= b.way_until || b.b.p.dist(b.way) < 0.25 {
-                b.way = if straight { goal } else { route(b.b.p, goal, self.hw[i].speed, tall, &self.busy[side]).1 };
+                b.way = if straight { goal } else { route_in(b.b.p, goal, self.hw[i].speed, tall, &self.busy[i], slack).1 };
                 b.way_until = t + if straight { 0. } else { 0.3 };
             }
             if t < b.dodge.0 {
@@ -1192,6 +1236,7 @@ impl<'a> World<'a> {
         let c = self.bots[i].choice;
         let s = &mut self.stats[side];
         s.time[c.action as usize] += DT;
+        self.deeds[side].zone_seconds += if c.action == MARK && c.target == ZONE { DT } else { 0. };
         if !active(side, self.winner, t) {
             s.time_dead[c.action as usize] += DT
         }
@@ -1620,6 +1665,58 @@ mod defense_tests {
                     assert!(g.x <= LINE - R + 1e-9 && g.x >= TOWER_X, "{g:?}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn holding_the_zone_stays_there_picks_a_rival_and_frees_a_pinned_one() {
+        let robots = crate::roster();
+        for side in 0..2 {
+            let (i, foe) = (side * 3, (1 - side) * 3);
+            let mut w = World::new([&robots[1]; 6], 45, Physics { zone_job: true, ..Physics::default() });
+            w.t = 40.;
+            w.bots[i].choice = Choice { action: MARK, target: ZONE };
+            w.bots[i].b.p = rel(1 - side, v(3., 4.5));
+            for j in 0..3 {
+                w.bots[foe + j].b.p = rel(1 - side, v([8., 2.5, 2.5][j], [4., 2., 6.][j]));
+            }
+            // The fuller one of two at the same distance, not the nearer one outside.
+            w.bots[foe + 2].b.p = rel(1 - side, v(2.5, 7.));
+            w.bots[foe + 1].load.clear();
+            w.drive();
+            assert_eq!(w.bots[i].mark, Some(foe + 2));
+            // Everybody left: it waits inside.
+            for j in 0..3 { w.bots[foe + j].b.p = rel(1 - side, v(9., 2. + j as f64 * 2.)); }
+            for _ in 0..40 { w.drive(); w.t += DT; }
+            let x = rel(1 - side, w.bots[i].b.p).x;
+            assert!(x < LINE && x > TOWER_X, "{x}");
+            // A pin is released from the pinned rival, and a rival on its tower is left alone.
+            w.pin[i][foe] = 2.5;
+            w.bots[i].flee = w.t + 3.;
+            assert_eq!(w.zone_rival(i, None), Some(foe));
+            w.drive();
+            assert_eq!(w.bots[i].mark, None);
+            for j in 0..3 { w.bots[foe + j].tower = Tower::On { level: 1, slot: j as u8 }; }
+            assert_eq!(w.zone_rival(i, None), None);
+            w.drive();
+            assert!(w.bots[i].b.goal.unwrap().dist(rel(1 - side, ZONE_POST)) < 1e-9);
+        }
+    }
+
+    #[test]
+    fn the_trench_fix_ends_backing_out_and_self_made_traffic() {
+        let low = &crate::roster()[1];
+        for fix in [false, true] {
+            let mut w = World::new([low; 6], 45, Physics { trench_fix: fix, ..Physics::default() });
+            w.t = 40.;
+            // Driving home and touching the outer wall inside the own trench.
+            w.bots[0].b.p = v(4.6, R);
+            w.bots[0].choice = Choice { action: STAGE, target: 2 };
+            w.survey();
+            w.drive();
+            assert_eq!(w.bots[0].way.x < 4.6, fix, "{:?}", w.bots[0].way);
+            let turns = if fix { TRENCH_TURNS } else { 0. };
+            assert_eq!((w.busy[0][0][0], w.busy[1][0][0]), (turns + if fix { 0. } else { 0.5 }, turns + 0.5));
         }
     }
 

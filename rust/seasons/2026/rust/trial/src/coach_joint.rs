@@ -24,6 +24,8 @@ use sim_core::{Random, V, discovery::{PairRow, Policy, Start, WIDE, Wide}};
 pub const POLICY_ROWS: usize = 2 * ACTIONS;
 /// Rows that score CLIMB itself: alone, and as the job of the first robot of a pair.
 pub const CLIMB_ROWS: [usize; 2] = [CLIMB as usize, ACTIONS + CLIMB as usize];
+/// Rows that score holding the rival zone, alone and in a pair, after all others. A policy without them never does it.
+pub const ZONE_ROWS: [usize; 2] = [POLICY_ROWS, POLICY_ROWS + 1];
 /// Version identifier for the pair-relation input layout (width `coach::WIDTH`).
 pub const PAIR_LAYOUT_VERSION: u32 = 1;
 /// Soft per-robot shortlist size used by bounded joint search during live play and training.
@@ -111,6 +113,38 @@ pub fn founder(h: Habits) -> Policy {
 /// Train with `EsConfig { skipped_rows: ACTIONS, .. }` to keep the ES RNG stream aligned with `founder`.
 pub fn founder_no_pairs(h: Habits) -> Policy {
     coach::founder(h)
+}
+
+fn is_zone(c: &Cand) -> bool {
+    c.action == MARK && c.target == ZONE
+}
+/// The rows that score a job, alone and in a pair. For a partner, holding the zone looks like marking.
+fn rows(action: u8, target: u8) -> [usize; 2] {
+    if action == MARK && target == ZONE { ZONE_ROWS } else { [action as usize, ACTIONS + action as usize] }
+}
+pub fn has_zone_rows(p: &Policy) -> bool {
+    p.weights().len() == (POLICY_ROWS + 2) * (3 * WIDTH + 5)
+}
+/// Starting weights of holding the zone: its value, what going on with it adds, what a dark own hub adds and a lit one
+/// takes away, and the same for a slow shooter and a fast one.
+pub type ZoneStart = [f64; 4];
+/// "VALUE/HOLD/DARK/WEAK".
+pub fn zone_values(s: &str) -> ZoneStart {
+    let v: Vec<f64> = s.split('/').map(|x| x.parse().expect("number")).collect();
+    let v: ZoneStart = v.try_into().expect("VALUE/HOLD/DARK/WEAK");
+    assert!(v.iter().all(|v: &f64| v.abs() <= 8.), "starts run from -8 to 8");
+    v
+}
+/// A finished coach with rows for holding the zone.
+pub fn with_zone_rows(p: &Policy, [value, hold, dark, weak]: ZoneStart) -> Policy {
+    assert!(p.validate(POLICY_ROWS, WIDTH));
+    let mut weights = p.weights().to_vec();
+    let mut row = [0.; 1 + KEEPS + 1];
+    // Inputs of `decide::view`: 1 own hub lit, 9 own shooter.
+    (row[0], row[1 + KEEPS], row[1 + 1], row[1 + 9]) = (value, hold, -dark, -weak);
+    weights.extend(row);
+    weights.resize((POLICY_ROWS + 2) * (3 * WIDTH + 5), 0.);
+    serde_json::from_value(serde_json::json!({"actions": POLICY_ROWS + 2, "features": WIDTH, "weights": weights})).unwrap()
 }
 
 /// Public match/team slice and per-robot static facts cached once per alliance decision.
@@ -232,6 +266,9 @@ struct Meta {
 }
 
 impl Meta {
+    fn zone(&self) -> bool {
+        self.action == MARK && self.target == ZONE
+    }
     fn from_cand(w: &World, c: &Cand) -> Self {
         Self {
             action: c.action,
@@ -292,12 +329,14 @@ fn each(f: impl FnMut(usize) -> f64) -> Wide {
     std::array::from_fn(f)
 }
 impl PairContext {
-    fn rows<'p>(&self, p: &'p Policy) -> [PairRow<'p, GROUPS>; ACTIONS] {
-        std::array::from_fn(|k| p.pair_row(ACTIONS + k, &self.team[3..]))
+    /// One per job, and one for holding the zone if the policy has it.
+    fn rows<'p>(&self, p: &'p Policy) -> Vec<PairRow<'p, GROUPS>> {
+        let zone = has_zone_rows(p).then_some(ZONE_ROWS[1]);
+        (ACTIONS..POLICY_ROWS).chain(zone).map(|k| p.pair_row(k, &self.team[3..])).collect()
     }
     /// What each proposal of robot `i` (rows) gains from each one of robot `j` (columns, padded to whole blocks). The
     /// inputs are those of `fill`.
-    fn gains(&self, rows: &[PairRow<GROUPS>; ACTIONS], i: usize, a: &[Meta], j: usize, b: &[Block]) -> Vec<Wide> {
+    fn gains(&self, rows: &[PairRow<GROUPS>], i: usize, a: &[Meta], j: usize, b: &[Block]) -> Vec<Wide> {
         let apart = |p: V, d: &Block| each(|n| { let (x, y) = (p.x - d.dest[0][n], p.y - d.dest[1][n]); (x * x + y * y).sqrt() });
         // Inputs that do not depend on the proposal of `i`.
         let mut fixed = [0.; WIDTH];
@@ -325,12 +364,14 @@ impl PairContext {
             x
         }).collect();
         let mut starts: Vec<Start> = vec![[[[0.; WIDE]; 8]; 3]; b.len()];
-        let mut job = usize::MAX;
+        let mut last = usize::MAX;
         let mut out = Vec::with_capacity(a.len() * b.len());
         for m in a {
-            let row = &rows[m.action as usize];
-            if m.action as usize != job {
-                job = m.action as usize;
+            let job = m.action as usize;
+            let at_row = if m.zone() { ACTIONS } else { job };
+            let row = &rows[at_row];
+            if at_row != last {
+                last = at_row;
                 starts.iter_mut().zip(b).for_each(|(start, d)| row.start(&d.job, start))
             }
             let (travel, end, moves, at) = (m.travel, m.travel + m.work, goes(m.action), rel(self.side, m.dest));
@@ -366,7 +407,7 @@ impl PairContext {
         out
     }
     /// Both directed values together, for every proposal of robot `i` (rows) with every one of robot `j`.
-    fn table(&self, rows: &[PairRow<GROUPS>; ACTIONS], i: usize, a: &[Meta], j: usize, b: &[Meta]) -> Vec<f64> {
+    fn table(&self, rows: &[PairRow<GROUPS>], i: usize, a: &[Meta], j: usize, b: &[Meta]) -> Vec<f64> {
         let (ba, bb) = (Block::of(self.side, a), Block::of(self.side, b));
         let (mine, yours) = (self.gains(rows, i, a, j, &bb), self.gains(rows, j, b, i, &ba));
         let (mine, yours) = (mine.as_flattened(), yours.as_flattened());
@@ -437,6 +478,19 @@ fn joint_candidates_with(w: &World, i: usize, loose: &Loose) -> Vec<Cand> {
     list
 }
 
+/// What a joint coach chooses from. Holding the zone is offered in TELEOP, where the game and the policy have it.
+pub fn joint_lists(w: &World, side: usize, p: &Policy) -> [Vec<Cand>; 3] {
+    let loose = Loose::count(w);
+    std::array::from_fn(|k| {
+        let i = side * 3 + k;
+        let mut list = joint_candidates_with(w, i, &loose);
+        if w.physics.zone_job && has_zone_rows(p) && !w.auto() && !matches!(w.bots[i].tower, Tower::Leaving { .. }) {
+            list.push(decide::zone_cand(w, i));
+        }
+        list
+    })
+}
+
 /// Which robots on `side` are due to reconsider now (excluding noninterruptible `Leaving` robots).
 pub fn due_mask(w: &World, side: usize) -> [bool; 3] {
     std::array::from_fn(|k| {
@@ -463,10 +517,10 @@ pub fn assign_joint(
 ) -> Option<Assignment> {
     assert!(limit > 0);
     if use_pairs {
-        assert!(p.fits(POLICY_ROWS, WIDTH), "joint policy with pairs must have 2*ACTIONS rows x WIDTH features");
+        assert!(p.fits(POLICY_ROWS, WIDTH) || p.fits(POLICY_ROWS + 2, WIDTH), "joint policy with pairs must have 2*ACTIONS rows x WIDTH features");
     } else {
         assert!(
-            p.fits(ACTIONS, WIDTH) || p.fits(POLICY_ROWS, WIDTH),
+            p.fits(ACTIONS, WIDTH) || p.fits(POLICY_ROWS, WIDTH) || p.fits(POLICY_ROWS + 2, WIDTH),
             "joint policy without pairs must have ACTIONS or 2*ACTIONS rows x WIDTH features"
         );
     }
@@ -480,7 +534,7 @@ pub fn assign_joint(
         coach::inputs_with(w, bot, &lists[k], &loose)
             .zip(&lists[k])
             .map(|(x, c)| {
-                let v = p.score_lanes(c.action as usize, &x);
+                let v = p.score_lanes(rows(c.action, c.target)[0], &x);
                 debug_assert!(v.is_finite());
                 v
             })
@@ -490,8 +544,17 @@ pub fn assign_joint(
     assign_with_precomputed(w, lists, &own, ctx.as_ref(), p, limit, rng)
 }
 
-/// Original indices that the bounded search keeps for one robot, given each option's own value.
+/// Original indices that the bounded search keeps for one robot, given each option's own value. Holding the zone is the
+/// last option and is always kept, outside the limit and without a random number, so that offering it changes nothing else.
 pub(crate) fn shortlist(list: &[Cand], own: &[f64], limit: usize, rng: &mut Random) -> Vec<usize> {
+    if let [rest @ .., last] = list
+        && !rest.is_empty()
+        && is_zone(last)
+    {
+        let mut kept = shortlist(rest, own, limit, rng);
+        kept.push(rest.len());
+        return kept;
+    }
     if list.len() <= limit {
         return (0..list.len()).collect();
     }
@@ -643,8 +706,7 @@ pub fn joint_decision(
     if !due_mask(w, side).iter().any(|&d| d) {
         return None;
     }
-    let loose = Loose::count(w);
-    let lists: [Vec<Cand>; 3] = std::array::from_fn(|k| joint_candidates_with(w, side * 3 + k, &loose));
+    let lists = joint_lists(w, side, p);
     let found = choose_joint(w, side, &lists, p, use_pairs, SHORTLIST_LIMIT, rng);
     decide::recycle(lists);
     Some(found?.0)
@@ -684,6 +746,24 @@ mod tests {
         c
     }
 
+    /// Empty rows that are offered but never win leave every match as it is. Rows with value do get used.
+    #[test]
+    fn zone_rows_change_nothing_until_they_have_value() {
+        let p = founder(Habits { hold: 1., space: 1. });
+        let on = Physics { zone_job: true, ..Physics::default() };
+        let play = |p: Policy, physics: &Physics| {
+            let (a, b) = (Brain::JointCoach { policy: p, pairs: true }, Brain::Manual { passes: true });
+            let w = crate::world::play(lineup(631_001), 631_001, [&a, &b], physics, true);
+            (serde_json::to_string(&serde_json::json!([w.score, w.stats, w.log, w.frames])).unwrap(), w.deeds[0].zone_seconds)
+        };
+        let plain = play(p.clone(), &Physics::default());
+        assert!(!has_zone_rows(&p) && has_zone_rows(&with_zone_rows(&p, [0.; 4])));
+        assert!(plain == play(p.clone(), &on), "a coach without the rows is offered nothing");
+        assert!(plain == play(with_zone_rows(&p, [-8., 4., 0., 0.]), &on), "an idle offer changed the match");
+        assert!(plain == play(with_zone_rows(&p, [8., 0., 0., 0.]), &Physics::default()), "the setting is off");
+        assert!(play(with_zone_rows(&p, [8., 0., 0., 0.]), &on).1 > 300., "three robots hold the zone");
+    }
+
     #[test]
     fn ranking_equals_the_plain_sort() {
         let mut r = Random(3);
@@ -702,7 +782,7 @@ mod tests {
     #[test]
     fn tables_equal_the_plain_pair_values() {
         let mut r = Random(5);
-        let mut j = serde_json::to_value(neutral_joint()).unwrap();
+        let mut j = serde_json::to_value(with_zone_rows(&neutral_joint(), [0.; 4])).unwrap();
         for x in j["weights"].as_array_mut().unwrap() { *x = (r.draw() * 2. - 1.).into() }
         let p: Policy = serde_json::from_value(j).unwrap();
         let brain = Brain::JointCoach { policy: p.clone(), pairs: true };
@@ -714,13 +794,13 @@ mod tests {
                 let rows = ctx.rows(&p);
                 for (i, j) in [(0, 1), (2, 1), (2, 0)] {
                     // Every fifth, so that blocks mix jobs and end unfilled.
-                    let [a, b] = [i, j].map(|k| joint_candidates(&w, side * 3 + k).into_iter().step_by(5).collect::<Vec<_>>());
+                    let [a, b] = [i, j].map(|k| joint_candidates(&w, side * 3 + k).into_iter().step_by(5).chain([decide::zone_cand(&w, side * 3 + k)]).collect::<Vec<_>>());
                     let meta = |l: &[Cand]| l.iter().map(|c| Meta::from_cand(&w, c)).collect::<Vec<_>>();
                     let mut table = ctx.table(&rows, i, &meta(&a), j, &meta(&b)).into_iter();
                     for c in &a {
                         for d in &b {
                             kinds.extend([c.action, d.action]);
-                            let value = |i: usize, c: &Cand, j: usize, d: &Cand| p.score_lanes(ACTIONS + c.action as usize, &pair_inputs(&w, side * 3 + i, c, side * 3 + j, d));
+                            let value = |i: usize, c: &Cand, j: usize, d: &Cand| p.score_lanes(super::rows(c.action, c.target)[1], &pair_inputs(&w, side * 3 + i, c, side * 3 + j, d));
                             assert_eq!(table.next().unwrap().to_bits(), (value(i, c, j, d) + value(j, d, i, c)).to_bits())
                         }
                     }

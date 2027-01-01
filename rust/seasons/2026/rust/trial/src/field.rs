@@ -145,6 +145,11 @@ const FAR: f64 = BACK + 0.55;
 
 /// Time and next waypoint from `p` to `goal`. `busy` adds seconds to a passage (barrier, lane).
 pub fn route(p: V, goal: V, speed: f64, tall: bool, busy: &[[f64; 4]; 2]) -> (f64, V) {
+    route_in(p, goal, speed, tall, busy, 0.)
+}
+/// `slack` widens the band in which a robot counts as lined up with a passage. Without it a robot that touches the
+/// side of a trench backs out and starts again. It changes the waypoint, never the time.
+pub fn route_in(p: V, goal: V, speed: f64, tall: bool, busy: &[[f64; 4]; 2], slack: f64) -> (f64, V) {
     let gates = [(NEAR, FAR), (W - FAR, W - NEAR)];
     let right = goal.x >= p.x;
     // Barriers to cross, in order of travel. Being inside one counts as crossing it.
@@ -194,7 +199,7 @@ pub fn route(p: V, goal: V, speed: f64, tall: bool, busy: &[[f64; 4]; 2]) -> (f6
         };
         let time = (head + tail) / speed + x;
         if time < best.0 {
-            let tol = LANES[l].1;
+            let tol = LANES[l].1 + slack;
             let aligned = (p.y - LANES[l].0).abs() < tol;
             let started = if right { p.x > e.x - 0.25 } else { p.x < e.x + 0.25 };
             let to = if aligned && started {
