@@ -737,3 +737,169 @@ mod pressure {
         }
     }
 }
+
+mod programs {
+    use super::*;
+    use crate::{search, tools, world::program::*};
+    use sim_core::Random;
+
+    fn step(cmd: Cmd) -> Step { Step { cmd, only_if: None, until: None, limit: 60. } }
+    fn team(first: Vec<Step>) -> Alliance {
+        let rest = |start| tools::idle(start, Key::Slot);
+        Alliance { robots: [Program { start: 0, key: Key::Slot, blocks: vec![Block { from: None, steps: first }] }, rest(1), rest(3)],
+            shared: [v(4., 2.), v(8., 4.), v(12., 6.)], amplify: None, high: None, feed: None }
+    }
+    fn hold(a: Alliance) -> Control { Control::Program(Box::new(a)) }
+    /// Teleop, everybody apart. Robot 0 of the programmed side is the all-round robot E2 and the only one with orders.
+    fn set<'a>(c: [&'a Control; 2], seed: u32) -> World<'a> {
+        let mut w = World::new([1, 2, 3, 0, 4, 5].map(|k| &ROSTER[k]), c, seed, true);
+        w.quiet = true;
+        w.set_clock(AUTO + GAP);
+        for i in 0..6 { w.bots[i].b.p = [v(7.2, 6.8), v(1., 1.), v(2.5, 1.), v(15., 7.5), v(13.5, 7.5), v(12., 7.5)][i] }
+        w
+    }
+    fn run(w: &mut World, seconds: f64) { for _ in 0..(seconds / DT) as usize { w.step() } }
+    fn did(w: &World, what: &str) -> bool { w.trace.as_ref().unwrap().iter().any(|(_, i, s)| *i == 0 && s.contains(what)) }
+
+    #[test]
+    fn places_mean_what_they_say() {
+        for (place, want) in [
+            (Place::At(v(9., 2.)), v(9., 2.)), (Place::Shared(1), v(8., 4.)),
+            (Place::By(Anchor::Mate(1), v(0.5, 1.3)), v(1.5, 2.3)), (Place::By(Anchor::Foe(Foe::Slot(1)), v(0.5, -1.3)), v(14., 6.2)),
+            (Place::Between(Anchor::Fixed(v(8., 6.)), Anchor::Foe(Foe::Slot(2)), 0.25), v(9., 6.375)),
+        ] {
+            let (c, o) = (hold(team(vec![step(Cmd::Stay(place))])), hold(team(vec![step(Cmd::Stay(Place::By(Anchor::Me, V::ZERO)))])));
+            let mut w = set([&c, &o], 3);
+            run(&mut w, 6.);
+            assert!(w.bots[0].b.p.dist(want) < 0.25, "{place:?}: {:?}", w.bots[0].b.p);
+        }
+    }
+    #[test]
+    fn stay_follows_a_moving_robot() {
+        let c = hold(team(vec![step(Cmd::Stay(Place::By(Anchor::Foe(Foe::Slot(0)), v(-1.5, 0.))))]));
+        let o = hold(team(vec![step(Cmd::Go(Place::At(v(5., 6.8)))), step(Cmd::Go(Place::At(v(10., 6.8))))]));
+        let mut w = set([&c, &o], 3);
+        run(&mut w, 3.);
+        let mut far = 0f64;
+        for _ in 0..200 { w.step(); far += w.bots[0].b.p.dist(w.bots[3].b.p) / 200. }
+        assert!(far > 0.9 && far < 3.5, "{far}");
+    }
+    #[test]
+    fn release_goes_to_any_place_and_long_ones_are_fouls() {
+        let o = hold(team(vec![step(Cmd::Stay(Place::By(Anchor::Me, V::ZERO)))]));
+        for to in [v(12., 2.), v(9., 1.), v(3.5, 7.)] {
+            let c = hold(team(vec![step(Cmd::Release { to: Place::At(to), legal: true }), step(Cmd::Stay(Place::By(Anchor::Me, V::ZERO)))]));
+            let mut w = set([&c, &o], 3);
+            run(&mut w, 5.);
+            let p = w.stats.passes[0];
+            assert!(w.bots[0].note.is_none() && p.aim == to && p.landed.unwrap().dist(to) < 1.8, "{p:?}");
+            assert_eq!(w.stats.fouls[0][6], 0);
+        }
+        for legal in [false, true] {
+            let c = hold(team(vec![step(Cmd::Release { to: Place::At(v(4., 7.)), legal }), step(Cmd::Stay(Place::By(Anchor::Me, V::ZERO)))]));
+            let mut w = set([&c, &o], 3);
+            w.bots[0].b.p = v(11.5, 7.);
+            run(&mut w, 5.);
+            assert_eq!(w.stats.passes.len(), 1);
+            assert_eq!((w.stats.fouls[0][6], w.stats.points[1][11]), if legal { (0, 0.) } else { (1, 2.) });
+        }
+    }
+    #[test]
+    fn take_picks_the_note_near_the_place() {
+        let o = hold(team(vec![step(Cmd::Stay(Place::By(Anchor::Me, V::ZERO)))]));
+        for (at, r, gets) in [(v(8.27, 0.75), 1., Some(v(8.27, 0.745))), (v(8.27, 4.1), 1., Some(v(8.27, 4.105))), (v(10.5, 2.), 1., None)] {
+            let c = hold(team(vec![step(Cmd::Take { at: Place::At(at), r })]));
+            let mut w = set([&c, &o], 3);
+            let n = w.bots[0].note.take().unwrap();
+            w.notes[n] = Note::Scored;
+            run(&mut w, 5.);
+            match gets {
+                Some(p) => {
+                    let k = w.bots[0].note.expect("a note");
+                    let fresh = World::new([1, 2, 3, 0, 4, 5].map(|k| &ROSTER[k]), [&c, &o], 3, false);
+                    assert!(matches!(fresh.notes[k], Note::Floor(a) if a.dist(p) < 0.1));
+                }
+                None => assert!(w.bots[0].note.is_none() && !did(&w, "pick")),
+            }
+        }
+    }
+    #[test]
+    fn until_if_and_blocks_switch() {
+        let o = hold(team(vec![step(Cmd::Stay(Place::By(Anchor::Me, V::ZERO)))]));
+        let yes = |test| Some(Cond { not: false, test });
+        let mut a = team(vec![
+            Step { until: yes(Test::Since(2.)), ..step(Cmd::Stay(Place::At(v(7.2, 6.8)))) },
+            Step { only_if: Some(Cond { not: true, test: Test::Holding }), ..step(Cmd::Go(Place::At(v(4., 7.)))) },
+            Step { limit: 1., ..step(Cmd::Stay(Place::At(v(9., 6.8)))) },
+        ]);
+        a.robots[0].blocks.push(Block { from: yes(Test::TimeLeft(130.)), steps: vec![step(Cmd::Climb(Chain::Number(0)))] });
+        let c = hold(a);
+        let mut w = set([&c, &o], 3);
+        run(&mut w, 4.5);
+        let t: Vec<(f64, String)> = w.trace.as_ref().unwrap().iter().filter(|x| x.1 == 0 && x.2.starts_with('[')).map(|x| (x.0, x.2.clone())).collect();
+        assert!(t[0].1.starts_with("[0.0]") && t[1].1.starts_with("[0.2]") && (t[1].0 - t[0].0 - 2.).abs() < 0.15, "{t:?}");
+        assert!(t[2].1.starts_with("[0.0]") && (t[2].0 - t[1].0 - 1.).abs() < 0.15, "{t:?}");
+        run(&mut w, 8.);
+        assert!(did(&w, "[1.0] Climb"));
+        run(&mut w, 15.);
+        // It stays up once it is up, whatever the limit.
+        if w.bots[0].stage.is_some() { run(&mut w, 65.); assert!(w.bots[0].stage.is_some()) }
+    }
+    #[test]
+    fn hanging_ends_when_told() {
+        let o = hold(team(vec![step(Cmd::Stay(Place::By(Anchor::Me, V::ZERO)))]));
+        let c = hold(team(vec![Step { until: Some(Cond { not: false, test: Test::TimeLeft(100.) }), ..step(Cmd::Climb(Chain::Nearest)) }, step(Cmd::Stay(Place::At(v(8., 7.))))]));
+        let mut w = set([&c, &o], 4);
+        run(&mut w, 30.);
+        assert!(w.bots[0].stage.is_some());
+        run(&mut w, 15.);
+        assert!(w.bots[0].stage.is_none() && w.bots[0].b.p.dist(v(8., 7.)) < 0.3);
+    }
+    #[test]
+    fn humans_follow_their_rules() {
+        let o = hold(team(vec![step(Cmd::Stay(Place::By(Anchor::Me, V::ZERO)))]));
+        let mut a = team(vec![step(Cmd::Stay(Place::By(Anchor::Me, V::ZERO)))]);
+        a.feed = Some(Feed { keep: 2, until: 100. });
+        a.amplify = Some(Amplify { armed: 3, within: 0.5, wait: 4. });
+        let c = hold(a);
+        let mut w = set([&c, &o], 4);
+        w.bank[0] = 2;
+        run(&mut w, 3.);
+        assert_eq!(w.stats.windows[0][0], 0);
+        run(&mut w, 2.);
+        assert_eq!(w.stats.windows[0][0], 1);
+        assert_eq!((w.supply, w.count()), ([43, 45], 107));
+    }
+    #[test]
+    fn random_programs_are_legal_conserve_notes_and_repeat() {
+        for arm in [search::Arm::Hybrid, search::Arm::Fixed] {
+            let mut r = Random(77);
+            for seed in 0..25 {
+                let (a, b) = (search::random(arm, &mut r), search::random(arm, &mut r));
+                assert!(a.valid() && b.valid());
+                let text = serde_json::to_string(&a).unwrap();
+                assert!(serde_json::from_str::<Alliance>(&text).unwrap() == a);
+                let (a, b) = (hold(a), hold(b));
+                let mut w = World::new(draft(seed).map(|k| &ROSTER[k]), [&a, &b], seed, true);
+                while w.tick < TICKS {
+                    w.step();
+                    assert_eq!(w.count(), 107);
+                    let held = w.bots.iter().filter(|b| b.note.is_some()).count();
+                    assert_eq!(held, w.notes.iter().filter(|n| matches!(n, Note::Held(_))).count());
+                }
+                w.play();
+                let q = search::run_game(&a, &b, seed, false);
+                assert_eq!(w.score(), q.score(), "recording and the lost-time report change nothing");
+            }
+        }
+    }
+    /// The same program on both sides, on both colours: no colour may have an edge.
+    #[test]
+    fn colours_are_alike() {
+        let c = tools::load("loops").unwrap();
+        let m: Vec<f64> = (0..200).map(|k| { let d = draft(k); let t = [d[0], d[1], d[2], d[0], d[1], d[2]];
+            let mut w = World::new(t.map(|k| &ROSTER[k]), [&c, &c], k, false); w.quiet = true; w.play(); let s = w.score(); s[0] - s[1] }).collect();
+        let (mean, ci) = crate::play::interval(&m);
+        assert!(mean.abs() < 1.5 * ci, "{mean} +- {ci}");
+    }
+}

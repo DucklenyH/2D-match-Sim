@@ -19,6 +19,8 @@ pub enum Control {
     Joint(Policy),
     /// A joint coach that looks at another number of options per robot than `joint::LIMIT` (analysis only).
     Listed(Policy, usize),
+    /// One looping program per robot (`program.rs`).
+    Program(Box<program::Alliance>),
     /// A hand-written style with some action types removed (analysis only).
     Cut(Style, u32),
 }
@@ -58,6 +60,7 @@ impl Control {
             Control::Coach(policy) => policy.score(c.act, &coach::inputs(w, i, c)),
             // The world asks for whole assignments instead. This is the job's value without its partners.
             Control::Joint(policy) | Control::Listed(policy, _) => policy.score_lanes(c.act, &joint::single(w, c)),
+            Control::Program(_) => unreachable!("programs give orders themselves"),
             Control::Manual(style) => manual(*style, w, i, c),
             Control::Cut(_, mask) if mask >> c.act & 1 == 1 => -1e6,
             Control::Cut(style, _) => manual(*style, w, i, c),

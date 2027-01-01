@@ -2,7 +2,7 @@ use rayon::prelude::*;
 use serde_json::{Value, json};
 use sim_core::discovery::{Policy, evolve};
 use std::{fs, time::Instant};
-use trial::{ROSTER, control::*, draft, joint, play::*, pressure, world::*};
+use trial::{ROSTER, control::*, draft, joint, play::*, pressure, search, tools, world::*};
 
 fn versus(a: &Control, b: &Control, seed: u32, n: u32) -> Value {
     let m: Vec<f64> = (0..n).into_par_iter().map(|k| pair(a, b, seed + k)).collect();
@@ -35,6 +35,7 @@ fn profile(a: &Control, b: &Control, seed: u32, n: u32) -> Value {
 }
 /// zero | cycle | guard | dedicated | joint side[!nopairs][!nopass][!list=N] | file.json[@generation][!bias][!act:amp,pass][!in:9,10]
 fn load(name: &str) -> Control {
+    if let Some(c) = tools::load(name) { return c }
     let mut parts = name.split('!');
     let mut c = base(parts.next().unwrap());
     for p in parts {
@@ -128,7 +129,15 @@ fn main() {
             let changes = h.windows(2).filter(|w| w[0] != w[1]).count();
             println!("{out}: seed {seed}, {gens} generations, population {pop}, {pairs} pairs, {changes} accepted");
         }
-        _ => println!("trace A B seed | versus A B seed pairs | profile A B seed pairs | train out seed generations population pairs [start] | pressure seed pairs"),
+        // search H|F seed first-fixture games epochs cells start dir [meet] [single]
+        Some("search") => {
+            let has = |x: &str| a[9..].iter().any(|y| y == x);
+            search::search(&a[8], search::Settings { arm: search::Arm::read(&a[1]), seed: num(2, 1), first_fixture: num(3, 0), goal: if has("meet") { search::Goal::planted(num(2, 1)) } else { search::Goal::Match },
+                games: num(4, 0) as u64, epochs: num(5, 20) as usize, cells: num(6, 200) as usize, start: num(7, 2000) as usize, single: has("single"), physics: *physics() })
+        }
+        Some("behave") => println!("{:#}", tools::behaviour(&load(&a[1]), &load(&a[2]), num(3, 1), num(4, 60))),
+        Some("numbers") => println!("{:#}", tools::numbers()),
+        _ => println!("search H|F seed first-fixture games epochs cells start dir [meet] [single] | behave A B seed pairs | numbers | trace A B seed | versus A B seed pairs | profile A B seed pairs | train out seed generations population pairs [start] | pressure seed pairs"),
     }
     eprintln!("{:.1}s", clock.elapsed().as_secs_f64());
 }

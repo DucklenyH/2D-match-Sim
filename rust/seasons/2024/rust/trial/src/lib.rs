@@ -3,6 +3,8 @@ pub mod control;
 pub mod joint;
 pub mod play;
 pub mod report;
+pub mod search;
+pub mod tools;
 pub mod pressure;
 pub mod field;
 pub mod world;
