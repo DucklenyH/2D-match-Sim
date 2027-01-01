@@ -29,7 +29,7 @@ unless they say "over pairs". "Development" means matches that were looked at wh
 | **Crescendo 4, new.** Two feeders and a finisher | **Done** | [Results](docs/studies/crescendo-4-feeding.md). Hand-made plan +8 to +13 over cycling, training inside it +7.7 ± 5.3 more. One camper beats both | No real data on how passes scatter and roll |
 | **Crescendo 5, new.** Switch between feeding and cycling | **Done** for the hand-set switch | [Results](docs/studies/crescendo-5-switch.md). Worst case -3 against seven opponents, cycling -14, feeding -18 | A learned switch was no better in development |
 | Climb and trap | **Done** | [Results](docs/studies/climb.md). Two hand-written rows +4.1 ± 0.5, training around them only +0.5 ± 0.2 more | |
-| Another source coach | Queued | [Protocol](docs/studies/crescendo-6-sources.md), three sources | Runs and panel 994000 |
+| Another source coach | **Done** | [Results](docs/studies/crescendo-6-sources.md), three sources. Joint training adds 3, 19 and 7 points, and beats independent training each time | More sources for a general number |
 | Shortlist size | **Done:** costs nothing | [Check A](docs/studies/small-checks.md) | |
 | Pass recovery | **Blocked** | [Real pass counts](docs/studies/crescendo-4-feeding.md#real-pass-data-found-2027-01-01), no published measurements | Somebody must time real robots and notes on carpet |
 | Stuck robots at 60% midfield | **Done:** not caused by the midfield | [Check C](docs/studies/small-checks.md) | |
