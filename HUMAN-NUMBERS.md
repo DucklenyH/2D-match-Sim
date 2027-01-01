@@ -42,7 +42,7 @@ leave today's behaviour unchanged.
 | 9 | `Pressure.hold`, `stay`, `react` | no single number: it comes out of the contact model (centre 2 / 8 s / 0.2 s) | Stage 2 fixture: the same 25 ft trip with and without an opponent; fit `hold` and `stay` | `TRIAL_PRESSURE_*` |
 | 10 | shading factor in `shot_p` | 3.5 of 10 behind a tall robot, 7 of 10 behind a low one, if within 1.5 m | direct | new |
 | 11 | `Spec.climb.0` | strong 3.2 to 5.5 s, success 0.82 to 0.95, times 0.88 on a shared chain | direct | new |
-| 12 | `Spec.trap` | 0 for most robots, 5.5 and 7.5 of 10 for the two built for it; 3 s on top of the climb | direct | new |
+| 12 | `Spec.trap` | 0 for most robots, 5.5 and 7.5 of 10 for two strong robots, 4 of 10 for one third pick; 3 s on top of the climb | direct | new |
 
 **How answers become the LIKELY world.** The whole roster is shifted or scaled by one amount per parameter so that the median
 strong robot equals the median LIKELY answer. Differences between robots stay. LOW and HIGH worlds do the same with the median
