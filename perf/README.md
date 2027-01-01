@@ -33,7 +33,7 @@ the default of up to four workers. Training uses its own
 
 Run `node perf/check-shutdown.mjs` to start and close real coordinators with
 and without a nested worker, without running matches. After live jobs finish,
-repeat the restart test in `evolution-tests.mjs` in fresh Node processes with
+repeat the restart test in `tests/evolution-tests.mjs` in fresh Node processes with
 one and multiple workers. Capture the Node version, OS, worker count, exact
 command, standard error, exit code and any OS crash report for each failure.
 An entire process crash can bypass all JavaScript worker error handlers.

@@ -4,6 +4,8 @@ The app and downloadable JSON use inches for robot dimensions, feet for field di
 
 New project downloads include unitSystem set to imperial and a unitGuide. Unmarked legacy projects, server API payloads and internal model files retain their original SI representation. The importer converts marked files once. Keep the unit marker when editing a project.
 
+This file covers the unit rules, the Circuit Relay demo, and the 2023 and 2026 pointers. It does not specify the 2024 or 2025 project formats; see [CRESCENDO](CRESCENDO.md), [REEFSCAPE](REEFSCAPE.md) and their validation code.
+
 REBUILT uses game.version 2026. See [TU22 model and inputs](REBUILT.md). CHARGED UP uses game.version 2023 and is described in [its model notes](CHARGEDUP.md). The v1 schema covers Circuit Relay.
 
 ## Project schema v1

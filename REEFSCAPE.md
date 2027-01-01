@@ -4,7 +4,7 @@ Rules follow the official [2025 game manual](https://firstfrc.blob.core.windows.
 
 ## Engine audit
 
-Each fixed row has a test in `reef-playoff-tests.mjs`. Results for existing 2025 projects changed because of these fixes. Saved robots, AUTO routes and version 1 policies still load.
+Each fixed row has a test in `tests/reef-playoff-tests.mjs`. Results for existing 2025 projects changed because of these fixes. Saved robots, AUTO routes and version 1 policies still load.
 
 | Item | Manual or match data | Simulator before | Status |
 | --- | --- | --- | --- |
@@ -115,4 +115,4 @@ A change is accepted when its average gain is at least one standard error, so so
 
 `reefscape.js` rules, motion and scoring · `reef-field.js` geometry and routes · `reef-tactics.js` controllers · `reef-policy.js` policies · `reef-robots.js` presets · `reef-training.js` training adapter · `reef-view.js` drawing · `reef-planner.js` AUTO editor · `reef-lab.js` build search.
 
-Run `node --test reef-tests.mjs reef-playoff-tests.mjs` for the 2025 checks.
+Run `node --test tests/reef-tests.mjs tests/reef-playoff-tests.mjs` for the 2025 checks.

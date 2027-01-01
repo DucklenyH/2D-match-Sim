@@ -12,7 +12,7 @@ Rules source: the official [2024 Game Manual](https://firstfrc.blob.core.windows
 | NOTE points | AMP 2 in AUTO, 1 in TELEOP. SPEAKER 5 in AUTO, 2 in TELEOP, 5 amplified |
 | Other points | LEAVE 2, PARK 1, ONSTAGE 3 (4 SPOTLIT), HARMONY 2, TRAP 5, foul 2, tech foul 5 |
 | Amplification | Two AMP NOTES buy 10 seconds or four NOTES. The bank holds two, and NOTES scored during an amplification are not banked |
-| Bonuses shown | MELODY at 25 NOTES and ENSEMBLE at 10 STAGE points with two robots ONSTAGE. These are Championship thresholds and do not affect playoff scores |
+| Bonuses shown | MELODY at 25 NOTES and ENSEMBLE at 10 STAGE points with two robots ONSTAGE. These are Championship thresholds and do not affect playoff scores. MELODY includes AUTO and TELEOP AMP and SPEAKER NOTES. Earlier results omitted AUTO, so compare ranking points only within the same rule revision |
 | Contact rules | G405 AUTO crossing, G420 pin (5 s), G422 PODIUM (until the last 20 s), G423 SOURCE and AMP zones, G424 STAGE zone (last 20 s) |
 
 NOTE and STAGE coordinates come from team 1678's published [field layout code](https://github.com/frc1678/C2024-Public), checked against the manual's drawings.
@@ -155,4 +155,4 @@ This is a planar comparison model, not a physics recreation. Robots are circles.
 
 ## Verification
 
-`node --test crescendo-tests.mjs` covers repeatability, recorded and headless parity, NOTE conservation in every frame, single possession, scoring, amplification, climbs, action masks, activity effects, AUTO programs, presets and one training generation.
+`node --test tests/crescendo-tests.mjs` covers repeatability, recorded and headless parity, NOTE conservation in every frame, single possession, scoring, amplification, climbs, action masks, activity effects, AUTO programs, presets and one training generation.

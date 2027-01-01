@@ -1,5 +1,10 @@
 # Evolve one drive coach per alliance
 
+**Status.** The adopted [DunkTank coach](rust/coach-lab/COMMANDS.md) picks each robot's job separately from one shared team snapshot, starting
+from editable preferences to keep the current job and avoid teammates' targets, and evolves on official score margin only. The joint
+assignment with pair terms described below is a design and comparison arm, not the adopted default. Season trainers are in
+`rust/seasons/2024` and `rust/seasons/2026`.
+
 The experiment asks whether a coach that can change several assignments together beats independent decisions
 with the same hardware, information and practice time. Keep the entire team on one fitness record. One robot
 may finish with no points and still have made the winning contribution.
@@ -102,4 +107,4 @@ three actors at once. Test that limitation before adding a higher-order scorer.
 
 For each comparison, report final margins and uncertainty across training seeds, behavior by actor and phase,
 completed versus interrupted tasks, useful recoveries, decision latency and simulation throughput. Charge
-foundation development to the same clock. Keep these trials independent of the running DunkTank comparison.
+foundation development to the same clock.

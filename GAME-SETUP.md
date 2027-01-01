@@ -13,6 +13,8 @@ after section 8. Sections 9–12 describe separate experiments. Keep their resul
 - **Blind.** Use the manual, official kickoff materials, permitted pre-kickoff information and documented physical
   measurements. Record the cutoff date. Use later revisions only to clarify rules and flag any season clues.
   Avoid season results, discussion, reveals, videos, solutions in other branches and previous run folders.
+  In this repository that includes `docs/informed/`, `docs/archive/`, any `*-BLIND-RUN.md`, `SIM-IDEAS.md`, `simulation-results/`
+  and the season's own notes and trainers. Give a blind builder a copy without them.
   Read unrelated example code only for interface conventions. Record prior knowledge and justify assumptions independently.
 - **Informed.** Label any use of season data or previously discovered tactics. See section 12.
 - Log the date, source, units and uncertainty of each estimate. A game used to revise the guide cannot independently
@@ -88,6 +90,12 @@ Work through this section and section 4 together. Save and date the calculations
   identify sensitive assumptions. Also check coupled limits such as simultaneous intake and release.
 - Treat bounds as diagnostics. Do not translate a rate calculation into an action priority, predicted role
   or required scoring mix. If the rules or geometry change, preserve the old sheet and recalculate.
+- **Follow the miss.** Value each option with what the opponent gains and what happens after a failure: where the piece lands, who
+  reaches it first and what they can score with it. If one piece can score twice because of a miss, that miss rate is deciding.
+- **Find deciding numbers.** Where two options are close, compute the value at which the better one flips. Give one robot a better
+  value for each limit in turn and rank the gains; a limit worth more than about 2% of a typical score needs justification or a
+  reported range. Once matches run, idle the third robot, then also the second: if the third is worth as much as the first, no
+  target, route or supply is running out. Explain that or fix it.
 
 ## 4. Model hardware and people
 
@@ -109,6 +117,12 @@ feed speed, openings and measured losses. Model accuracy by range, motion and ta
 Treat human players as physical actors with timing, sight lines, reach, accuracy and practice variation.
 
 For each uncertain number give a low, central and high value with a reason, including conversion to simulator units.
+For a number that decides which option wins, use the value that fits the competition level studied, not automatically the middle,
+and report the other side of the flip. Playoff human players are usually strong; early guesses of their accuracy tend to be low.
+
+**Do not underbuild.** Training never changes hardware. Kickoff estimates tend to be low and specialised (top teams in 2019 and
+2023 scored 25 to 38% more at Championship than at their first event). Design one extreme robot for the main job, include one
+elite robot that skips the costliest side job, and try a shape that changes during the match before writing "A or B, not both".
 Use one named parameter per quantity. Keep contested rule interpretations separate from numerical uncertainty.
 
 ### FIELD-TESTS.md
@@ -138,6 +152,10 @@ Use actual footprint and clearance to find reachable working positions and route
 and contact. An executor can avoid a collision, retry the same command within its limits, or report failure.
 It cannot change the assigned objective, silently claim a piece for a teammate, abandon a contested target based on
 predicted value, or automatically switch modes when a clock, score or inventory threshold is reached.
+
+**Traffic.** Without changing any assignment, executors should use separate working spots and waiting places spaced by real robot
+width (`assignSpots` and `queueSpot` in `traffic.js`), push past a defender after a short hold-up instead of fleeing, and never let
+two blocked robots or one colour always yield. In an earlier game this kind of change cut partner contact from 18.6% to 0.5%.
 
 ## 6. Give one drive coach control of the alliance
 
@@ -211,6 +229,11 @@ They do not require a trained team to choose a particular action or achieve a pa
 | H. Replay and reproducibility | Verify seeded repeats with and without recording. Compare side-swapped fixtures, inspect contact, jams, circles and long stops. Distinguish commanded waiting from failed execution. Verify the logger detects forced examples of both. |
 | I. Integration | Inspect varied full matches from both colors. Check partner coordination, command latency, score attribution and counter accuracy. Run the applicable test suite and verify the intended control path actually executes. |
 
+**Check any baseline controller before trusting comparisons with it.** Switch off its built-in roles and habits one at a time in
+several different plans; one that clearly costs points everywhere should be off by default. When a plan wins, split the gain by
+lineup and remove its parts to see which wins. Log how long each job and phase was in force; one that never runs is a fault
+unless its trigger never occurred, so force the trigger once.
+
 For the web app run `npm test` and `node contact-check.mjs <version>`. Verify that the contact checker recognizes
 the game's actions. Low contact alone cannot validate collision physics. If imitation is used as a comparison,
 verify it against its parent on matched seeds. Keep it separate from blind initialization.
@@ -242,6 +265,10 @@ later effects, penalties and end states in that outcome. Give no action, role or
   comparison. Label single runs as demonstrations. A single flat interval does not establish convergence.
 - If a rule, observation or execution error affects the result, preserve the original evidence. Correct the
   defect and rerun affected arms on the same revised setup.
+
+Play direct matches against fixed opponents at scheduled checkpoints (unseen seeds, both colours) and **save the raw results and
+curves**, not only a summary. Stop when two checks in a row show no gain and their ranges exclude a gain you would care about, then
+look for the cause: wrong mutation size, a missing choice or a full target.
 
 For reproducing existing web experiments only, see [legacy trainer commands](LEGACY-TRAINING.md).
 

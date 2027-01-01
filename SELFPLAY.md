@@ -1,6 +1,17 @@
-# REBUILT strategy learning
+# Strategy learning
 
-## Current app: reinforcement learning
+The app has two separate learners. Neither is the [drive coach](DRIVE-COACH.md).
+
+## Strategy training (evolution)
+
+The **Strategy training** page is available for CRESCENDO 2024, REEFSCAPE 2025 and REBUILT 2026, with a separate run for each. It
+evolves TELEOP strategies through self-play: robots change alone, in groups and through alliance plans, and a change is kept only if
+paired trial matches support it. Hall of Fame keeps past champions as opponents and holds a title series every ten generations. Runs
+can pause, resume and survive server restarts. They are saved under `simulation-results/` (or `DRIVEBASE_SIMULATION_RESULTS_DIR`).
+Code: `strategy-training.mjs`, `evolution.js`, `alliance-plans.js`, `training-games.js`. Command line use: [legacy trainer
+commands](LEGACY-TRAINING.md).
+
+## Automatic build search (REBUILT, reinforcement learning)
 
 Open **Simulation → Automatic build search**. The current red lineup supplies the three robots to optimize. After hardware screening and AUTO tuning, the current hardware and up to three build finalists each train through self-play. Quick uses 64 training matches per finalist, Normal 512, and Massive 4,096. The presets include training and checkpoint tests in their total match estimates. Custom settings expose the training count. Training uses a background browser worker and survives navigation between app pages. Reloading or closing the page stops it. Stop terminates the worker without changing saved designs.
 
@@ -14,11 +25,11 @@ Field Simulator replay includes a strategy and activity timeline. It distinguish
 
 Save a finalist alliance or individual robot to persist the model weights alongside hardware, AUTO route, and other settings. Robot Builder identifies an active policy and preserves it through edits. Assign those saved robots in Field Simulator to use learned decisions. Training a saved trained lineup resumes from its weights using subsequent training seeds. The search retrains each finalist after hardware and AUTO changes, then tests human-player plans. The original lineup remains a fallback if no trained candidate wins more often. Attribute effects revert one setting while holding policies and the rest of the lineup fixed; they do not retrain each counterfactual.
 
-`node --test tests.mjs learning-tests.mjs` validates the match engine, policy updates, masks, reproducibility, persistence, and evaluation separation. All game evidence remains the supplied manual. Model features, optimization settings, and robot performance are engineering assumptions.
+`node --test tests/tests.mjs tests/learning-tests.mjs` validates the match engine, policy updates, masks, reproducibility, persistence, and evaluation separation. All game evidence remains the supplied manual. Model features, optimization settings, and robot performance are engineering assumptions.
 
 ## Legacy evolutionary experiment (archived)
 
-The sections below describe the older standalone trainer and archived data, not the current Strategy self-play controls.
+The sections below describe the older standalone trainer (`legacy/trainer.mjs`) and its archived data (`legacy/selfplay.json`), not the current Strategy training or build search. They are kept as a historical record.
 
 ## Your saved robots
 
@@ -32,7 +43,7 @@ The latest completed result persists locally. Choose a rank to inspect strategie
 
 ## Preset example
 
-Expand **Example tournament** to inspect the separate saved policies. Pick a test set, lineup and trial number. Odd trials put the selected team on red and even trials put it on blue. Open replay uses the recorded opponent and seed. Use as red vs. original starts a new comparison. Edit the four actions in Robot Builder. Save project preserves the learned decisions. Running `node trainer.mjs` in the project directory repeats the tournament locally with up to five CPU workers and replaces selfplay.json. The runtime uses Node.js 24 without network access. Training progress appears in the terminal.
+Expand **Example tournament** to inspect the separate saved policies. Pick a test set, lineup and trial number. Odd trials put the selected team on red and even trials put it on blue. Open replay uses the recorded opponent and seed. Use as red vs. original starts a new comparison. Edit the four actions in Robot Builder. Save project preserves the learned decisions. Running `node legacy/trainer.mjs` from the project directory repeats the tournament locally with up to five CPU workers. **It overwrites the tracked `legacy/selfplay.json`** and writes `training-progress.json` in the current directory. The runtime uses Node.js 24 without network access. Training progress appears in the terminal.
 
 ## What learned
 
@@ -58,4 +69,4 @@ The search uses seed 341. Each generation competes against the baseline, the mos
 
 Use the held-out, stress and fresh head-to-head tables to compare performance across different opponents. Intake uses a simplified bumper-width capture model. Validate cycle times and capacity with real hardware before making design decisions.
 
-The saved JSON contains the rule revision, search seed, profiles, leaders, validation scores, test opponents and results. Each raw row is red score, blue score, red RP, blue RP, credit to red and credit to blue. Evaluation seeds increment once per mirrored pair. See trainer.mjs for generation scheduling.
+The saved JSON contains the rule revision, search seed, profiles, leaders, validation scores, test opponents and results. Each raw row is red score, blue score, red RP, blue RP, credit to red and credit to blue. Evaluation seeds increment once per mirrored pair. See `legacy/trainer.mjs` for generation scheduling.
