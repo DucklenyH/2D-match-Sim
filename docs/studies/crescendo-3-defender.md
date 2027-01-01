@@ -1,7 +1,9 @@
 # Crescendo Test 3: a real defender and traffic
 
-**Status: model built 2027-01-01, provisional.** Targets were fixed 2026-12-31, before the model existed. No passing controller has been
-played against it.
+**Status: finished 2027-01-01, with a provisional defender model.** Learned passing beats its control against a defender, also at a real pace. It stops paying when each
+pass takes one second longer still. The fixed feeding plan loses to a defender in every setting. Results are at the end.
+
+Targets were fixed 2026-12-31, before the model existed. No passing controller had been played against it when it was committed.
 
 **Decision on the model (2027-01-01).** At the centre setting four of the five deciding targets are met, two of them only just. The delay target
 is missed: 69.5 robot-seconds against 15 to 40. That target comes from "the delayed share of TELEOP" in one final, and the source does
@@ -71,3 +73,42 @@ from [Test 2](crescendo-2-amp-pass.md), plus `cycle`, `relay` and the source coa
 Coaches trained without pressure may be badly adapted to it, so retraining under pressure is a second step with an equal-budget control.
 
 Primary: passing coach minus control, both against the defending opponent, per training pair, at the centre setting.
+
+## Result
+Panel 974000-974399, played once. 95% intervals over 400 fixtures. C63, N63 and N62 learned to pass in Test 2. "Plan" is the hand-made feeding plan on the control coach.
+
+**Primary: gain over the control, both against an alliance with a full-time defender**
+
+| Setting | C63 | N63 | N62 | Plan on C61 | Plan on C62 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **centre** | **+14.7 ± 1.5** | **+12.6 ± 1.4** | **+5.4 ± 1.2** | -4.0 ± 1.3 | -3.4 ± 1.3 |
+| **matched** | **+8.2 ± 1.4** | **+2.6 ± 1.2** | **+4.0 ± 1.0** | -6.9 ± 1.1 | -9.0 ± 1.1 |
+| matched+1s | -8.7 ± 1.3 | -2.4 ± 1.1 | +4.0 ± 1.1 | -12.7 ± 1.1 | -14.9 ± 1.1 |
+| centre+1s | -3.5 ± 1.3 | -0.3 ± 1.2 | +4.2 ± 1.2 | -13.4 ± 1.2 | -13.5 ± 1.2 |
+| low | +15.2 ± 1.4 | +10.8 ± 1.3 | +5.8 ± 1.0 | -4.9 ± 1.2 | -4.9 ± 1.1 |
+| high | +14.6 ± 1.6 | +11.9 ± 1.6 | +4.4 ± 1.3 | -5.1 ± 1.3 | -4.4 ± 1.3 |
+| normal (defender with old physics) | -11.5 ± 1.6 | -7.6 ± 1.6 | +2.1 ± 1.5 | -10.7 ± 1.6 | -10.5 ± 1.7 |
+
+**Direct play against the control, and against itself with passes blocked**
+
+| Setting | C63 | N63 | N62 | Plan on C61 | Plan on C62 | C63 / N63 / N62 against themselves without passes |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| normal | +20.2 ± 0.9 | +16.1 ± 0.9 | +9.6 ± 0.7 | +11.0 ± 0.9 | +13.3 ± 0.9 | +17.9 / +15.1 / +3.8 |
+| centre | +18.2 ± 1.1 | +14.1 ± 1.0 | +9.8 ± 0.8 | +9.3 ± 0.9 | +11.3 ± 0.9 | +15.0 / +14.5 / +3.7 |
+| matched | +15.2 ± 0.9 | +6.3 ± 0.9 | +3.7 ± 0.8 | +12.7 ± 0.7 | +8.2 ± 0.7 | +18.1 / +5.7 / +2.7 |
+| matched+1s | -9.3 ± 0.8 | -2.9 ± 0.8 | +1.4 ± 0.8 | +0.3 ± 0.7 | -3.8 ± 0.7 | -5.4 / -3.0 / +0.3 |
+
+**What it means**
+- **Against a defender, the learned passers keep a clear lead and the fixed plan does not.** The plan always sends the same robot to feed and cannot react. The coaches choose again each time.
+- **Pace decides, not defense.** From matched to matched+1s, C63 goes from +15.2 to -9.3. The low, centre and high defender hardly differ.
+- **How many passes are needed?** In matched the plan throws 27 passes per match and gains 8 to 13. In matched+1s it throws 23 to 24 and gains nothing. The best real alliances
+  were counted at 20 to 28 long passes, the average two-feeder alliance at 18.6. So passing pays here only for the fastest feeders known.
+- C63 throws 60 passes in matched, in two hops. Its feeder alone makes about 30 to 35 of them, still above any real count. Its +15.2 is an upper bound.
+- N62 passes little. Most of its lead is not from passing: it stays ahead in the settings where blocking its passes changes nothing.
+- With the old physics the defender hurts passers more and non-passers less (they win by 40). The provisional model reverses this, so **the answer against a defender depends on that model.**
+- The old handwritten `relay` loses by about 20 everywhere. Over 15 of its passes are stolen. It says nothing about good passing.
+
+**Limits.** Three passers, picked for passing. None trained against a defender or at this pace; [Test 7](crescendo-7-pace.md) does that. Real bounce, roll and pass time were never measured.
+
+Files: `simulation-results/studies/crescendo-3-defender/`: `panel-974000-*.json` with `panel.sha256`, `tables.txt` (SHA-256 `108ddb001d347610...`), `score.py`, and one recorded match per passer
+at matched pace, `trace-C63.txt`, `trace-N63.txt`, `trace-N62.txt`. In those matches no robot stood longer than 11 s without an event.

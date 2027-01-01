@@ -11,7 +11,7 @@ A panel is played only by its own study, after its protocol is committed. Traine
 | --- | --- | --- | --- |
 | 970000-970399 | Crescendo | [Test 1](crescendo-1-followup.md) | **Used once 2027-01-01**, by the orchestrator |
 | 973000-973399 | Crescendo | [Test 2](crescendo-2-amp-pass.md) | Used 2027-01-01 |
-| 974000-974399 | Crescendo | Test 3, defender and traffic | Unopened |
+| 974000-974399 | Crescendo | [Test 3](crescendo-3-defender.md), defender and traffic | Used 2027-01-01 |
 | 975000-975399 | Crescendo | [Climb](climb.md) | Unopened |
 | 976000-976399 | Rebuilt | [Seed 31 confirmation](rebuilt-1-seed31.md) | **Used 2026-12-31** |
 | 977000-977399 | Rebuilt | [Separating the changes](rebuilt-2-ablation.md) | Unopened |

@@ -22,8 +22,9 @@ unless they say "over pairs". "Development" means matches that were looked at wh
 | Idea | Status | Evidence | What is missing |
 | --- | --- | --- | --- |
 | **Crescendo 1.** Score the finished runs | **Done** | [Protocol and results](docs/studies/crescendo-1-followup.md). 21 coaches, sealed panel used once | |
-| **Crescendo 2.** Amp plus passing against equal practice | Training | [Protocol](docs/studies/crescendo-2-amp-pass.md). 12 chains on Windows | The runs, then panel 973000 |
-| **Crescendo 3.** Real defender and traffic | Model built, study waiting | [Protocol](docs/studies/crescendo-3-defender.md), [model](docs/studies/crescendo-3-pressure-model.md) | Coaches of Crescendo 2. Real delay data is thin: two annotated matches |
+| **Crescendo 2.** Amp plus passing against equal practice | **Done.** The passing-only stage failed | [Results](docs/studies/crescendo-2-amp-pass.md). 0 of 4 taught coaches pass, 3 of 8 others found passing alone and are the best Crescendo coaches (+27 to +43 against handwritten) | |
+| **Crescendo 3.** Real defender and traffic | **Done** with a provisional defender | [Results](docs/studies/crescendo-3-defender.md). Learned passing +3 to +8 over its control at a real pace, the fixed plan -7 to -9 | Real delay data is thin: two annotated matches |
+| **Crescendo 7, new.** Train at a real pace | Queued | [Protocol](docs/studies/crescendo-7-pace.md) | Twelve runs on Windows, panel 995000 |
 | **Crescendo 4, new.** Two feeders and a finisher | Hand-made plan **done**, training running | [Results](docs/studies/crescendo-4-feeding.md) | Four more runs, panel 989000. No real data on how passes scatter and roll |
 | **Crescendo 5, new.** Switch between feeding and cycling | **Done** for the hand-set switch | [Results](docs/studies/crescendo-5-switch.md). Worst case -3 against seven opponents, cycling -14, feeding -18 | A learned switch was no better in development |
 | Climb and trap | Cause found, training running | [Results](docs/studies/climb.md). Hand-set climb +3.8 ± 0.6 (development) | Six more runs, panel 975000 |
@@ -47,6 +48,9 @@ unless they say "over pairs". "Development" means matches that were looked at wh
 - **The amp separates good coaches from bad ones.** From scratch, two of eight joint runs found it, and only those two beat handwritten. Four of five independent runs found it. So train
   independent robots first, then continue them as a joint coach.
 - **Training with a slower midfield does not teach passing.** None of those coaches passes.
+- **Passing pays only at the pace of the fastest real feeders.** With about 27 passes per match it gains 4 to 15 points in direct play, with about 23 it gains nothing. In the simulator's normal pace
+  a feeder is faster than any real one counted, so gains measured there are too high.
+- **Ordinary practice can find passing by itself**, in 3 of 8 runs here. Run several seeds and keep the ones that pass.
 - **Feeding beats cycling when nobody stops it.** With rougher landings or a camper the gain shrinks or turns. Switching between the two plans is the safe choice.
 - **Real alliances pass less than our plan:** 18.6 passes for two-feeder alliances in one championship division, 28 at most, against about 34 in the simulator. So +12 is probably too high.
 - **G414:** a robot must be fully out of the opponent's wing before passing into its own. The simulator caps passes at 9 m.
