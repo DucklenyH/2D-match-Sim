@@ -21,7 +21,7 @@ A panel is played only by its own study, after its protocol is committed. Traine
 | 989000-989399 | Crescendo | [Feeding plan, trained](crescendo-4-feeding.md) | Used 2027-01-01 |
 | 990000-990199 | Crescendo | [Feed or cycle switch](crescendo-5-switch.md) | **Used 2027-01-01** |
 | 991000-991399 | Rebuilt | [Holding the rival zone](rebuilt-3-zone.md) | Used 2027-01-01 |
-| 992000-992399 | Crescendo | [Practice opponents](practice-opponents.md) | Unopened |
+| 992000-992399 | Crescendo | [Practice opponents](practice-opponents.md) | Used 2027-01-01 |
 | 993000-993399 | Rebuilt | [Practice opponents](practice-opponents.md) | Used 2027-01-01 |
 | 994000-994399 | Crescendo | [Other source coaches](crescendo-6-sources.md) | Unopened |
 | 995000-995399 | Crescendo | [Test 7](crescendo-7-pace.md), passing at a real pace | Unopened |

@@ -1,6 +1,6 @@
 # Practice against plans that real alliances used (both games)
 
-**Status: the Rebuilt half is finished (2027-01-01): practice opponents did not help. The Crescendo half is training on Linux.**
+**Status: finished 2027-01-01. Practice opponents did not help in either game.**
 
 **Protocol: protocol fixed 2027-01-01, before any run or panel. The Rebuilt half was amended the same day, before any run: equal right of way, as in the [zone study](rebuilt-3-zone.md).**
 
@@ -58,3 +58,23 @@ With rivals giving way the picture is the same: primary +1.1 ± 6.7.
 - An F coach sees the holder only through the general inputs. It has no order such as "push through" or "pass around". That may be why practice did not help. This was not tested.
 
 Files: `simulation-results/studies/rebuilt-3-zone/tables-practice.txt` (SHA-256 `a7256e8e0d0ca1f5...`), `panel-practice/` with `panel-practice.sha256`.
+
+## Result, Crescendo
+Panel 992000-992399, played once. Paired t interval over four pairs (two sources).
+
+| | 71 | 72 | 73 | 74 | Over pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **Primary: F minus C, against the feeder plan on s51** | -2.2 ± 1.2 | -0.7 ± 1.1 | +0.9 ± 1.1 | +1.0 ± 1.1 | **-0.3 ± 2.4** |
+| **Cost: F against C** | -0.2 ± 0.7 | 0.0 ± 0.6 | -0.7 ± 0.6 | -0.7 ± 0.6 | **-0.4 ± 0.6** |
+| F minus C, against a camper | +1.9 ± 1.0 | -1.0 ± 1.0 | +1.8 ± 1.0 | +0.5 ± 0.9 | +0.8 ± 2.2 |
+| F minus C, against the source | -0.7 ± 0.9 | 0.0 ± 0.9 | 0.0 ± 0.8 | -0.3 ± 0.8 | -0.2 ± 0.5 |
+| F minus C, against the feeder plan, roll and bounce 0.5 m | -2.5 ± 1.2 | 0.0 ± 1.1 | +1.0 ± 1.2 | +1.7 ± 1.2 | 0.0 ± 2.9 |
+| The same at the matched pace | -1.1 ± 1.0 | +2.3 ± 1.1 | -1.3 ± 1.1 | -2.9 ± 1.2 | -0.7 ± 3.5 |
+
+- F and C both lose to the feeder plan by 15 points. Practice against it taught no answer.
+- **An answer exists and the search did not find it.** One robot that waits at the landing spot beats the plan by 7 to 9 points ([feeding study](crescendo-4-feeding.md)). Neither F nor C does that:
+  both steal about 2.5 to 3 passes per match.
+- F did not learn to pass either, though it met a passing opponent in all pool fixtures.
+- So in both games the search polishes what a coach already does. New behavior came from giving the coach a job or a plan (zone job, climb rows, feeding plan), or from a lucky seed.
+
+Files: `simulation-results/studies/crescendo-practice/`: `tables.txt` (SHA-256 `9d1f9f474a472482...`), `practice-*.json` with `panel.sha256`, `inputs.sha256`, `score.py`.
