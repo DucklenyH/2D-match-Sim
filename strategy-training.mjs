@@ -1,5 +1,5 @@
 import {Worker,workerData,parentPort,isMainThread} from 'node:worker_threads'
-import {mkdirSync,readFileSync,readdirSync,renameSync,writeFileSync} from 'node:fs'
+import {constants,copyFileSync,mkdirSync,readFileSync,readdirSync,renameSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {randomUUID} from 'node:crypto'
@@ -99,7 +99,7 @@ function roster(robots,game){
 export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR||fileURLToPath(new URL('./simulation-results/',import.meta.url)),game=trainingGame()){
  // REBUILT keeps its original filename so earlier runs still open.
  const file=join(root,game.version===2026?'strategy-training.json':'strategy-training-'+game.version+'.json')
- let run=null,worker=null,error='',savedAt=0,draining=null
+ let run=null,worker=null,error='',savedAt=0,draining=null,unreadable=false
  const folder=()=>join(root,'strategy-replays',run.id)
  function generations(){
   if(!run)return []
@@ -127,7 +127,20 @@ export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR
   run=JSON.parse(readFileSync(file,'utf8'))
   savedAt=run.savedAt
  }catch(e){
-  if(e.code!=='ENOENT')error='Could not read training checkpoint: '+e.message
+  if(e.code!=='ENOENT'){
+   unreadable=true
+   error='Could not read training checkpoint: '+e.message+' Starting a new run keeps a copy beside it with "unreadable" in its name.'
+  }
+ }
+ // Copy rather than move, so the original stays in place until the new run is safely saved.
+ function keepUnreadable(){
+  if(!unreadable)return
+  try{
+   copyFileSync(file,file.replace(/\.json$/,'.unreadable-'+randomUUID()+'.json'),constants.COPYFILE_EXCL)
+  }catch(e){
+   if(e.code!=='ENOENT')throw Error('Could not keep the unreadable training checkpoint, so no new run was started: '+e.message,{cause:e})
+  }
+  unreadable=false
  }
  function save(next){
   const now=Date.now()
@@ -228,6 +241,7 @@ export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR
      mkdirSync(folder(),{recursive:true})
      writeFileSync(join(folder(),'checkpoint.json'),JSON.stringify(run))
     }
+    keepUnreadable()
     save(next)
     run=next
     start(until)
