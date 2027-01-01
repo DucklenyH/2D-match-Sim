@@ -75,3 +75,19 @@ Panel 989000-989399, once, after all eight runs:
 - R only trains against other feeding alliances. If it loses to C+plan against `cycle` but not in direct play, that may be the reason.
 
 Command, pair 71: `trial coach learn joint R 71 60000 +from=S +rule=p0/3/20,m`. The file remembers its rule and always plays with it.
+
+## Real pass data, found 2027-01-01
+Counted again by the orchestrator from the [public scouting files](https://github.com/wildstang/2024_scouting_data) of one championship division, 250 qualification alliance-matches
+(`simulation-results/studies/dev/pass-data/newton.py`; raw counts by people, with errors):
+
+| Long passes by the alliance | Alliance-matches | TELEOP notes scored |
+| --- | ---: | ---: |
+| 0 | 26 | 14.5 |
+| 1-7 | 94 | 13.5 |
+| 8-14 | 79 | 16.7 |
+| 15-19 | 26 | 19.7 |
+| 20-28, the most seen | 25 | 22.2 |
+
+- **Our plan passes about 34 times per match, more than any of these.** So the simulator makes feeding too easy or too fast, and +12 is probably too high.
+- Alliances that passed more also scored more. That fits the plan, but better robots do both, so it proves nothing.
+- Nobody published a measured landing scatter, roll distance or recovery rate. One annotated pair of finals has 1 of 13 passes stolen. The sizes in our tests stay guesses.
