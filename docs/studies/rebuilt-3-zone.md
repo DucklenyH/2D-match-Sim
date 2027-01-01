@@ -96,6 +96,7 @@ If rivals give way, training and rule are equal.
 - At Einstein, 22 of 32 alliance scores had a robot in the rival zone for at least 85 TELEOP seconds. Ours stays about half as long. The best plan of real teams and that of the trained coach point the same way.
 - In the three recorded matches a rival is within 1.5 m of the holder for 66% to 79% of the time. In real matches it was 28%. So our holder fights more closely than real ones, and contact is the
   simulator's own model. If real scorers push straight through, the untrained job was a loss. **Match video has to settle this.**
-- C never met a zone holder in practice. Part of the gain may be surprise. The [practice study](practice-opponents.md) tests that.
+- C never met a zone holder in practice. But coaches that did practise against holders lose to Z just as clearly, by 14.1 ± 8.3
+  (development, [practice study](practice-opponents.md)). So surprise is not the explanation.
 
 Files: `simulation-results/studies/rebuilt-3-zone/`: `tables-zone.txt` (SHA-256 `efd3ed2eab8519df...`), `panel-zone/` with `panel-zone.sha256`, `inputs.sha256`, `score.py`, `replays/`. Real pace: `../dev/rebuilt-pace/zone.py`.

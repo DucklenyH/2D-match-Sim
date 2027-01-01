@@ -14,7 +14,8 @@ unless they say "over pairs". "Development" means matches that were looked at wh
 2. **Our coaches miss two plans that real Einstein alliances used.** Laid over them by hand, both win without training:
    - Crescendo, two feeders and a finisher: +8 to +13. One camping opponent beats the fixed plan, and it passes more often than any real alliance that was scouted.
    - Rebuilt, the weakest scorer holds the rival zone while that hub is lit: +21 (development). It becomes a loss if real scorers push through the defender.
-3. **The reason is self-play.** A coach only ever meets itself, so it never learns against these plans. Training with practice opponents is running.
+3. **Coaches need the ability, and not only the opponent.** In Rebuilt, a coach that may hold the rival zone gains 16 points over equal practice. A coach that only practises against that plan gains nothing
+   (+0.8 ± 1.8). My first explanation, that self-play alone was the cause, was wrong.
 4. **Seed 31 is confirmed** as a strong Rebuilt coach: +119.5 ± 3.9 against handwritten.
 
 ## Status of every idea
@@ -41,7 +42,7 @@ unless they say "over pairs". "Development" means matches that were looked at wh
 | Vary the wheel-lock numbers | **Done:** they do not change the order | [Check B](docs/studies/small-checks.md) | |
 | Rerun old browser searches | Fault fixed, nothing to rerun | Replay version 4. No saved search with moving-shot turrets was found | |
 | AUTO collects while shooting | **Decided:** yes | [Check E](docs/studies/small-checks.md) | A combined step in the browser's editor, if wanted |
-| **Both, new.** Practice opponents | Queued | [Protocol](docs/studies/practice-opponents.md) | Nine runs, panels 992000 and 993000 |
+| **Both, new.** Practice opponents | Rebuilt **done:** no gain. Crescendo training | [Results](docs/studies/practice-opponents.md): +0.8 ± 1.8 against the practised plan | Four runs on Linux, panel 992000 |
 
 ## 2024 Crescendo
 
