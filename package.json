@@ -9,7 +9,7 @@
     "build:wasm": "node build-wasm.mjs",
     "test:wasm": "node --test tests/navigation-tests.mjs tests/rebuilt-physics-tests.mjs",
     "start": "node server.mjs",
-    "test": "node --test tests/scoring-tests.mjs tests/tests.mjs tests/learning-tests.mjs tests/evolution-tests.mjs tests/evolution-group-tests.mjs tests/alliance-plan-tests.mjs tests/traffic-tests.mjs tests/contact-check-tests.mjs tests/reef-tests.mjs tests/reef-playoff-tests.mjs tests/crescendo-tests.mjs tests/robot-study-model-tests.mjs tests/robot-study-tests.mjs"
+    "test": "node --test tests/replay-tests.mjs tests/scoring-tests.mjs tests/tests.mjs tests/learning-tests.mjs tests/evolution-tests.mjs tests/evolution-group-tests.mjs tests/alliance-plan-tests.mjs tests/traffic-tests.mjs tests/contact-check-tests.mjs tests/reef-tests.mjs tests/reef-playoff-tests.mjs tests/crescendo-tests.mjs tests/robot-study-model-tests.mjs tests/robot-study-tests.mjs"
   },
   "dependencies": {
     "mp4-muxer": "^5.2.2"

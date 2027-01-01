@@ -8,6 +8,12 @@ export function curve(a,b,c,d,t){
  return b+delta*t*t*(3-2*t)+t*(1-t)*((1-t)*slope(b-a,delta)-t*slope(delta,d-c))
 }
 
+// Express a recorded angle on the nearest revolution to its neighbour.
+function nearAngle(reference,angle){
+ const delta=angle-reference
+ return Math.abs(delta)<=Math.PI?angle:reference+Math.atan2(Math.sin(delta),Math.cos(delta))
+}
+
 export function replayFrame(frames,tick,mix,selected){
  const frame=frames[tick],next=frames[tick+1]||frame
  const at=j=>frames[Math.min(frames.length-1,Math.max(0,j))].bots
@@ -20,8 +26,12 @@ export function replayFrame(frames,tick,mix,selected){
    if(j<=0||j>=frames.length-1)return at(j)[i].angle
    return (at(j-1)[i].angle+2*at(j)[i].angle+at(j+1)[i].angle)/4
   }
+  function turret(){
+   const start=b.turretAngle,end=nearAngle(start,next.bots[i].turretAngle)
+   return curve(nearAngle(start,before[i].turretAngle),start,end,nearAngle(end,after[i].turretAngle),mix)
+  }
   return {...b,x:axis('x'),y:axis('y'),z:axis('z'),
-   ...(Number.isFinite(b.turretAngle)?{turretAngle:axis('turretAngle')}:{}),
+   ...(Number.isFinite(b.turretAngle)?{turretAngle:turret()}:{}),
    angle:curve(heading(tick-1),heading(tick),heading(tick+1),heading(tick+2),mix)}
  })
  return {...frame,bots,selected,next,mix,source:frame}
