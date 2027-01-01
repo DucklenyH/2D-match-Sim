@@ -37,6 +37,11 @@ impl Policy {
             && self.weights.iter().all(|v| v.is_finite() && v.abs() <= 8.)
     }
 
+    /// The size alone, for checks at every decision.
+    pub fn fits(&self, actions: usize, features: usize) -> bool {
+        (self.actions, self.features, self.weights.len()) == (actions, features, actions * (3 * features + 5))
+    }
+
     pub fn weights(&self) -> &[f64] {
         &self.weights
     }

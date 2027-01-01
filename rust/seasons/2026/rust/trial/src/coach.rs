@@ -1,6 +1,6 @@
 //! One policy for the whole alliance. Every robot and the person at the outpost decide on their own, at their own
 //! moments, from public facts and their partners' present jobs.
-use crate::decide::{Cand, FEATURES as BASE};
+use crate::decide::{Cand, FEATURES as BASE, Loose};
 use crate::{field::*, world::*};
 use sim_core::{Random, V, discovery::Policy};
 
@@ -71,7 +71,7 @@ struct View {
     partners: [Option<(V, f64)>; 2],
 }
 impl View {
-    fn new(w: &World, i: usize, human: bool) -> Self {
+    fn new(w: &World, i: usize, human: bool, loose: &Loose) -> Self {
         let (side, foe) = (i / 3, 1 - i / 3);
         let (b, hw) = (&w.bots[i], w.hw[i]);
         let mut actor = [0.; ACTOR];
@@ -110,14 +110,7 @@ impl View {
         let fill = |s: usize| trio(s).map(|j| w.bots[j].load.len() as f64 / w.hw[j].hopper as f64).sum::<f64>() / 3.;
         let mean = |s: usize| place(side, trio(s).fold(V::ZERO, |a, j| a + w.bots[j].b.p) * (1. / 3.));
         let docked = |s: usize| trio(s).filter(|&j| w.bots[j].tower != Tower::Off).count() as f64 / 3.;
-        let (mut chute, mut middle) = ([0.; 2], 0.);
-        for b in &w.balls {
-            match b.st {
-                St::Chute(s) => chute[s as usize] += 1.,
-                St::Floor if (BACK..W - BACK).contains(&b.p.x) => middle += 1.,
-                _ => {}
-            }
-        }
+        let (chute, middle) = (loose.chute.map(|n| n as f64), loose.middle as f64);
         let ([ox, oy], [fx, fy]) = (mean(side), mean(foe));
         let hand = w.human[side];
         let team = [
@@ -147,7 +140,7 @@ impl View {
         let one = |(q, at): (V, f64)| if q.dist(p) < 2. * R { (1. - (at - due).abs() / APART).max(0.) } else { 0. };
         if goes(action) { self.partners.iter().flatten().map(|&o| one(o)).fold(0., f64::max) } else { 0. }
     }
-    fn row(&self, w: &World, i: usize, c: &Cand) -> [f64; WIDTH] {
+    fn row(&self, w: &World, c: &Cand) -> [f64; WIDTH] {
         let mut x = [0.; WIDTH];
         x[..BASE].copy_from_slice(&c.x);
         x[KEEPS] = bit(c.same);
@@ -157,9 +150,8 @@ impl View {
         }
         x[BASE..BASE + ACTOR].copy_from_slice(&self.actor);
         if c.action <= OUTPOST {
-            let p = w.place(i, Choice { action: c.action, target: c.target });
-            x[CROWDS - 1] = place(self.side, p)[1];
-            x[CROWDS] = self.clash(c.action, p, c.travel)
+            x[CROWDS - 1] = place(self.side, c.at)[1];
+            x[CROWDS] = self.clash(c.action, c.at, c.travel)
         }
         x[BASE + ACTOR..].copy_from_slice(&self.team);
         x
@@ -168,8 +160,11 @@ impl View {
 
 /// Inputs of every option, for one robot or for the person at the outpost.
 pub fn inputs(w: &World, i: usize, list: &[Cand]) -> Vec<[f64; WIDTH]> {
-    let view = View::new(w, i, list[0].action >= THROW);
-    list.iter().map(|c| view.row(w, i, c)).collect()
+    inputs_with(w, i, list, &Loose::count(w)).collect()
+}
+pub(crate) fn inputs_with<'a>(w: &'a World, i: usize, list: &'a [Cand], loose: &Loose) -> impl Iterator<Item = [f64; WIDTH]> + 'a {
+    let view = View::new(w, i, list[0].action >= THROW, loose);
+    list.iter().map(move |c| view.row(w, c))
 }
 
 /// The best value wins. Nothing is added to it, also not for the present job. Exact ties are drawn by kind of job,

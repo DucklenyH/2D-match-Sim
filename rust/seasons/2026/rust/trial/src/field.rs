@@ -235,7 +235,7 @@ pub fn active(side: usize, winner: usize, t: f64) -> bool {
     if !(SHIFTS..ENDGAME).contains(&t) {
         return t < END;
     }
-    let shift = ((t - SHIFTS) / 25.) as usize;
+    let shift = [58., 83., 108.].iter().filter(|&&start| t >= start).count();
     (shift % 2 == 1) == (side == winner)
 }
 /// Does a ball that reaches the sensor now count? Up to 3 s after the light goes out it does.
@@ -256,4 +256,21 @@ pub fn until_change(side: usize, winner: usize, t: f64) -> f64 {
         s += 25.;
     }
     if s >= ENDGAME && now { END - t } else { s - t }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// The comparison with each start gives the quotient, also one step beside a start.
+    #[test]
+    fn shifts_start_where_the_quotient_says() {
+        for start in [SHIFTS, 58., 83., 108., ENDGAME] {
+            for t in [f64::from_bits(start.to_bits() - 1), start, f64::from_bits(start.to_bits() + 1), start + 12.3] {
+                for side in 0..2 {
+                    let want = if (SHIFTS..ENDGAME).contains(&t) { (((t - SHIFTS) / 25.) as usize % 2 == 1) == (side == 0) } else { t < END };
+                    assert_eq!(active(side, 0, t), want, "{t:?}")
+                }
+            }
+        }
+    }
 }
