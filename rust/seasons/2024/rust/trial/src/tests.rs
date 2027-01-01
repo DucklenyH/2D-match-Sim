@@ -379,6 +379,20 @@ fn added_amps() {
         println!("{text}")
     }
 }
+/// A robot on a chain is offered its place there and no trap, so leaving a chain never orders a climb.
+#[test]
+fn nobody_on_a_chain_is_offered_a_trap() {
+    let c = zero();
+    for side in 0..2 {
+        let mut w = ready(&c, TICKS - 400);
+        let i = side * 3;
+        w.bots[i].s.trap = 1.;
+        let climbs = |w: &World| w.list(i, true).iter().filter(|o| matches!(o.act, CLIMB | TRAP)).map(|o| (o.act, o.target)).collect::<Vec<_>>();
+        assert!(w.bots[i].note.is_some() && climbs(&w).iter().filter(|o| o.0 == TRAP).count() == 6);
+        w.bots[i].stage = Some((1, 0));
+        assert_eq!(climbs(&w), [(CLIMB, 2)])
+    }
+}
 /// The report's counters against the events themselves: notes watched step by step, the trace and the points.
 #[test]
 fn report_counts_real_events() {
