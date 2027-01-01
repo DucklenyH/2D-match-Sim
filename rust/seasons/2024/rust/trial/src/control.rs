@@ -7,6 +7,8 @@ pub enum Style {
     Cycle,
     Relay,
     Guard,
+    /// `Cycle` with one robot that defends from AUTO to the last 22 seconds. Meant for `TRIAL_PRESSURE=1`.
+    Dedicated,
 }
 pub enum Control {
     /// Learned utilities. Set bits remove an action type or an observation (tests only).
@@ -68,13 +70,17 @@ fn manual(style: Style, w: &World, i: usize, c: &Cand) -> f64 {
     let cost = PRICE * c.time * if auto { 2. } else { 1. };
     let after = if auto { (AUTO - w.tick) as f64 * DT } else { rem };
     let late = c.time > after;
-    let amp_robot = team.clone().filter(|&j| w.bots[j].s.amp.1 > 0.)
-        .min_by(|&a, &b| w.bots[a].s.amp.0.total_cmp(&w.bots[b].s.amp.0));
     // The weakest shooter takes the side job of a style.
     let helper = team.clone().min_by(|&a, &b| {
         let q = |j: usize| w.bots[j].s.range + w.bots[j].s.speed;
         q(a).total_cmp(&q(b))
-    }) == Some(i);
+    });
+    // A dedicated defender scores nothing itself, unless it took a note.
+    let guard = (style == Style::Dedicated && !auto && rem > 22.).then_some(helper).flatten();
+    let helper = helper == Some(i);
+    let amp_robot = team.clone().filter(|&j| w.bots[j].s.amp.1 > 0. && guard != Some(j))
+        .min_by(|&a, &b| w.bots[a].s.amp.0.total_cmp(&w.bots[b].s.amp.0));
+    let guards = guard == Some(i) && me.note.is_none();
     let others = |act: usize, target: usize| team.clone()
         .filter(|&j| j != i && w.bots[j].job.is_some_and(|k| k.act == act && k.target == target)).count() as f64;
     // Partners already heading for this exact spot.
@@ -99,6 +105,8 @@ fn manual(style: Style, w: &World, i: usize, c: &Cand) -> f64 {
         }
         PICK => {
             if late { return -50. }
+            // A loose note within about a metre and a half of the defender is taken. Any loose note: who left it there does not matter.
+            if guards && c.time < 1.5 { return 12. }
             let foe = if c.x[11] < -0.6 && !auto { 1. } else { 0. };
             2.2 * c.prob - cost - 4. * others(PICK, c.target) - foe
         }
@@ -108,6 +116,13 @@ fn manual(style: Style, w: &World, i: usize, c: &Cand) -> f64 {
             let wait = style == Style::Relay && !helper && c.x[21] > -0.6 && rem > 20.;
             2.0 - cost - near - if wait { 3. } else { 0. }
         },
+        DEFEND if guards => {
+            // One it can stop, rather the present one, not the one it just let go.
+            let foe = (1 - side) * 3 + c.target;
+            6. + 1.5 * c.aux.x - 0.5 * c.time
+                + if me.job.is_some_and(|j| (j.act, j.target) == (DEFEND, c.target)) { 1. } else { 0. }
+                - if w.released(i, foe) { 4. } else { 0. }
+        }
         DEFEND => {
             let on = style == Style::Guard && helper && rem > 22. && w.t() > 18.;
             let v = own(side, w.bots[(1 - side) * 3 + c.target].b.p);

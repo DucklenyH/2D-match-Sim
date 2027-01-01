@@ -3,6 +3,7 @@ pub mod coach_cli;
 pub mod control;
 pub mod joint;
 pub mod play;
+pub mod pressure;
 pub mod field;
 pub mod world;
 #[cfg(test)]

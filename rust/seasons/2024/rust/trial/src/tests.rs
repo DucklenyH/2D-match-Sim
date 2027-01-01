@@ -700,3 +700,241 @@ mod joint_coach {
         }
     }
 }
+
+/// Defender, traffic and touchable passes (`pressure.rs`). Only `cycle` and single hand-made passes are played here.
+mod pressure {
+    use super::*;
+    use crate::pressure::*;
+    use rayon::prelude::*;
+    fn pressed<'a>(c: [&'a Control; 2], seed: u32, p: Pressure) -> World<'a> {
+        let mut w = World::new(draft(seed).map(|k| &ROSTER[k]), c, seed, false);
+        w.pressure = p;
+        w
+    }
+    /// The free drive is the right yardstick: a robot alone on the field loses almost nothing against it.
+    #[test]
+    fn alone_nothing_is_lost() {
+        let c = Control::Manual(Style::Cycle);
+        let (mut lost, mut trips) = (0., 0);
+        for seed in 620000..620012 {
+            let mut w = pressed([&c, &c], seed, Pressure::CENTRE);
+            let me = (seed % 6) as usize;
+            for i in (0..6).filter(|&i| i != me) {
+                w.bots[i].b.p = v(-50., -50. * i as f64);
+                w.bots[i].stage = Some((3, 0));
+                w.bots[i].down = 1e9
+            }
+            w.play();
+            lost += w.press.tally.delay[me / 3].iter().sum::<f64>();
+            trips += w.press.tally.trips[me / 3]
+        }
+        println!("{:.3} s per trip over {trips} trips", lost / trips as f64);
+        assert!(trips > 300 && (lost / trips as f64).abs() < 0.05)
+    }
+    const ALL: [Pressure; 3] = [Pressure::LOW, Pressure::CENTRE, Pressure::HIGH];
+    fn sides() -> (Control, Control) {
+        (Control::Manual(Style::Cycle), Control::Manual(Style::Dedicated))
+    }
+    /// Off: no state is touched, and saved physics look as they always did. Margins against the older program were
+    /// compared outside the suite.
+    #[test]
+    fn off_by_default() {
+        assert!(physics().pressure.off() && Physics::NORMAL.pressure == Pressure::OFF);
+        assert!(!serde_json::to_string(&Physics::NORMAL).unwrap().contains("pressure"));
+        let c = Control::Manual(Style::Guard);
+        let mut w = world(&c, 620001);
+        w.play();
+        assert_eq!(w.view(4).p, w.bots[4].b.p, "nothing was recorded");
+        assert_eq!((w.press.tally.trips, w.press.tally.delay), ([0; 2], [[0.; 4]; 2]));
+    }
+    #[test]
+    fn repeats_exactly() {
+        let (a, b) = sides();
+        for p in ALL {
+            let run = || {
+                let mut w = pressed([&a, &b], 620002, p);
+                w.play();
+                (w.stats.points, w.press.tally.delay, w.bots.iter().map(|b| b.b.p).collect::<Vec<_>>())
+            };
+            assert!(run() == run())
+        }
+    }
+    /// Both colours play the same game: the defended alliance loses as much on either, within three standard errors.
+    #[test]
+    fn colours_are_alike() {
+        let (a, b) = sides();
+        for (x, y) in [(&a, &b), (&a, &a)] {
+            let d: Vec<f64> = (620000..620120u32).into_par_iter().map(|seed| {
+                // The same robots on both colours. Mirrored play differs only by the draws.
+                let d = draft(seed);
+                let mut out = [0.; 2];
+                for (k, c) in [[x, y], [y, x]].into_iter().enumerate() {
+                    let d = if k == 0 { d } else { [d[3], d[4], d[5], d[0], d[1], d[2]] };
+                    let mut w = World::new(d.map(|k| &ROSTER[k]), c, seed, false);
+                    w.pressure = Pressure::CENTRE;
+                    w.play();
+                    out[k] = w.score()[k] - w.score()[1 - k]
+                }
+                out[0] - out[1]
+            }).collect();
+            let (mean, ci) = crate::play::interval(&d);
+            println!("red minus blue {mean:.2} +- {ci:.2}");
+            assert!(mean.abs() < 3. * ci / 1.96 && ci < 4.)
+        }
+    }
+    #[test]
+    fn nobody_is_frozen() {
+        let (a, b) = sides();
+        for p in ALL {
+            let mut longest = [0f64; 2];
+            for seed in 620000..620030 {
+                for (k, c) in [[&a, &a], [&a, &b]].into_iter().enumerate() {
+                    let mut w = pressed(c, seed, p);
+                    w.play();
+                    longest[k] = longest[k].max(w.stats.longest)
+                }
+            }
+            println!("longest stop {longest:?}");
+            assert!(longest[0] < 6., "traffic alone {longest:?}")
+        }
+    }
+    /// A robot in a corner with the defender on it. A careful defender lets go before five seconds, and
+    /// stays off it while it leaves.
+    #[test]
+    fn pins_are_released() {
+        let (a, b) = sides();
+        for side in 0..2 {
+            let c = if side == 0 { [&b, &a] } else { [&a, &b] };
+            let mut w = pressed(c, 620003, Pressure { slip: 0., stay: 99., ..Pressure::CENTRE });
+            w.set_clock(TELE);
+            let (i, j) = (side * 3, (1 - side) * 3);
+            for k in 0..6 {
+                w.bots[k].job = None;
+                w.bots[k].b.p = v(-50., -50. * k as f64);
+                w.bots[k].stage = Some((3, 0));
+                w.bots[k].down = 1e9
+            }
+            for k in [i, j] {
+                w.bots[k].stage = None;
+                w.bots[k].down = 0.;
+                w.bots[k].note = None
+            }
+            let (mut counted, mut parted) = (0f64, 0f64);
+            for _ in 0..160 {
+                // The pinned one pushes into the defender and gets nowhere.
+                let corner = own(side, v(8., R));
+                if !w.released(i, j) { w.bots[j].b.p = corner; w.bots[j].b.vel = v(0., 0.) }
+                if w.bots[i].b.p.x < 0. { w.bots[i].b.p = own(side, v(8., R + 0.9)) }
+                w.bots[j].job = Some(Job { act: AMP_, target: 0, p: own(1 - side, AMP), aux: v(0., 0.), prob: 1., left: 1., working: false, since: 1. });
+                w.bots[i].job = Some(Job { act: DEFEND, target: 0, p: corner, aux: v(0., 0.), prob: 1., left: 0., working: false, since: 1. });
+                w.step();
+                counted = counted.max(w.pin[i][j].0);
+                if w.released(i, j) { parted = parted.max(w.bots[i].b.p.dist(w.bots[j].b.p)) }
+            }
+            println!("count {counted:.2}, parted {parted:.2} m, {:?}", w.press.tally.releases);
+            assert!(w.press.tally.releases[side] >= 1 && counted > 3. && counted < 5. && parted > 1.2);
+            assert_eq!(w.stats.fouls[side][4], 0);
+        }
+    }
+    /// One 7 m pass with one opponent at a given place along and beside the lane. Returns whether it was touched and
+    /// where the note came down.
+    fn one_pass(side: usize, along: f64, beside: f64, tall: bool, block: f64) -> (bool, sim_core::V) {
+        let c = Control::Manual(Style::Cycle);
+        let mut w = pressed([&c, &c], 620004, Pressure { block, ..Pressure::CENTRE });
+        w.set_clock(TELE);
+        for k in 0..6 {
+            w.bots[k].job = None;
+            w.bots[k].b.p = v(-50., -50. * k as f64);
+            w.bots[k].stage = Some((3, 0));
+            w.bots[k].down = 1e9
+        }
+        let (i, o) = (side * 3, (1 - side) * 3);
+        let (from, to) = (own(side, v(9.5, 1.5)), own(side, v(2.5, 1.5)));
+        w.bots[i].b.p = from;
+        w.bots[o].b.p = own(side, v(9.5 - along, 1.5 + beside));
+        w.bots[o].s.tall = tall;
+        let n = w.bots[i].note.take().unwrap();
+        let air = 7. / PASS_V + SETTLE;
+        w.passer[n] = Some(i);
+        w.notes[n] = Note::Pass { t: w.t() + air, to, aim: to };
+        w.launched(n, from, to, air);
+        for _ in 0..60 { w.step() }
+        let Note::Floor(p) = w.notes[n] else { panic!("{:?}", w.notes[n]) };
+        assert_eq!(w.press.tally.touched[1 - side], [0; 2]);
+        (w.press.tally.touched[side][0] == 1, own(side, p))
+    }
+    #[test]
+    fn passes_can_be_blocked_low_but_not_over_the_top() {
+        let air = 7. / PASS_V + SETTLE;
+        assert!((height(0., air) - 0.5).abs() < 1e-9 && height(air, air).abs() < 1e-9);
+        assert!((1.8..2.2).contains(&(0..100).map(|k| height(k as f64 * air / 100., air)).fold(0., f64::max)));
+        for side in 0..2 {
+            for (along, beside, tall, hit) in [(1.0, 0., true, true), (3.5, 0., true, false), (6.2, 0., true, true),
+                (1.0, 0., false, false), (6.8, 0., false, true), (3.5, 0., false, false), (1.5, 0., false, false), (1.0, 0.9, true, false)] {
+                let (touched, p) = one_pass(side, along, beside, tall, 1.);
+                assert_eq!(touched, hit, "side {side} along {along} beside {beside} tall {tall}");
+                if hit { assert!(p.dist(v(9.5 - along, 1.5)) < 1.9, "dropped at {p:?}") } else { assert!(p.dist(v(2.5, 1.5)) < 1e-9) }
+                assert!(!one_pass(side, along, beside, tall, 0.).0);
+            }
+        }
+        // Share of passes that cross a robot standing anywhere in the lane, before the chance `block`.
+        for tall in [true, false] {
+            let n = 400;
+            let hit = (0..n).filter(|k| one_pass(0, 0.9 + 6.1 * (*k as f64 + 0.5) / n as f64, 0.63 * ((k * 7 % 20) as f64 / 10. - 0.95), tall, 1.).0).count();
+            println!("tall {tall}: {:.3} of passes are low over a robot in the lane", hit as f64 / n as f64)
+        }
+    }
+    /// A note that comes to rest beside the dedicated defender is taken, and then played like any other.
+    #[test]
+    fn defender_takes_a_loose_note() {
+        let (a, b) = sides();
+        for side in 0..2 {
+            let c = if side == 0 { [&b, &a] } else { [&a, &b] };
+            let mut w = pressed(c, 620005, Pressure::CENTRE);
+            w.set_clock(TELE);
+            for k in 0..6 {
+                w.bots[k].job = None;
+                w.bots[k].b.p = v(-50., -50. * k as f64);
+                w.bots[k].stage = Some((3, 0));
+                w.bots[k].down = 1e9
+            }
+            // The defender is the alliance's weakest robot. It waits in the lane, with nobody near.
+            let i = (side * 3..side * 3 + 3).min_by(|&a, &b| {
+                let q = |j: usize| w.bots[j].s.range + w.bots[j].s.speed;
+                q(a).total_cmp(&q(b))
+            }).unwrap();
+            w.bots[i].b.p = own(1 - side, EXIT);
+            (w.bots[i].stage, w.bots[i].down, w.bots[i].note) = (None, 0., None);
+            w.bots[i].s.floor.1 = 1.;
+            let to = own(1 - side, EXIT + v(0., 0.9));
+            let n = w.notes.len();
+            w.notes.push(Note::Pass { t: w.t() + 0.05, to, aim: to });
+            w.passer.push(Some((1 - side) * 3));
+            let before = w.stats.theft[side];
+            for _ in 0..60 { w.step() }
+            assert!(w.stats.theft[side] == before + 1, "side {side}: {:?}", w.notes[n])
+        }
+    }
+    /// Development aid: the longest trips of defended cyclers.
+    #[test]
+    #[ignore]
+    fn look_at_long_trips() {
+        let (a, b) = sides();
+        for seed in 620500..620530 {
+            let mut w = pressed([&a, &b], seed, Pressure::CENTRE);
+            let mut shown = 0;
+            while w.tick < TICKS {
+                w.step();
+                for i in 0..3 {
+                    if let Some(j) = w.bots[i].job && !j.working && w.t() - j.since > 20. && w.tick % 20 == 0 && shown < 14 && !matches!(j.act, WAIT | CLIMB) {
+                        shown += 1;
+                        let d = (3..6).find(|&k| w.bots[k].job.is_some_and(|j| j.act == DEFEND)).unwrap_or(3);
+                        let (p, q) = (&w.bots[i].b, &w.bots[d].b);
+                        println!("{seed} {:.0} r{i} {} {:.0}s at {:.1},{:.1} v {:.1},{:.1} to {:.1},{:.1} | def {d} on {:?} at {:.1},{:.1} v {:.1},{:.1} free {} pin {:.1}", w.t(), NAMES[j.act], w.t() - j.since, p.p.x, p.p.y, p.vel.x, p.vel.y, j.p.x, j.p.y,
+                            w.bots[d].job.map(|j| (j.target, j.p.x as f32, j.p.y as f32)), q.p.x, q.p.y, q.vel.x, q.vel.y, w.released(d, i), w.pin[d][i].0)
+                    }
+                }
+            }
+        }
+    }
+}
