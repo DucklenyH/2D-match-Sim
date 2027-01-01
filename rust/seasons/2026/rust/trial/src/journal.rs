@@ -86,6 +86,47 @@ impl Journal {
     }
 }
 
+/// FIPS 180-4, so that `Get-FileHash` can confirm a source file.
+pub(crate) fn sha256(data: &[u8]) -> String {
+    let primes = || (2u32..).filter(|n| (2..*n).take_while(|d| d * d <= *n).all(|d| n % d != 0));
+    // First 32 bits of the fraction of a root, from integers: the floor of root(n) * 2^32.
+    let root = |n: u32, power: u32| {
+        let (mut lo, mut hi) = (0u128, 1u128 << 37);
+        while hi - lo > 1 {
+            let mid = (lo + hi) / 2;
+            // Cubes of 37-bit numbers fit in 128 bits.
+            if mid.pow(power) <= (n as u128) << (32 * power) { lo = mid } else { hi = mid }
+        }
+        lo as u32
+    };
+    let k: Vec<u32> = primes().take(64).map(|n| root(n, 3)).collect();
+    let mut h: Vec<u32> = primes().take(8).map(|n| root(n, 2)).collect();
+    let mut m = data.to_vec();
+    m.push(0x80);
+    while m.len() % 64 != 56 { m.push(0) }
+    m.extend((data.len() as u64 * 8).to_be_bytes());
+    for block in m.chunks_exact(64) {
+        let mut w: Vec<u32> = block.chunks_exact(4).map(|b| u32::from_be_bytes(b.try_into().unwrap())).collect();
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ w[i - 15] >> 3;
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ w[i - 2] >> 10;
+            w.push(w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1))
+        }
+        let mut v = h.clone();
+        for i in 0..64 {
+            let s1 = v[4].rotate_right(6) ^ v[4].rotate_right(11) ^ v[4].rotate_right(25);
+            let t1 = v[7].wrapping_add(s1).wrapping_add(v[4] & v[5] ^ !v[4] & v[6]).wrapping_add(k[i]).wrapping_add(w[i]);
+            let s0 = v[0].rotate_right(2) ^ v[0].rotate_right(13) ^ v[0].rotate_right(22);
+            let t2 = s0.wrapping_add(v[0] & v[1] ^ v[0] & v[2] ^ v[1] & v[2]);
+            v.rotate_right(1);
+            v[4] = v[4].wrapping_add(t1);
+            v[0] = t1.wrapping_add(t2)
+        }
+        h.iter_mut().zip(v).for_each(|(h, v)| *h = h.wrapping_add(v))
+    }
+    h.iter().map(|x| format!("{x:08x}")).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,6 +148,12 @@ mod tests {
     fn refused(f: impl FnOnce()) -> String {
         let e = catch_unwind(AssertUnwindSafe(f)).expect_err("accepted");
         e.downcast_ref::<String>().cloned().unwrap_or_default()
+    }
+
+    #[test]
+    fn sha256_matches_the_standard() {
+        assert_eq!(sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(sha256(b""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
     }
 
     #[test]
