@@ -70,3 +70,7 @@ Panel 975000-975399, played once. Fixture intervals per pair, t interval over th
 - This is a taught strategy. No coach found it alone.
 
 Files: `simulation-results/studies/crescendo-4-feeding/part-b/tables-climb.txt` (SHA-256 `b79865fb657ad835...`), `climb-normal.json` (`cec8be6386d1273d...`), `inputs.sha256`.
+
+**Against real matches** (score breakdowns in `CRESCENDO.md`): Einstein alliances had 1.80 robots on stage and 0.37 traps per match, division playoffs 1.75 and 0.45. So the taught coaches climb a little
+more than real alliances, and the others, which never climb, miss something real teams do. Our coaches still never trap. At 5 points each, real rates would be worth about 2 points per match before
+the time it costs. That has not been tested.
