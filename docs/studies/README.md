@@ -18,7 +18,7 @@ A panel is played only by its own study, after its protocol is committed. Traine
 | 983000-983399 | Rebuilt | [Climb](climb.md) | **Used 2027-01-01** |
 | 985000-985399 | Rebuilt | [Wheel-lock sensitivity](small-checks.md) | **Used 2027-01-01** |
 | 988000-988399 | Crescendo | [Feeding plan, hand-made](crescendo-4-feeding.md) | **Used 2027-01-01** |
-| 989000-989399 | Crescendo | [Feeding plan, trained](crescendo-4-feeding.md) | Unopened |
+| 989000-989399 | Crescendo | [Feeding plan, trained](crescendo-4-feeding.md) | Used 2027-01-01 |
 | 990000-990199 | Crescendo | [Feed or cycle switch](crescendo-5-switch.md) | **Used 2027-01-01** |
 | 991000-991399 | Rebuilt | [Holding the rival zone](rebuilt-3-zone.md) | Used 2027-01-01 |
 | 992000-992399 | Crescendo | [Practice opponents](practice-opponents.md) | Unopened |
