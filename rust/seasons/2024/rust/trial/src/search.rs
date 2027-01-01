@@ -15,7 +15,8 @@ impl Arm {
 }
 pub const WIDTH: usize = 3 * MEASURES;
 pub type Behaviour = [f64; WIDTH];
-/// Full scale of each measure. Fixed in advance, the same for both arms.
+/// Full scale of each measure. Fixed in advance, the same for both arms. More than 1.25 times it counts as that, so that no single
+/// runaway count decides what is different.
 const SCALE: [f64; MEASURES] = [1., 1., 1., 12., 12., 12., 8., 10., 10., 40., 25., 5., 1., 1.];
 
 // ---- Drawing programs --------------------------------------------------------------------------------------------------
@@ -48,7 +49,7 @@ fn chain(r: &mut Random) -> Chain {
 }
 /// Every command of the arm with the same chance.
 fn command(arm: Arm, r: &mut Random) -> Cmd {
-    let k = r.index(if arm == Arm::Hybrid { 14 } else { 15 });
+    let k = r.index(15);
     match k {
         0 => Cmd::Floor { share: coin(r, 0.5) },
         1 => Cmd::Source,
@@ -58,21 +59,21 @@ fn command(arm: Arm, r: &mut Random) -> Cmd {
         5 => Cmd::Climb(chain(r)),
         6 => Cmd::Trap(chain(r)),
         7 => Cmd::Park,
+        8 => Cmd::Defend(foe(r)),
         _ if arm == Arm::Hybrid => match k {
-            8 => Cmd::Go(place(arm, r)),
-            9 => Cmd::Stay(place(arm, r)),
-            10 => Cmd::Take { at: place(arm, r), r: uni(r, 0.5, 6.) },
-            11 => Cmd::Release { to: place(arm, r), legal: coin(r, 0.5) },
-            12 => Cmd::ShootHere,
+            9 => Cmd::Go(place(arm, r)),
+            10 => Cmd::Stay(place(arm, r)),
+            11 => Cmd::Take { at: place(arm, r), r: uni(r, 0.5, 6.) },
+            12 => Cmd::Release { to: place(arm, r), legal: coin(r, 0.5) },
+            13 => Cmd::ShootHere,
             _ => Cmd::Contest(foe(r)),
         },
-        8 => Cmd::Near(r.index(NEAR.len())),
-        9 => Cmd::Far(r.index(FAR.len())),
-        10 => Cmd::PassTo(r.index(LANDINGS.len())),
-        11 => Cmd::Meet(r.index(LANDINGS.len())),
-        12 => Cmd::WaitAt(r.index(WAITS.len())),
-        13 => Cmd::Block(r.index(BLOCKS.len())),
-        _ => Cmd::Defend(r.index(3)),
+        9 => Cmd::Near(r.index(NEAR.len())),
+        10 => Cmd::Far(r.index(FAR.len())),
+        11 => Cmd::PassTo(r.index(LANDINGS.len())),
+        12 => Cmd::Meet(r.index(LANDINGS.len())),
+        13 => Cmd::WaitAt(r.index(WAITS.len())),
+        _ => Cmd::Block(r.index(BLOCKS.len())),
     }
 }
 fn cond(arm: Arm, r: &mut Random) -> Cond {
@@ -109,11 +110,29 @@ fn high(r: &mut Random) -> Option<High> {
     coin(r, 0.8).then(|| High { from: uni(r, 2., 20.), chain: if coin(r, 0.5) { None } else { Some(r.index(3)) } })
 }
 fn feed(arm: Arm, r: &mut Random) -> Option<Feed> {
-    (arm == Arm::Hybrid && coin(r, 0.5)).then(|| Feed { keep: 1 + r.index(4), until: uni(r, 0., 135.) })
+    ((arm == Arm::Hybrid || physics().ground >= 0.) && coin(r, 0.5)).then(|| Feed { keep: 1 + r.index(4), until: uni(r, 0., 135.) })
 }
 pub fn random(arm: Arm, r: &mut Random) -> Alliance {
     Alliance { robots: std::array::from_fn(|_| program(arm, r)), shared: std::array::from_fn(|_| anywhere(r)),
         amplify: amplify(r), high: high(r), feed: feed(arm, r) }
+}
+
+impl Alliance {
+    /// The same plan with every step that the arm does not have replaced by a random one of the arm.
+    pub fn within(&self, arm: Arm, r: &mut Random) -> Self {
+        let mut a = self.clone();
+        if arm == Arm::Hybrid { return a }
+        let known = |p: &Place| matches!(p, Place::Known(_));
+        let mut cond = |c: &mut Option<Cond>| if let Some(Cond { test: Test::Within { of, .. }, .. }) = c && !known(of) { *of = Place::Known(r.index(KNOWN)) };
+        for b in a.robots.iter_mut().flat_map(|p| &mut p.blocks) {
+            cond(&mut b.from);
+            for s in &mut b.steps { cond(&mut s.only_if); cond(&mut s.until) }
+        }
+        for s in a.robots.iter_mut().flat_map(|p| &mut p.blocks).flat_map(|b| &mut b.steps) {
+            if matches!(s.cmd, Cmd::Go(_) | Cmd::Stay(_) | Cmd::Take { .. } | Cmd::Release { .. } | Cmd::ShootHere | Cmd::Contest(_)) { s.cmd = command(arm, r) }
+        }
+        a
+    }
 }
 
 // ---- Changing programs -------------------------------------------------------------------------------------------------
@@ -159,7 +178,7 @@ fn nudge_cmd(arm: Arm, r: &mut Random, c: Cmd) -> Cmd {
         Cmd::Meet(_) => Cmd::Meet(r.index(LANDINGS.len())),
         Cmd::WaitAt(_) => Cmd::WaitAt(r.index(WAITS.len())),
         Cmd::Block(_) => Cmd::Block(r.index(BLOCKS.len())),
-        Cmd::Defend(_) => Cmd::Defend(r.index(3)),
+        Cmd::Defend(_) => Cmd::Defend(foe(r)),
         Cmd::Source | Cmd::Amp | Cmd::Park | Cmd::ShootHere => command(arm, r),
     }
 }
@@ -242,8 +261,8 @@ fn mutate(arm: Arm, r: &mut Random, a: &Alliance, donor: &Alliance, single: bool
 
 // ---- Playing -----------------------------------------------------------------------------------------------------------
 
-/// What a run is scored on. `Meet` is the planted test task: 1 point per second with two robots inside two hidden circles at
-/// the same time, minus half a point per second with only one of the circles occupied. Nothing else counts there.
+/// What a run is scored on. `Meet` is the planted test task: 1 point per second with a robot standing still in each of two
+/// hidden circles, minus one per second with a robot standing in only one of them. Nothing else counts there.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Goal { Match, Meet { a: V, b: V, r: f64 } }
 impl Goal {
@@ -252,7 +271,7 @@ impl Goal {
         loop {
             let (a, b) = (anywhere(&mut r), anywhere(&mut r));
             let f = &maps()[1].field;
-            if a.dist(b) > 6. && f.clear(a, R) && f.clear(b, R) { return Goal::Meet { a, b, r: 1.5 } }
+            if a.dist(b) > 6. && f.clear(a, R) && f.clear(b, R) { return Goal::Meet { a, b, r: 2.5 } }
         }
     }
 }
@@ -284,8 +303,8 @@ pub fn duel(goal: Goal, a: &Control, b: &Control, seed: u32) -> (f64, Behaviour)
                 while w.tick < TICKS {
                     w.step();
                     if w.tick % 5 == 0 {
-                        let on = |p: V| w.bots[side * 3..side * 3 + 3].iter().any(|k| k.b.p.dist(own(side, p)) < r);
-                        m += match (on(a), on(b)) { (true, true) => 1., (false, false) => 0., _ => -0.5 } * 5. * DT / 2.;
+                        let on = |p: V| w.bots[side * 3..side * 3 + 3].iter().any(|k| k.b.p.dist(own(side, p)) < r && k.b.vel.len() < 0.3);
+                        m += match (on(a), on(b)) { (true, true) => 1., (false, false) => 0., _ => -1. } * 5. * DT / 2.;
                     }
                 }
                 w
@@ -304,7 +323,7 @@ pub fn apart(a: &Behaviour, b: &Behaviour) -> f64 {
     let mut d = [[0.; 3]; 3];
     for (i, row) in d.iter_mut().enumerate() {
         for (j, x) in row.iter_mut().enumerate() {
-            for k in 0..MEASURES { *x += ((a[i * MEASURES + k] - b[j * MEASURES + k]) / SCALE[k]).powi(2) }
+            for k in 0..MEASURES { let f = |x: f64| (x / SCALE[k]).min(1.25); *x += (f(a[i * MEASURES + k]) - f(b[j * MEASURES + k])).powi(2) }
         }
     }
     ORDERS.iter().map(|o| d[0][o[0]] + d[1][o[1]] + d[2][o[2]]).fold(f64::INFINITY, f64::min).sqrt()
@@ -348,13 +367,21 @@ pub struct Settings {
     pub cells: usize,
     pub single: bool,
     pub physics: Physics,
+    /// Start from variants of these plans instead of random ones, for refits after the main run.
+    #[serde(default)]
+    pub from: Vec<Alliance>,
+    /// Two of the eight opponents always come from these, if any.
+    #[serde(default)]
+    pub rivals: Vec<Alliance>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct Run { set: Settings, rng: u32, next: u32, played: u64, epoch: usize, hall: Vec<Alliance>, archive: Vec<Elite>, curve: Vec<serde_json::Value>, reach: f64 }
 
 const PANEL: usize = 8;
-const LADDER: [usize; 3] = [4, 12, 32];
+const LADDER: [usize; 3] = [4, 16, 32];
 const BATCH: usize = 96;
+/// Plans at the top that always have the full ladder, and the number of finalists.
+const FINAL: usize = 12;
 /// Fixtures of the reference curve. The reference never plays in the search.
 const MONITOR: u32 = 653000;
 
@@ -385,8 +412,20 @@ fn ranked(a: &[Elite]) -> Vec<usize> {
     o.sort_by(|&i, &j| a[j].safe().total_cmp(&a[i].safe()).then(a[i].id.cmp(&a[j].id)));
     o
 }
-/// Keeps the archive at its size: of the two most alike plans the weaker one goes.
-fn trim(a: &mut Vec<Elite>, cells: usize, reach: &mut f64) {
+/// Ranks until the first `n` all have the full ladder behind them, so that nobody leads on a few lucky matches.
+fn settle(a: &mut [Elite], e: &Epoch, n: usize) -> u64 {
+    let mut games = 0;
+    loop {
+        let o = ranked(a);
+        let need: Vec<bool> = { let mut v = vec![false; a.len()]; o.iter().take(n).for_each(|&k| v[k] = a[k].m.len() < LADDER[2]); v };
+        if !need.contains(&true) { return games }
+        games += a.par_iter_mut().zip(need).map(|(a, on)| if on { e.extend(a, LADDER[2]) } else { 0 }).sum::<u64>();
+    }
+}
+/// Keeps the archive at its size: of the two most alike plans the weaker one goes, judged on the same fixtures, and on all of them
+/// unless it is clearly behind earlier.
+fn trim(a: &mut Vec<Elite>, cells: usize, reach: &mut f64, e: Option<&Epoch>) -> u64 {
+    let mut games = 0;
     while a.len() > cells {
         let (d, i, j) = (0..a.len()).into_par_iter().map(|i| {
             let mut best = (f64::INFINITY, i, i);
@@ -394,10 +433,18 @@ fn trim(a: &mut Vec<Elite>, cells: usize, reach: &mut f64) {
             best
         }).min_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1))).unwrap();
         *reach = reach.max(d);
+        if let Some(e) = e {
+            for (to, slack) in [(LADDER[1], 8.), (LADDER[2], 3.)] {
+                let n = a[i].m.len().min(a[j].m.len());
+                if n >= to || (a[i].mean(n) - a[j].mean(n)).abs() > slack { continue }
+                for k in [i, j] { games += e.extend(&mut a[k], to) }
+            }
+        }
         let n = a[i].m.len().min(a[j].m.len());
         let out = if a[i].mean(n) < a[j].mean(n) { i } else { j };
         a.swap_remove(out);
     }
+    games
 }
 fn save(path: &Path, text: String) {
     let t = path.with_extension("tmp");
@@ -424,7 +471,8 @@ pub fn search(dir: &str, set: Settings) {
         fs::write(&log, keep).unwrap()
     }
     let clock = std::time::Instant::now();
-    let reference = Control::Manual(Style::Cycle);
+    // Two fixed references, for the curve only.
+    let reference = [Control::Manual(Style::Cycle), crate::tools::load("loops").unwrap()];
     while run.epoch < set.epochs {
         let mut r = Random(run.rng);
         let mut lines = String::new();
@@ -438,10 +486,17 @@ pub fn search(dir: &str, set: Settings) {
             let get = |k: usize| run.archive[o[k.min(o.len() - 1)]].plan.clone();
             let mut pick = vec![get(0), get(1), get(r.index(half)), run.hall[r.index(run.hall.len())].clone(),
                 get(2), get(3), get(r.index(half)), run.hall[r.index(run.hall.len())].clone()];
-            Epoch { goal: set.goal, first, panel: pick.drain(..).map(|a| control(&a)).collect() }
+            Epoch { goal: set.goal, first, panel: { for (k, slot) in [2, 6].into_iter().enumerate() { if !set.rivals.is_empty() { pick[slot] = set.rivals[(run.epoch * 2 + k) % set.rivals.len()].clone() } } pick.drain(..).map(|a| control(&a)).collect() } }
         };
         if run.epoch == 0 {
-            let plans: Vec<Alliance> = (0..set.start).map(|_| random(set.arm, &mut r)).collect();
+            let plans: Vec<Alliance> = if set.from.is_empty() { (0..set.start).map(|_| random(set.arm, &mut r)).collect() } else {
+                let n = set.from.len();
+                (0..set.start).map(|k| {
+                    let base = set.from[k % n].within(set.arm, &mut r);
+                    let donor = set.from[r.index(n)].within(set.arm, &mut r);
+                    if k < n { base } else { mutate(set.arm, &mut r, &base, &donor, false).0 }
+                }).collect()
+            };
             save(&dir.join("start.json"), serde_json::to_string(&plans).unwrap());
             let played: Vec<_> = plans.par_iter().map(|p| e.play(p, 0, LADDER[0])).collect();
             run.played += 2 * (LADDER[0] * plans.len()) as u64;
@@ -453,7 +508,7 @@ pub fn search(dir: &str, set: Settings) {
             }
             // The planted task must not be solved by a lucky start.
             if set.goal != Goal::Match { run.archive.retain(|e| e.mean(LADDER[0]) <= 0.) }
-            trim(&mut run.archive, set.cells, &mut run.reach);
+            trim(&mut run.archive, set.cells, &mut run.reach, None);
         } else {
             // Old results do not linger: everything is played again against the new panel.
             for (n, to) in LADDER.into_iter().enumerate() {
@@ -467,6 +522,10 @@ pub fn search(dir: &str, set: Settings) {
                     e.extend(a, to)
                 }).sum::<u64>();
             }
+            run.played += settle(&mut run.archive, &e, FINAL);
+            // The weakest third makes room, or a few cells would hold all the play and the rest stay idle for ever.
+            let keep: std::collections::BTreeSet<u32> = ranked(&run.archive).into_iter().take((set.cells * 2).div_ceil(3)).map(|k| run.archive[k].id).collect();
+            run.archive.retain(|a| keep.contains(&a.id));
             run.reach = 0.;
             if run.archive.len() == set.cells {
                 run.reach = (0..run.archive.len()).into_par_iter().map(|i| (i + 1..run.archive.len())
@@ -509,7 +568,10 @@ pub fn search(dir: &str, set: Settings) {
                 run.played += kids.par_iter_mut().zip(&on).map(|(k, on)| if on.is_some() { e.extend(k, to) } else { 0 }).sum::<u64>();
                 run.played += run.archive.par_iter_mut().zip(need).map(|(a, on)| if on { e.extend(a, to) } else { 0 }).sum::<u64>();
             }
+            // To open a new cell a plan must be better than the weakest quarter on the first fixtures.
+            let bar = { let mut v: Vec<f64> = run.archive.iter().map(|a| a.mean(LADDER[0])).collect(); v.sort_by(f64::total_cmp); v[v.len() / 4] };
             for k in kids {
+                if k.mean(LADDER[0]) < bar { continue }
                 let (d, i) = home(&k, &run.archive);
                 let n = k.m.len().min(run.archive[i].m.len());
                 let fresh = d > run.reach && !set.single;
@@ -521,18 +583,16 @@ pub fn search(dir: &str, set: Settings) {
                 lines.push('\n');
                 if wins { run.archive[i] = k } else { run.archive.push(k) }
             }
-            trim(&mut run.archive, set.cells, &mut run.reach);
+            run.played += trim(&mut run.archive, set.cells, &mut run.reach, Some(&e));
         }
         // The leader of the epoch, and its margin against the fixed reference.
-        let o = ranked(&run.archive);
-        run.played += run.archive.par_iter_mut().enumerate().map(|(k, a)| if o[..o.len().min(8)].contains(&k) { e.extend(a, LADDER[2]) } else { 0 }).sum::<u64>();
+        run.played += settle(&mut run.archive, &e, FINAL);
         let top = &run.archive[ranked(&run.archive)[0]];
         run.hall.push(top.plan.clone());
         let c = control(&top.plan);
-        let m: Vec<f64> = (0..40).into_par_iter().map(|k| duel(Goal::Match, &c, &reference, MONITOR + k).0).collect();
-        let (mean, ci) = crate::play::interval(&m);
+        let [(mean, ci), (loops, ci2)] = [0, 1].map(|n| crate::play::interval(&(0..40).into_par_iter().map(|k| duel(Goal::Match, &c, &reference[n], MONITOR + k).0).collect::<Vec<f64>>()));
         let row = serde_json::json!({"epoch": run.epoch, "games": run.played, "seconds": clock.elapsed().as_secs_f64(), "leader": top.id, "leader_mean": top.mean(usize::MAX),
-            "v_cycle": mean, "ci95": ci, "cells": run.archive.len(), "reach": run.reach, "changed": lines.lines().count()});
+            "v_cycle": mean, "ci95": ci, "v_loops": loops, "ci95_loops": ci2, "cells": run.archive.len(), "reach": run.reach, "changed": lines.lines().count()});
         println!("{row}");
         run.curve.push(row);
         run.rng = r.0;
@@ -542,11 +602,45 @@ pub fn search(dir: &str, set: Settings) {
         save(&state, serde_json::to_string(&run).unwrap());
     }
     let o = ranked(&run.archive);
-    let best: Vec<&Elite> = o.iter().take(12).map(|&k| &run.archive[k]).collect();
+    let best: Vec<&Elite> = o.iter().take(FINAL).map(|&k| &run.archive[k]).collect();
     save(&dir.join("finalists.json"), serde_json::to_string_pretty(&best).unwrap())
 }
 pub fn archive(dir: &str) -> Vec<Elite> {
     let r: Run = serde_json::from_str(&fs::read_to_string(Path::new(dir).join("state.json")).unwrap()).unwrap();
     let o = ranked(&r.archive);
     o.into_iter().map(|k| r.archive[k].clone()).collect()
+}
+
+/// How much of an archive is play: plans that beat three parked robots and the plain loops on fixed fixtures, and how far apart
+/// the best ones are. Also how many cells of a partition cut from the random start alone the same plans would fill.
+pub fn spread(dir: &str) -> serde_json::Value {
+    let a = archive(dir);
+    let refs = ["idle", "loops"].map(|n| crate::tools::load(n).unwrap());
+    let m: Vec<[f64; 2]> = a.par_iter().map(|e| {
+        let c = control(&e.plan);
+        [0, 1].map(|k| (0..8).map(|n| duel(Goal::Match, &c, &refs[k], MONITOR + 100 + n).0).sum::<f64>() / 8.)
+    }).collect();
+    let mut good: Vec<usize> = (0..a.len()).collect();
+    good.sort_by(|&i, &j| m[j][1].total_cmp(&m[i][1]));
+    let mut d: Vec<f64> = vec![];
+    let top = &good[..good.len().min(50)];
+    for (k, &i) in top.iter().enumerate() { for &j in &top[k + 1..] { d.push(apart(&a[i].x, &a[j].x)) } }
+    d.sort_by(f64::total_cmp);
+    let text = fs::read_to_string(Path::new(dir).join("start-played.json")).unwrap();
+    let start: Vec<(Vec<f64>, Vec<f64>)> = serde_json::from_str(&text).unwrap();
+    let mut centres: Vec<Behaviour> = vec![start[0].1.clone().try_into().unwrap()];
+    let all: Vec<Behaviour> = start.iter().map(|s| s.1.clone().try_into().unwrap()).collect();
+    let mut gap: Vec<f64> = all.iter().map(|x| apart(x, &centres[0])).collect();
+    while centres.len() < 300.min(all.len()) {
+        let k = (0..all.len()).max_by(|&i, &j| gap[i].total_cmp(&gap[j])).unwrap();
+        centres.push(all[k]);
+        for (g, x) in gap.iter_mut().zip(&all) { *g = g.min(apart(x, &all[k])) }
+    }
+    let cell = |x: &Behaviour| (0..centres.len()).min_by(|&i, &j| apart(x, &centres[i]).total_cmp(&apart(x, &centres[j]))).unwrap();
+    let count = |it: &[usize]| it.iter().map(|&i| cell(&a[i].x)).collect::<std::collections::BTreeSet<_>>().len();
+    let beat: Vec<usize> = (0..a.len()).filter(|&i| m[i][0] > 0.).collect();
+    serde_json::json!({"plans": a.len(), "beat idle": beat.len(), "within 30 of the loops": m.iter().filter(|x| x[1] > -30.).count(), "beat the loops": m.iter().filter(|x| x[1] > 0.).count(),
+        "v loops, best first": good.iter().step_by(5).map(|&i| m[i][1].round()).collect::<Vec<_>>(),
+        "distance within the best 50, p10 p50 p90": ([0.1f64, 0.5, 0.9].iter().map(|p| (d[((d.len() - 1) as f64 * p) as usize] * 100.).round() / 100.).collect::<Vec<_>>()),
+        "300 cells cut from the random start: filled by plans that beat idle": count(&beat), "filled by the best 50": count(top)})
 }

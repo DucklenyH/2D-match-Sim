@@ -86,6 +86,10 @@ fn base(name: &str) -> Control {
         }
     }
 }
+/// `from=prog:A@0,prog:B@1` and `rivals=...` of a refit.
+fn plans(a: &[String], key: &str) -> Vec<program::Alliance> {
+    a.iter().filter_map(|x| x.strip_prefix(key)).flat_map(|x| x.split(',')).map(|n| match load(n) { Control::Program(a) => *a, _ => panic!("{n} is not a program") }).collect()
+}
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let num = |k: usize, d: u32| a.get(k).map_or(d, |x| x.parse().expect("number"));
@@ -133,9 +137,11 @@ fn main() {
         Some("search") => {
             let has = |x: &str| a[9..].iter().any(|y| y == x);
             search::search(&a[8], search::Settings { arm: search::Arm::read(&a[1]), seed: num(2, 1), first_fixture: num(3, 0), goal: if has("meet") { search::Goal::planted(num(2, 1)) } else { search::Goal::Match },
-                games: num(4, 0) as u64, epochs: num(5, 20) as usize, cells: num(6, 200) as usize, start: num(7, 2000) as usize, single: has("single"), physics: *physics() })
+                games: num(4, 0) as u64, epochs: num(5, 20) as usize, cells: num(6, 200) as usize, start: num(7, 2000) as usize, single: has("single"), physics: *physics(),
+                from: plans(&a[9..], "from="), rivals: plans(&a[9..], "rivals=") })
         }
         Some("behave") => println!("{:#}", tools::behaviour(&load(&a[1]), &load(&a[2]), num(3, 1), num(4, 60))),
+        Some("spread") => println!("{:#}", search::spread(&a[1])),
         Some("numbers") => println!("{:#}", tools::numbers()),
         _ => println!("search H|F seed first-fixture games epochs cells start dir [meet] [single] | behave A B seed pairs | numbers | trace A B seed | versus A B seed pairs | profile A B seed pairs | train out seed generations population pairs [start] | pressure seed pairs"),
     }

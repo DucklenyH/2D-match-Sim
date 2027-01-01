@@ -745,7 +745,7 @@ mod programs {
 
     fn step(cmd: Cmd) -> Step { Step { cmd, only_if: None, until: None, limit: 60. } }
     fn team(first: Vec<Step>) -> Alliance {
-        let rest = |start| tools::idle(start, Key::Slot);
+        let rest = |start| Program { start, key: Key::Slot, blocks: vec![Block { from: None, steps: vec![step(Cmd::Stay(Place::By(Anchor::Me, V::ZERO)))] }] };
         Alliance { robots: [Program { start: 0, key: Key::Slot, blocks: vec![Block { from: None, steps: first }] }, rest(1), rest(3)],
             shared: [v(4., 2.), v(8., 4.), v(12., 6.)], amplify: None, high: None, feed: None }
     }
@@ -772,6 +772,74 @@ mod programs {
             let mut w = set([&c, &o], 3);
             run(&mut w, 6.);
             assert!(w.bots[0].b.p.dist(want) < 0.25, "{place:?}: {:?}", w.bots[0].b.p);
+        }
+    }
+    #[test]
+    fn a_robot_that_holds_its_place_comes_back() {
+        let (c, o) = (hold(team(vec![step(Cmd::Stay(Place::By(Anchor::Me, V::ZERO)))])), hold(team(vec![step(Cmd::Stay(Place::By(Anchor::Me, V::ZERO)))])));
+        let mut w = set([&c, &o], 3);
+        run(&mut w, 1.);
+        w.bots[0].b.p = v(8.6, 6.1);
+        run(&mut w, 2.);
+        assert!(w.bots[0].b.p.dist(v(7.2, 6.8)) < 0.25, "{:?}", w.bots[0].b.p);
+    }
+    #[test]
+    fn nothing_is_handled_on_the_way_down() {
+        let o = hold(team(vec![step(Cmd::Stay(Place::By(Anchor::Me, V::ZERO)))]));
+        let c = hold(team(vec![Step { until: Some(Cond { not: false, test: Test::TimeLeft(110.) }), ..step(Cmd::Climb(Chain::Nearest)) }, step(Cmd::Release { to: Place::At(v(9., 2.)), legal: true })]));
+        let mut w = set([&c, &o], 4);
+        while w.rem() > 110. { w.step() }
+        assert!(w.bots[0].stage.is_some() && w.bots[0].note.is_some());
+        run(&mut w, DOWN - 0.1);
+        assert!(w.bots[0].note.is_some());
+        run(&mut w, 4.);
+        assert!(w.bots[0].note.is_none());
+    }
+    #[test]
+    fn the_fixed_arm_has_no_generic_step() {
+        let mut r = Random(5);
+        for _ in 0..200 {
+            let a = search::random(search::Arm::Hybrid, &mut r).within(search::Arm::Fixed, &mut r);
+            let text = serde_json::to_string(&a.robots).unwrap();
+            assert!(a.valid() && ["Go", "Stay", "Take", "Release", "ShootHere", "Contest", "At", "By", "Between"].iter().all(|w| !text.contains(&format!("\"{w}\""))), "{text}");
+        }
+    }
+    #[test]
+    #[ignore]
+    fn look_at_the_source() {
+        let (c, o) = (hold(team(vec![step(Cmd::Source), step(Cmd::Go(Place::At(v(11.2, 1.6))))])), hold(team(vec![step(Cmd::Stay(Place::By(Anchor::Me, V::ZERO)))])));
+        let mut w = set([&c, &o], 3);
+        w.bots[0].b.p = v(8.2, 1.6);
+        let n = w.bots[0].note.take().unwrap();
+        w.notes[n] = Note::Scored;
+        for k in 0..90 { w.step(); if k % 2 == 0 { let b = &w.bots[0]; println!("{:.2} at {:.2} {:.2} v {:.2} job {:?} note {:?}", w.t(), b.b.p.x, b.b.p.y, b.b.vel.len(), b.job.map(|j| (j.act, j.p, j.working)), b.note) } }
+        for l in w.trace.as_ref().unwrap().iter().filter(|l| l.1 == 0) { println!("{l:?}") }
+    }
+    #[test]
+    #[ignore]
+    fn look_at_a_thief() {
+        let (c, o) = (tools::load("prog:C:/Users/consp/.t3/worktrees/command-search/runs/dev/n-H/finalists.json").unwrap(), tools::load("loops").unwrap());
+        let mut w = World::new(draft(652101).map(|k| &ROSTER[k]), [&c, &o], 652101, false);
+        while w.t() < 42. {
+            w.step();
+            if w.t() > 28.8 && w.tick % 4 == 0 {
+                let at = own(1, CHUTE);
+                let near: Vec<String> = [0, 3, 4, 5].iter().map(|&i| { let b = &w.bots[i]; format!("{i}:{:.1}/{:.1}{}{}", b.b.p.dist(at), b.b.vel.len(), b.job.map_or("-".into(), |j| format!("{}{}", NAMES[j.act], if j.act == PICK { j.target } else { 0 })), if b.note.is_some() { "*" } else { "" }) }).collect();
+                let lie: Vec<String> = w.notes.iter().enumerate().filter_map(|(k, n)| match n { Note::Floor(a) if a.dist(at) < 3. => Some(format!("{k}@{:.1}", a.dist(at))), _ => None }).collect();
+                println!("{:.2} {} lie {:?}", w.t(), near.join("  "), lie);
+            }
+        }
+    }
+    #[test]
+    fn opponents_differ_only_in_speed_when_they_push() {
+        // Two robots of any two kinds meet head on: each is moved by the same amount.
+        let c = tools::load("idle").unwrap();
+        for (a, b) in [(0, 9), (3, 6), (5, 8)] {
+            let mut w = World::new([a, 1, 2, b, 4, 5].map(|k| &ROSTER[k]), [&c, &c], 1, false);
+            let (p, q) = (v(8., 1.5), v(8.6, 1.5));
+            for (i, x) in [(0, p), (3, q)] { w.bots[i].b.p = x; w.bots[i].b.vel = V::ZERO; w.bots[i].b.want = V::ZERO }
+            w.shove(0, 3, &maps()[0].field);
+            assert!((w.bots[0].b.p.dist(p) - w.bots[3].b.p.dist(q)).abs() < 1e-9);
         }
     }
     #[test]

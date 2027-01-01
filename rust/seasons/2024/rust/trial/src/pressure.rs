@@ -207,10 +207,11 @@ impl World<'_> {
         self.press.guard[i].free.is_some_and(|f| f.0 == j)
     }
     /// Where defender `i` should be to stop opponent `j`, and whether that means going into it.
-    pub fn intercept(&self, i: usize, j: usize) -> (V, bool) {
+    /// `plain`: no idea where the opponent is going, only where it is and how it moves.
+    pub fn intercept(&self, i: usize, j: usize, plain: bool) -> (V, bool) {
         let (me, s) = (&self.bots[i], self.view(j));
         let side = self.bots[j].side;
-        let wait = own(side, EXIT);
+        let wait = if plain { me.b.p } else { own(side, EXIT) };
         let slack = ROOM + self.press.guard[i].line;
         let barred = |p: V| to_zone(own(side, p)) < slack;
         if self.released(i, j) || barred(s.p) {
@@ -225,6 +226,10 @@ impl World<'_> {
                 away = aside * hand.signum() * away.len()
             }
             return (if away.len() < 2.2 { s.p + away.unit() * 2.4 } else { wait }, false);
+        }
+        if plain {
+            let ahead = (me.b.p.dist(s.p) / me.rated.speed).min(1.);
+            return (s.p + s.vel * ahead, true)
         }
         let mut route = Route::default();
         // With a note it is going to the speaker or the amp: whichever it is heading for.
@@ -280,7 +285,7 @@ impl World<'_> {
                 self.press.tally.releases[self.bots[i].side] += 1
             }
         }
-        self.intercept(i, j)
+        self.intercept(i, j, job.aux.y == 1.)
     }
     /// Two opponents meet. Like `Field::resolve`, but one that stands its ground gives way less.
     pub fn shove(&mut self, i: usize, j: usize, field: &Field) -> bool {
@@ -327,7 +332,7 @@ impl World<'_> {
             let low = height(a, f.air).min(height(b, f.air));
             for i in (0..6).map(|k| (by + k) % 6).skip(1) {
                 let o = &self.bots[i];
-                let tall = if o.s.tall { TALL } else { LOW };
+                let tall = if o.s.tall && !physics().level { TALL } else { LOW };
                 let hit = low < tall && line_hits(place(a), place(b), o.b.p, R + RING);
                 // A partner waiting at the landing lets the note come down.
                 if !hit || f.asked >> i & 1 == 1 || i / 3 == by / 3 && o.b.p.dist(aim) < 1.5 { continue }

@@ -53,6 +53,20 @@ pub struct Physics {
     /// Longest throw to the carpet in metres, and what is left of a shot behind a tall and behind a low opponent.
     pub pass_max: f64,
     pub shade: [f64; 2],
+    /// All robots count as low ones for touching a note in flight. `tall` then only decides where a robot can drive.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub level: bool,
+    /// What-if only: the first third pick of each side is a full-height blocker that no shot gets past.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub blocker: bool,
+    /// How near an opponent must be to stand in the way of a shot, in metres.
+    pub shade_reach: f64,
+    /// Seconds of slowed driving to collect a note at the source, where people then throw notes to the floor and nobody hands
+    /// any to a robot. Below 0: robots stop at the source and are handed a note, as before.
+    pub ground: f64,
+    /// Seconds of a whole trap try once lined up, climb included. 0: three seconds on top of the climb.
+    #[serde(skip_serializing_if = "zero")]
+    pub trap_time: f64,
     /// Defender, opposing traffic and touchable passes (`pressure.rs`).
     #[serde(skip_serializing_if = "Pressure::off")]
     pub pressure: Pressure,
@@ -68,11 +82,11 @@ impl Default for Physics {
 }
 impl Physics {
     pub const NORMAL: Physics = Physics { feed: FEED, scatter: 1., range: 0., aim: 1., speed: 1., mid_slow: 1., all_amp: false, roll: 0., bounce: 0., throw: 0.,
-        accel: 1., source: 1., amp_time: 1., climb_time: 1., floor: 0., trap: 0., pass_max: PASS_MAX, shade: [0.35, 0.7], pressure: Pressure::OFF };
+        accel: 1., source: 1., amp_time: 1., climb_time: 1., floor: 0., trap: 0., pass_max: PASS_MAX, shade: [0.35, 0.7], level: false, blocker: false, shade_reach: 1.5, ground: -1., trap_time: 0., pressure: Pressure::OFF };
 }
-const OPTIONS: [&str; 25] = ["TRIAL_FEED", "TRIAL_SCATTER", "TRIAL_RANGE", "TRIAL_AIM", "TRIAL_SPEED", "TRIAL_MID_SLOW", "TRIAL_ALL_AMP", "TRIAL_ROLL", "TRIAL_BOUNCE", "TRIAL_THROW",
+const OPTIONS: [&str; 30] = ["TRIAL_FEED", "TRIAL_SCATTER", "TRIAL_RANGE", "TRIAL_AIM", "TRIAL_SPEED", "TRIAL_MID_SLOW", "TRIAL_ALL_AMP", "TRIAL_ROLL", "TRIAL_BOUNCE", "TRIAL_THROW",
     "TRIAL_PRESSURE", "TRIAL_PRESSURE_REACT", "TRIAL_PRESSURE_HOLD", "TRIAL_PRESSURE_STAY", "TRIAL_PRESSURE_SLIP", "TRIAL_PRESSURE_BLOCK",
-    "TRIAL_ACCEL", "TRIAL_SOURCE", "TRIAL_AMP_TIME", "TRIAL_CLIMB_TIME", "TRIAL_FLOOR", "TRIAL_TRAP", "TRIAL_PASS_MAX", "TRIAL_SHADE_TALL", "TRIAL_SHADE_LOW"];
+    "TRIAL_ACCEL", "TRIAL_SOURCE", "TRIAL_AMP_TIME", "TRIAL_CLIMB_TIME", "TRIAL_FLOOR", "TRIAL_TRAP", "TRIAL_PASS_MAX", "TRIAL_SHADE_TALL", "TRIAL_SHADE_LOW", "TRIAL_SHADE_REACH", "TRIAL_GROUND", "TRIAL_TRAP_TIME", "TRIAL_LEVEL", "TRIAL_BLOCKER"];
 /// The name back if it looks like a physics option and would not be read as one.
 pub(crate) fn unknown_option(name: &str) -> Option<&str> {
     let big = name.to_uppercase();
@@ -107,15 +121,32 @@ pub fn physics() -> &'static Physics {
             trap: get("TRIAL_TRAP", 0.),
             pass_max: get("TRIAL_PASS_MAX", PASS_MAX),
             shade: [get("TRIAL_SHADE_TALL", 0.35), get("TRIAL_SHADE_LOW", 0.7)],
+            level: get("TRIAL_LEVEL", 0.) == 1.,
+            blocker: get("TRIAL_BLOCKER", 0.) == 1.,
+            shade_reach: get("TRIAL_SHADE_REACH", 1.5),
+            ground: get("TRIAL_GROUND", -1.),
+            trap_time: get("TRIAL_TRAP_TIME", 0.),
             pressure: Pressure::read(),
         };
-        assert!([p.accel, p.source, p.amp_time, p.climb_time].iter().all(|x| (0.2..=5.).contains(x)), "time and acceleration factors run from 0.2 to 5");
+        assert!([p.accel, p.source, p.amp_time].iter().all(|x| (0.2..=5.).contains(x)) && (0. ..=5.).contains(&p.climb_time), "time and acceleration factors run from 0.2 to 5");
         assert!((0. ..=16.).contains(&p.pass_max) && p.shade.iter().all(|x| (0. ..=1.).contains(x)), "TRIAL_PASS_MAX 0 to 16 m, TRIAL_SHADE_* 0 to 1");
         assert!((0. ..=3.).contains(&p.roll) && (0. ..=3.).contains(&p.bounce), "TRIAL_ROLL and TRIAL_BOUNCE run from 0 to 3 m");
         assert!((0. ..=15.).contains(&p.throw), "TRIAL_THROW runs from 0 to 15 s");
         assert!(p.mid_slow > 0. && p.mid_slow <= 1., "TRIAL_MID_SLOW runs from above 0 to 1");
         p
     })
+}
+/// Speed of slowed driving in metres per second (assumed: a careful creep, 40% of a strong robot's top speed).
+pub const CREEP: f64 = 2.;
+/// Where a note dropped through the source lands, in the own frame.
+pub const CHUTE: V = v(14.7, 1.3);
+pub fn at_chute(p: V) -> bool {
+    p.dist(CHUTE) < 1.5 || v(L - p.x, p.y).dist(CHUTE) < 1.5
+}
+/// Handling time of a climb with a trap.
+pub fn trap_left(climb: f64) -> f64 {
+    let t = physics().trap_time;
+    if t > 0. { t.max(climb) } else { climb + 3. }
 }
 /// Between the two wings. The same for both sides.
 pub fn midfield(p: V) -> bool {
@@ -296,7 +327,7 @@ pub struct Stats {
     pub longest: f64,
     pub partner: [u32; 2],
     pub opponent: [u32; 2],
-    pub fouls: [[u32; 7]; 2],
+    pub fouls: [[u32; 8]; 2],
     pub windows: [[u32; 2]; 2],
     pub theft: [u32; 2],
     pub passes_got: [u32; 2],
@@ -313,7 +344,7 @@ pub struct Stats {
     /// By robot, for describing behaviour: see `program::BEHAVIOUR`.
     pub behaviour: [[f64; program::MEASURES]; 6],
 }
-pub const FOUL: [&str; 7] = ["auto line", "source/amp", "podium", "stage", "pin", "closed source", "long throw"];
+pub const FOUL: [&str; 8] = ["auto line", "source/amp", "podium", "stage", "pin", "closed source or amp", "long throw", "long throw in auto"];
 
 pub struct World<'a> {
     pub tick: usize,
@@ -342,6 +373,7 @@ pub struct World<'a> {
     pub landing: [f64; 2],
     floor: Random,
     guard: [f64; 2],
+    guard_amp: [f64; 2],
     seen: [(f64, f64, f64); 2],
     control: [&'a Control; 2],
     run: [program::Crew; 2],
@@ -408,7 +440,7 @@ impl<'a> World<'a> {
             lit: [[false; 3]; 2], high: [3; 2], throw: [None; 2], human: [rng(21), rng(22)],
             lots: [rng(31), rng(32)], consult: [0.; 2],
             stats: Stats::default(), contact: [[-9.; 6]; 6], pin: [[(0., 0., V::ZERO); 6]; 6],
-            guard: [0.; 2], seen: [(0., 0., 0.); 2], control, run: Default::default(), quiet: false,
+            guard: [0.; 2], guard_amp: [0.; 2], seen: [(0., 0., 0.); 2], control, run: Default::default(), quiet: false,
             landing: [physics().roll, physics().bounce], floor: rng(51), pressure: physics().pressure, press: pressure::State::new(rng), trace: trace.then(Vec::new),
         };
         w.look();
@@ -505,9 +537,9 @@ impl<'a> World<'a> {
         if line_hits(q, SPEAKER, CORE, 0.45) && q.x > CORE.x {
             k *= 0.2
         }
-        for o in &self.bots {
-            if o.side != b.side && o.b.p.dist(p) < 1.5 && line_hits(p, own(b.side, SPEAKER), o.b.p, 0.4) {
-                k *= physics().shade[!o.s.tall as usize]
+        for (j, o) in self.bots.iter().enumerate() {
+            if o.side != b.side && o.b.p.dist(p) < physics().shade_reach && line_hits(p, own(b.side, SPEAKER), o.b.p, 0.4) {
+                k *= if physics().blocker && j % 3 == 2 { 0. } else { physics().shade[!o.s.tall as usize] }
             }
         }
         k
@@ -648,7 +680,7 @@ impl<'a> World<'a> {
                     }
                 }
             }
-            if tele && self.supply[side] > 0 {
+            if tele && self.supply[side] > 0 && physics().ground < 0. {
                 for k in 0..2 {
                     add(SOURCE, k, own(side, source_lane(k)), V::ZERO, 0.97, s.source)
                 }
@@ -661,7 +693,7 @@ impl<'a> World<'a> {
                 if self.pressure.on {
                     // The defender lets go of a pin by itself. `aux` tells whether it can get in the way.
                     if o.stage.is_none() {
-                        let (p, hit) = self.intercept(i, j);
+                        let (p, hit) = self.intercept(i, j, false);
                         add(DEFEND, j % 3, fit(map, p), v(hit as u8 as f64, 0.), self.view(j).note as u8 as f64, 0.)
                     }
                 } else if o.stage.is_none() && self.pin[i][j].0 < 4. {
@@ -683,7 +715,7 @@ impl<'a> World<'a> {
                     let q = s.climb.1 * if shared { 0.88 } else { 1. };
                     add(CLIMB, k, p, V::ZERO, q, s.climb.0);
                     if me.note.is_some() && s.trap > 0. && !self.traps[side][k / 2] {
-                        add(TRAP, k, p, V::ZERO, q * s.trap, s.climb.0 + 3.)
+                        add(TRAP, k, p, V::ZERO, q * s.trap, trap_left(s.climb.0))
                     }
                 }
             }
@@ -776,7 +808,7 @@ impl<'a> World<'a> {
             PASS => s.aim + physics().throw,
             AMP_ => s.amp.0,
             CLIMB => if self.bots[i].stage.is_some() { 0. } else { s.climb.0 },
-            TRAP => s.climb.0 + 3.,
+            TRAP => trap_left(s.climb.0),
             WAIT | MEET => 1.5,
             _ => 0.,
         };
@@ -804,6 +836,8 @@ impl<'a> World<'a> {
         if self.auto() || self.tick >= TICKS {
             return;
         }
+        // Controllers without a rule of their own for the source keep three notes lying there.
+        if physics().ground >= 0. && !self.programmed(side) { self.stock(side, 3, true) }
         if self.programmed(side) {
             return self.program_humans(side);
         }
@@ -843,6 +877,35 @@ impl<'a> World<'a> {
             .unwrap_or(base);
         Some([BUTTON, HOLD].iter()
             .map(|&a| self.cand(armed, a, 0, own(side, NEAR[0]), V::ZERO, near as f64 / 3., 0.)).collect())
+    }
+    /// The note at the own source that lies nearest to where they land, unless `taken`.
+    fn lying(&self, side: usize, taken: impl Fn(usize) -> bool) -> Option<(usize, V)> {
+        let at = own(side, CHUTE);
+        self.notes.iter().enumerate().filter_map(|(k, n)| match n { Note::Floor(a) if a.dist(at) < 1.5 && !taken(k) => Some((k, *a)), _ => None })
+            .min_by(|a, b| a.1.dist(at).total_cmp(&b.1.dist(at)))
+    }
+    /// The human player throws one note to the floor if fewer than `keep` lie at the source that no partner is already taking.
+    /// People time the throw: for a robot on its way they wait until it gets there before any opponent could, or until it is right
+    /// there. `early` leaves notes lying with no robot near, as long as no opponent is within 5 m.
+    fn stock(&mut self, side: usize, keep: usize, early: bool) {
+        let t = self.t();
+        let at = own(side, CHUTE);
+        if self.supply[side] == 0 || t < self.feed[side] { return }
+        let team = side * 3..side * 3 + 3;
+        let free = self.notes.iter().enumerate().filter(|(k, n)| matches!(n, Note::Floor(p) if p.dist(at) < 1.5)
+            && !team.clone().any(|j| self.bots[j].job.is_some_and(|q| q.act == PICK && q.target == *k))).count();
+        if free >= keep { return }
+        let near = |it: std::ops::Range<usize>, empty: bool| it.filter(|&j| !empty || self.bots[j].note.is_none()).map(|j| self.bots[j].b.p.dist(at)).fold(99., f64::min);
+        let (foe, mine) = (near((1 - side) * 3..(1 - side) * 3 + 3, false), near(team, true));
+        // Their way at full speed against its way at a careful one.
+        if !(early && foe > 5. || mine < 1. || foe / 4.5 > mine / CREEP + 0.2) { return }
+        self.feed[side] = t + physics().feed;
+        self.supply[side] -= 1;
+        let r = &mut self.human[side];
+        let p = at + v(r.draw() - 0.5, r.draw() - 0.5) * 0.6;
+        self.passer.push(None);
+        self.notes.push(Note::Floor(p));
+        self.say(side * 3, || "** note thrown in at the source".into());
     }
     fn press(&mut self, side: usize) {
         self.stats.chosen[side][BUTTON] += 1;
@@ -949,6 +1012,8 @@ impl<'a> World<'a> {
         let t = self.t();
         let Some(mut j) = self.bots[i].job else { return };
         let side = self.bots[i].side;
+        // Still on its way down from the chain.
+        if self.programmed(side) && self.bots[i].down > 0. { return }
         let p = self.bots[i].b.p;
         // The note went away.
         let mut airborne = false;
@@ -967,6 +1032,24 @@ impl<'a> World<'a> {
                 }
                 Note::Pass { .. } if self.ahead(side) => airborne = true,
                 _ => return self.finish(i, false),
+            }
+        }
+        if j.act == SOURCE && physics().ground >= 0. {
+            // The order is to collect at the source: the first free note that lies there is the one.
+            // A partner that waits nearer to it goes first.
+            let at = own(side, CHUTE);
+            let d = p.dist(at);
+            let first = d < 4. && !(side * 3..side * 3 + 3).any(|o| o != i && self.bots[o].job.is_some_and(|q| q.act == SOURCE) && self.bots[o].b.p.dist(at) < d);
+            match self.lying(side, |k| (side * 3..side * 3 + 3).any(|o| o != i && self.bots[o].job.is_some_and(|q| q.act == PICK && q.target == k))).filter(|_| first) {
+                Some((k, a)) => {
+                    let b = &mut self.bots[i];
+                    let p = fit(&maps()[b.s.tall as usize].field, a);
+                    j = Job { act: PICK, target: k, p, aux: a, prob: b.s.floor.1, left: b.s.floor.0, ..j };
+                    b.routed = -9.;
+                    b.job = Some(j)
+                }
+                None if self.supply[side] == 0 && self.lying(side, |_| false).is_none() => return self.finish(i, false),
+                None => return,
             }
         }
         if j.act == SOURCE && self.supply[side] == 0 {
@@ -1045,6 +1128,8 @@ impl<'a> World<'a> {
             NEAR_ | FAR_ => {
                 let Some(n) = self.bots[i].note else { return self.finish(i, false) };
                 let q = self.shot_p(i, p);
+                // Nothing gets past: it keeps the note.
+                if q <= 0. { return self.finish(i, false) }
                 let at = t + own(side, p).dist(SPEAKER) / 12.;
                 self.notes[n] = Note::Shot { side, t: at, good: u < q, auto, amped: self.amplified(side, at), from: p };
                 self.bots[i].note = None;
@@ -1157,6 +1242,12 @@ impl<'a> World<'a> {
                 let stop = if j.act == PICK { d + 0.25 } else { d };
                 speed = speed.min((1.5 * b.s.accel * stop).sqrt()).min(d * 6.);
             }
+            let ground = physics().ground;
+            if ground > 0. && matches!(j.act, PICK | SOURCE) && at_chute(j.p) {
+                // `ground` seconds at creeping speed up to the moment the note is in, and brakes before that.
+                let zone = R + 0.17 + CREEP * (ground - b.s.floor.0).max(0.);
+                speed = speed.min((CREEP * CREEP + 1.5 * b.s.accel * (d - zone).max(0.)).sqrt())
+            }
             *slot = (next - b.b.p).unit() * speed;
             b.b.goal = (j.act != DEFEND || on && !hits[i]).then_some(j.p);
         }
@@ -1241,6 +1332,14 @@ impl<'a> World<'a> {
             let n = self.bots.iter().filter(|b| b.side == side
                 && b.job.is_some_and(|j| matches!(j.act, BLOCK | DEFEND | GO | STAY))
                 && own(1 - side, b.b.p).dist(v(15.3, 1.1)) < 2.5).count();
+            // The same at the opposing amp. Only programs can send two robots there.
+            let m = if self.programmed(side) { self.bots.iter().filter(|b| b.side == side
+                && b.job.is_none_or(|j| matches!(j.act, BLOCK | DEFEND | GO | STAY)) && own(1 - side, b.b.p).dist(AMP) < 2.).count() } else { 0 };
+            self.guard_amp[side] = if m >= 2 { self.guard_amp[side] + DT } else { 0. };
+            if self.guard_amp[side] >= 5. {
+                self.guard_amp[side] = 0.;
+                self.foul(side * 3, 5, 5.)
+            }
             self.guard[side] = if n >= 2 { self.guard[side] + DT } else { 0. };
             if self.guard[side] >= 5. {
                 self.guard[side] = 0.;
@@ -1274,7 +1373,8 @@ impl<'a> World<'a> {
         }
         let trying = self.bots[w].job.is_some_and(|j| !j.working && !matches!(j.act, WAIT | DEFEND | BLOCK)
             && (j.act != STAY || self.bots[w].b.p.dist(j.p) > 0.5));
-        let aggressor = self.bots[o].job.is_some_and(|j| matches!(j.act, DEFEND | BLOCK | GO | STAY));
+        let aggressor = self.bots[o].job.is_some_and(|j| matches!(j.act, DEFEND | BLOCK | GO | STAY | PARK))
+            || self.programmed(o / 3) && self.bots[o].job.is_none();
         let slow = self.pace(w) < 0.6;
         let q = &mut self.pin[o][w];
         if q.0 == 0. {
@@ -1373,7 +1473,8 @@ impl<'a> World<'a> {
         let a = b.job.map_or(ALL, |j| j.act);
         self.stats.ticks[b.side][a] += 1;
         // Standing ready for a note in the air is not being stuck.
-        let ready = b.job.is_some_and(|j| j.act == PICK && b.b.p.dist(j.p) < 0.35 && matches!(self.notes[j.target], Note::Pass { .. }));
+        let ready = b.job.is_some_and(|j| j.act == PICK && b.b.p.dist(j.p) < 0.35 && matches!(self.notes[j.target], Note::Pass { .. })
+            || j.act == SOURCE && b.b.p.dist(j.p) < 1.2 && physics().ground >= 0.) || b.job.is_none() && matches!(self.control[b.side], Control::Program(_));
         let busy = ready || b.stage.is_some() || b.down > 0.
             || b.job.is_some_and(|j| j.working || matches!(j.act, WAIT | DEFEND | BLOCK | STAY));
         if !busy && pace < 0.1 {

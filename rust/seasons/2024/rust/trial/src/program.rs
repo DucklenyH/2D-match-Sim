@@ -17,8 +17,6 @@ pub const KNOWN: usize = NEAR.len() + FAR.len() + LANDINGS.len() + WAITS.len() +
 pub fn known(k: usize) -> V {
     *NEAR.iter().chain(&FAR).chain(&LANDINGS).chain(&WAITS).chain(&BLOCKS).nth(k).unwrap()
 }
-/// Where a note dropped through the source lands.
-const CHUTE: V = v(14.7, 1.3);
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Foe { Near, NearShared(usize), Armed, Empty, Slot(usize) }
@@ -47,6 +45,8 @@ pub enum Cmd {
     Climb(Chain),
     Trap(Chain),
     Park,
+    /// The defending driver the simulator already had: knows protected places, lets go of pins, expects its opponent's way.
+    Defend(Foe),
     // Generic, arm H.
     Go(Place),
     Stay(Place),
@@ -61,7 +61,6 @@ pub enum Cmd {
     Meet(usize),
     WaitAt(usize),
     Block(usize),
-    Defend(usize),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum What { Note, Mate, Foe }
@@ -103,7 +102,7 @@ pub struct Alliance {
     pub feed: Option<Feed>,
 }
 #[derive(Clone, Copy, Default)]
-struct Run { block: usize, step: usize, since: f64, entered: f64, active: bool, look: f64 }
+struct Run { block: usize, step: usize, since: f64, entered: f64, active: bool, look: f64, origin: V }
 #[derive(Clone, Copy, Default)]
 pub struct Crew { run: [Run; 3], robot: [usize; 3], full: Option<f64> }
 
@@ -179,12 +178,13 @@ impl<'a> World<'a> {
         crew[(role + k) % 3]
     }
     /// On the field, not in the own frame.
-    fn anchor(&self, i: usize, a: Anchor) -> Option<V> {
+    /// `me` is where the robot was when its step began: a robot that holds its place does not drift when pushed.
+    fn anchor(&self, i: usize, a: Anchor, me: V) -> Option<V> {
         let side = i / 3;
         Some(match a {
             Anchor::Fixed(p) => own(side, p),
             Anchor::Shared(k) => own(side, self.alliance(side).shared[k]),
-            Anchor::Me => self.bots[i].b.p,
+            Anchor::Me => me,
             Anchor::Mate(k) => self.bots[self.mate(i, k)].b.p,
             Anchor::Foe(f) => self.view(self.foe(i, f)?).p,
             Anchor::Note => self.loose(i, true, |_| true).map(|(_, p)| p)?,
@@ -195,13 +195,16 @@ impl<'a> World<'a> {
         })
     }
     fn locate(&self, i: usize, p: Place) -> Option<V> {
+        self.locate_from(i, p, self.bots[i].b.p)
+    }
+    fn locate_from(&self, i: usize, p: Place, me: V) -> Option<V> {
         let side = i / 3;
         let at = match p {
             Place::At(p) => own(side, p),
             Place::Shared(k) => own(side, self.alliance(side).shared[k]),
             Place::Known(k) => own(side, known(k)),
-            Place::By(a, d) => self.anchor(i, a)? + if side == 0 { d } else { v(-d.x, d.y) },
-            Place::Between(a, b, f) => { let (a, b) = (self.anchor(i, a)?, self.anchor(i, b)?); a + (b - a) * f }
+            Place::By(a, d) => self.anchor(i, a, me)? + if side == 0 { d } else { v(-d.x, d.y) },
+            Place::Between(a, b, f) => { let (a, b) = (self.anchor(i, a, me)?, self.anchor(i, b, me)?); a + (b - a) * f }
         };
         Some(maps()[0].field.clamp(at, 0.2))
     }
@@ -261,7 +264,13 @@ impl<'a> World<'a> {
         let pick = |n: Option<(usize, V)>| n.filter(|_| empty).map(|(k, a)| self.make(i, PICK, k, fit(map, a), a, s.floor.1));
         let taken = |p: V, act: usize| (side * 3..side * 3 + 3).any(|j| j != i && self.bots[j].job.is_some_and(|q| q.act == act && q.p.dist(p) < 0.8));
         let source = || {
-            if !(empty && tele && self.supply[side] > 0) { return None }
+            if !(empty && tele) { return None }
+            if physics().ground >= 0. {
+                if self.supply[side] == 0 && self.lying(side, |_| false).is_none() { return None }
+                let c = self.make(i, SOURCE, 0, fit(map, own(side, CHUTE)), V::ZERO, s.floor.1);
+                return Some(Cand { time: c.time + physics().ground / 2., ..c })
+            }
+            if self.supply[side] == 0 { return None }
             let c = [0, 1].map(|k| self.make(i, SOURCE, k, own(side, source_lane(k)), V::ZERO, 0.97));
             let cost = |c: &Cand| c.time + if taken(c.p, SOURCE) { 9. } else { 0. };
             Some(if cost(&c[1]) < cost(&c[0]) { c[1] } else { c[0] })
@@ -299,23 +308,30 @@ impl<'a> World<'a> {
             (from.dist(to) <= max + 0.3 && (!legal || !wing || self.may_enter_wing(side, from)))
                 .then(|| self.make(i, PASS, target, from, to, 1.))
         };
-        let guard = |j: Option<usize>| {
+        let guard = |j: Option<usize>, plain: bool| {
             let j = j.filter(|&j| self.bots[j].stage.is_none() && (self.pressure.on || self.pin[i][j].0 < 4.))?;
-            let p = if self.pressure.on { self.intercept(i, j).0 } else { self.view(j).p };
-            simple(DEFEND, j % 3, fit(map, p))
+            let p = if self.pressure.on { self.intercept(i, j, plain).0 } else { self.view(j).p };
+            Some(self.make(i, DEFEND, j % 3, fit(map, p), v(0., plain as u8 as f64), 1.))
         };
         match cmd {
             Cmd::Floor { share } => pick(self.loose(i, share, |_| true)),
             Cmd::Source => source(),
             Cmd::Collect { share } => match (pick(self.loose(i, share, |_| true)), source()) {
-                (Some(a), Some(b)) => Some(if a.time + s.floor.0 <= b.time + s.source { a } else { b }),
+                (Some(a), Some(b)) => Some(if a.time + s.floor.0 <= b.time + if physics().ground >= 0. { s.floor.0 } else { s.source } { a } else { b }),
                 (a, b) => a.or(b),
             },
             Cmd::Speaker { min } => {
                 if empty { return None }
                 let all: Vec<Cand> = NEAR.iter().enumerate().filter_map(|(k, &p)| shot(NEAR_, k, own(side, p)))
                     .chain(FAR.iter().enumerate().filter_map(|(k, &p)| shot(FAR_, k, own(side, p))))
-                    .chain(shot(FAR_, FAR.len(), here)).collect();
+                    .chain(shot(FAR_, FAR.len(), here))
+                    // And a fan of other places, so that a robot with a long shot need not drive up to a named spot.
+                    .chain((0..70).filter_map(|n| {
+                        let (r, a) = (1.9 + 0.7 * (n / 7) as f64, (n % 7) as f64 * 0.35 - 1.05);
+                        let p = own(side, SPEAKER + v(a.cos(), a.sin()) * r);
+                        let q = fit(map, p);
+                        (q.dist(p) < 1e-9).then(|| shot(FAR_, FAR.len() + 1, p)).flatten()
+                    })).collect();
                 let free = |c: &&Cand| !taken(c.p, NEAR_) && !taken(c.p, FAR_);
                 all.iter().filter(|c| c.prob >= min).filter(free).min_by(|a, b| a.time.total_cmp(&b.time))
                     .or_else(|| all.iter().filter(free).max_by(|a, b| a.prob.total_cmp(&b.prob)))
@@ -338,14 +354,14 @@ impl<'a> World<'a> {
             Cmd::Take { at, r } => { let c = self.locate(i, at)?; pick(self.loose(i, true, |a| a.dist(c) < r)) }
             Cmd::Release { to, legal } => throw(self.locate(i, to)?, legal, LANDINGS.len()),
             Cmd::ShootHere => if armed { shot(FAR_, FAR.len(), here) } else { None },
-            Cmd::Contest(f) => guard(self.foe(i, f)),
+            Cmd::Contest(f) => guard(self.foe(i, f), true),
+            Cmd::Defend(f) => if tele { guard(self.foe(i, f), false) } else { None },
             Cmd::Near(k) => if armed { shot(NEAR_, k, own(side, NEAR[k])) } else { None },
             Cmd::Far(k) => if armed { shot(FAR_, k, own(side, FAR[k])) } else { None },
             Cmd::PassTo(k) => throw(own(side, LANDINGS[k]), true, k).filter(|c| c.p.dist(c.aux) > 1.5),
             Cmd::Meet(k) => simple(STAY, 0, fit(map, own(side, LANDINGS[k]))),
             Cmd::WaitAt(k) => simple(STAY, 0, own(side, WAITS[k])),
             Cmd::Block(k) => if tele { simple(STAY, 0, own(side, BLOCKS[k])) } else { None },
-            Cmd::Defend(k) => if tele { guard(self.foe(i, Foe::Slot(k))) } else { None },
         }
     }
     pub(super) fn run_programs(&mut self, side: usize) {
@@ -371,10 +387,12 @@ impl<'a> World<'a> {
             let up = climb && hanging;
             // Hanging has no time limit: only `until` or the next block ends it.
             let stop = s.until.is_some_and(|c| self.holds(i, &c, run.since)) || !up && t - run.since > s.limit;
+            // An opponent that hangs is out of reach.
+            let stop = stop || self.bots[i].job.is_some_and(|j| j.act == DEFEND && self.bots[(1 - side) * 3 + j.target].stage.is_some());
             if !stop && (self.bots[i].job.is_some() || up) {
                 if t >= run.look && let Cmd::Go(p) | Cmd::Stay(p) = s.cmd && matches!(p, Place::By(..) | Place::Between(..)) {
                     run.look = t + 0.2;
-                    match self.locate(i, p) {
+                    match self.locate_from(i, p, run.origin) {
                         Some(p) => {
                             let p = fit(&maps()[self.bots[i].s.tall as usize].field, p);
                             if let Some(j) = &mut self.bots[i].job { j.p = p }
@@ -405,7 +423,7 @@ impl<'a> World<'a> {
                 if let Some(c) = self.order(i, s.cmd) { found = Some((k, c)); break }
             }
             if let Some((k, c)) = found {
-                run = Run { step: k, since: t, active: true, look: t + 0.2, ..run };
+                run = Run { step: k, since: t, active: true, look: t + 0.2, origin: self.bots[i].b.p, ..run };
                 self.say(i, || format!("[{}.{}] {:?}", run.block, k, steps[k].cmd));
                 self.dispatch(i, c);
             } else {
@@ -422,8 +440,8 @@ impl<'a> World<'a> {
     pub(super) fn long_throw(&mut self, i: usize, from: V, to: V) {
         let side = i / 3;
         if own(side, to).x < WING && !self.may_enter_wing(side, from) {
-            let n = if self.auto() { 5. } else if self.stats.fouls[side][6] == 0 { 2. } else { 7. };
-            self.foul(i, 6, n)
+            let (kind, n) = if self.auto() { (7, 5.) } else if self.stats.fouls[side][6] == 0 { (6, 2.) } else { (6, 7.) };
+            self.foul(i, kind, n)
         }
     }
     pub(super) fn program_humans(&mut self, side: usize) {
@@ -438,17 +456,12 @@ impl<'a> World<'a> {
                 if armed >= r.armed || t - since > r.wait { self.press(side) }
             }
         }
-        if let Some(f) = a.feed && self.rem() > f.until && self.supply[side] > 0 && t >= self.feed[side] {
+        if let Some(f) = a.feed && self.rem() > f.until { self.stock(side, f.keep, true) }
+        // Where notes only come over the floor, one is thrown in for a robot on its way.
+        if physics().ground >= 0. {
             let at = own(side, CHUTE);
-            if self.notes.iter().filter(|n| matches!(n, Note::Floor(p) if p.dist(at) < 1.)).count() < f.keep {
-                self.feed[side] = t + physics().feed;
-                self.supply[side] -= 1;
-                let r = &mut self.human[side];
-                let p = at + v(r.draw() - 0.5, r.draw() - 0.5) * 0.6;
-                self.passer.push(None);
-                self.notes.push(Note::Floor(p));
-                self.say(side * 3, || "** note dropped through the source".into());
-            }
+            let n = self.bots[side * 3..side * 3 + 3].iter().filter(|b| b.job.is_some_and(|j| j.act == SOURCE) && b.b.p.dist(at) < 4.).count();
+            if n > 0 { self.stock(side, n, false) }
         }
         if self.rem() <= 20. {
             if self.throw[side].is_some() {
