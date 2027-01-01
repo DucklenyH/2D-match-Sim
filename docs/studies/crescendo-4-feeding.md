@@ -28,6 +28,18 @@ Panel 988000-988399, 400 colour-swapped fixtures, once. Joint coaches s41, s42 (
 - Same rows with scatter 1.5 and 2, and with the defender model at its centre setting.
 - With the defender model, plan and plain coach of s41 and s42 each against `dedicated`.
 
+**Part A had already been opened when the review below arrived.** Its rows are kept as written. The camper and rolling notes get their own panel.
+
+## Review, 2027-01-01
+An independent review found no fault in the training code, and three reasons not to call the +12 a strategy gain yet:
+
+- **One camping opponent beats the plan.** With one robot waiting at the landing spot the plan goes from +13.0 to -11.4 ± 1.6. The plan always uses one landing
+  spot and never reacts.
+- **Landings are kind.** Notes that bounce off robots cut the gain to +7.7 ± 2.2, bounce plus roll to +4.6 ± 2.1. Those sizes are guesses.
+- **99% of the passes cross our stage.** That needs a high lob. If passers had to throw around the stage, the plan loses.
+
+So a fixed plan is not the goal. The next step is a coach that chooses between feeding and cycling, or between landing spots.
+
 ## Part B: does training inside the plan add anything?
 
 | Arm | Start | Calls |
@@ -39,8 +51,10 @@ Panel 988000-988399, 400 colour-swapped fixtures, once. Joint coaches s41, s42 (
 Pairs 71 and 73 from warm/joint s41, 72 and 74 from s42, same seed in R and C. Normal physics, official margin only. All on Linux, one run at a time.
 
 Panel 989000-989399, once, after all eight runs:
-- Primary: R against C+plan, same pair. It asks whether practice inside the plan beats adding the plan afterwards.
-- Secondary: R against C ("taught plan plus training"), all against `cycle`, R against its own start, and R against C with scatter 2 and with the defender model.
+- Primary, both needed for the claim "training adds something": R against its own start (`R/sNN.coach.json@0`), and R against C+plan, same pair.
+- R, C+plan and the start each against the same outsiders: the plain source, `cycle`, and a source with a camper.
+- R against its start with rolling and bouncing notes, if that option exists by then.
+- Secondary: R against C ("taught plan plus training"); R against C with scatter 2 and with the defender model.
 - Passes, relays, steals, amp and amplified notes. Two sources, so four pairs are not four independent cases.
 - R only trains against other feeding alliances. If it loses to C+plan against `cycle` but not in direct play, that may be the reason.
 
