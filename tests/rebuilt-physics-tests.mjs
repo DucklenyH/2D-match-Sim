@@ -75,8 +75,10 @@ test('WASM seeded matches reproduce every JavaScript frame, event and score',()=
   for(const [i,frame] of expected.frames.entries()){
    assert.deepStrictEqual(actual.frames[i],frame,'seed '+p.seed+' frame '+i)
   }
-  const {frames:actualFrames,...rest}=actual,{frames:expectedFrames,...reference}=expected
-  assert.deepStrictEqual(rest,reference,'seed '+p.seed+' match details')
+  // Live robot controllers have per-match closures. Compare their saved data below.
+  for(const key of ['events','score','rows','results','remaining','humanPlayers','bonus']){
+   assert.deepStrictEqual(actual[key],expected[key],'seed '+p.seed+' '+key)
+  }
   assert.ok(JSON.stringify(actual)===JSON.stringify(expected),'seed '+p.seed+' serialized replay differs')
  }
 })
