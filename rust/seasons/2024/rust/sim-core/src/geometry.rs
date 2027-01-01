@@ -57,7 +57,7 @@ impl V {
         if d > 0. { self * (1. / d) } else { self }
     }
     pub fn angle(self) -> f64 {
-        self.y.atan2(self.x)
+        crate::math::atan2(self.y, self.x)
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
@@ -216,7 +216,7 @@ impl Graph {
         let mut nodes = vec![];
         for o in &field.solids {
             for k in 0..10 {
-                let (sn, cs) = (k as f64 * std::f64::consts::PI / 5.).sin_cos();
+                let (sn, cs) = { let a = k as f64 * std::f64::consts::PI / 5.; (crate::math::sin(a), crate::math::cos(a)) };
                 let p = o.p + v(cs, sn) * (o.r + r + 0.14);
                 if field.clear(p, r) {
                     nodes.push(p)

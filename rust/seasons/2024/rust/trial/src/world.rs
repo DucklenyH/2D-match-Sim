@@ -59,6 +59,9 @@ pub struct Physics {
     /// What-if only: the first third pick of each side is a full-height blocker that no shot gets past.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub blocker: bool,
+    /// One maths library on every machine, see `sim_core::math`.
+    #[serde(default)]
+    pub math: bool,
     /// How near an opponent must be to stand in the way of a shot, in metres.
     pub shade_reach: f64,
     /// Seconds of slowed driving to collect a note at the source, where people then throw notes to the floor and nobody hands
@@ -82,11 +85,11 @@ impl Default for Physics {
 }
 impl Physics {
     pub const NORMAL: Physics = Physics { feed: FEED, scatter: 1., range: 0., aim: 1., speed: 1., mid_slow: 1., all_amp: false, roll: 0., bounce: 0., throw: 0.,
-        accel: 1., source: 1., amp_time: 1., climb_time: 1., floor: 0., trap: 0., pass_max: PASS_MAX, shade: [0.35, 0.7], level: false, blocker: false, shade_reach: 1.5, ground: -1., trap_time: 0., pressure: Pressure::OFF };
+        accel: 1., source: 1., amp_time: 1., climb_time: 1., floor: 0., trap: 0., pass_max: PASS_MAX, shade: [0.35, 0.7], level: false, blocker: false, math: false, shade_reach: 1.5, ground: -1., trap_time: 0., pressure: Pressure::OFF };
 }
-const OPTIONS: [&str; 30] = ["TRIAL_FEED", "TRIAL_SCATTER", "TRIAL_RANGE", "TRIAL_AIM", "TRIAL_SPEED", "TRIAL_MID_SLOW", "TRIAL_ALL_AMP", "TRIAL_ROLL", "TRIAL_BOUNCE", "TRIAL_THROW",
+const OPTIONS: [&str; 31] = ["TRIAL_FEED", "TRIAL_SCATTER", "TRIAL_RANGE", "TRIAL_AIM", "TRIAL_SPEED", "TRIAL_MID_SLOW", "TRIAL_ALL_AMP", "TRIAL_ROLL", "TRIAL_BOUNCE", "TRIAL_THROW",
     "TRIAL_PRESSURE", "TRIAL_PRESSURE_REACT", "TRIAL_PRESSURE_HOLD", "TRIAL_PRESSURE_STAY", "TRIAL_PRESSURE_SLIP", "TRIAL_PRESSURE_BLOCK",
-    "TRIAL_ACCEL", "TRIAL_SOURCE", "TRIAL_AMP_TIME", "TRIAL_CLIMB_TIME", "TRIAL_FLOOR", "TRIAL_TRAP", "TRIAL_PASS_MAX", "TRIAL_SHADE_TALL", "TRIAL_SHADE_LOW", "TRIAL_SHADE_REACH", "TRIAL_GROUND", "TRIAL_TRAP_TIME", "TRIAL_LEVEL", "TRIAL_BLOCKER"];
+    "TRIAL_ACCEL", "TRIAL_SOURCE", "TRIAL_AMP_TIME", "TRIAL_CLIMB_TIME", "TRIAL_FLOOR", "TRIAL_TRAP", "TRIAL_PASS_MAX", "TRIAL_SHADE_TALL", "TRIAL_SHADE_LOW", "TRIAL_SHADE_REACH", "TRIAL_GROUND", "TRIAL_TRAP_TIME", "TRIAL_LEVEL", "TRIAL_BLOCKER", "TRIAL_MATH"];
 /// The name back if it looks like a physics option and would not be read as one.
 pub(crate) fn unknown_option(name: &str) -> Option<&str> {
     let big = name.to_uppercase();
@@ -123,6 +126,7 @@ pub fn physics() -> &'static Physics {
             shade: [get("TRIAL_SHADE_TALL", 0.35), get("TRIAL_SHADE_LOW", 0.7)],
             level: get("TRIAL_LEVEL", 0.) == 1.,
             blocker: get("TRIAL_BLOCKER", 0.) == 1.,
+            math: get("TRIAL_MATH", 0.) == 1.,
             shade_reach: get("TRIAL_SHADE_REACH", 1.5),
             ground: get("TRIAL_GROUND", -1.),
             trap_time: get("TRIAL_TRAP_TIME", 0.),
@@ -193,7 +197,7 @@ pub fn slowed(speed: f64, accel: f64, a: V, b: V, mid: f64) -> f64 {
 pub(crate) fn fade(tick: usize) -> f64 {
     static F: std::sync::LazyLock<Vec<f64>> = std::sync::LazyLock::new(|| (0..=TICKS).map(|k| {
         let rem = (TICKS - k) as f64 * DT;
-        2. * (-rem / 12.).exp() - 1.
+        2. * sim_core::math::exp(-rem / 12.) - 1.
     }).collect());
     F[tick]
 }
@@ -532,7 +536,7 @@ impl<'a> World<'a> {
         let d = q.dist(SPEAKER);
         let across = ((q.y - SPEAKER.y).abs() / d).min(1.);
         let angle = 1. - 0.35 * across.powi(3);
-        let mut k = b.s.near * angle / (1. + ((d - b.s.range) / 0.55).exp());
+        let mut k = b.s.near * angle / (1. + sim_core::math::exp((d - b.s.range) / 0.55));
         // The core of the stage stands in the way of a rising shot.
         if line_hits(q, SPEAKER, CORE, 0.45) && q.x > CORE.x {
             k *= 0.2
@@ -1422,7 +1426,7 @@ impl<'a> World<'a> {
                 if near.dist(p) < TOUCH {
                     let off = if near.dist(p) > 1e-6 { (p - near).unit() } else { way * -1. };
                     let turn = (c - 0.5) * std::f64::consts::PI;
-                    let off = off * turn.cos() + off.perp() * turn.sin();
+                    let off = off * sim_core::math::cos(turn) + off.perp() * sim_core::math::sin(turn);
                     return field.clamp(near + off * (TOUCH + bounce * (0.5 + d)), 0.2);
                 }
             }

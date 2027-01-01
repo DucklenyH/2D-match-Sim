@@ -122,6 +122,23 @@ fn main() {
             }).collect();
             fs::write(&a[2], serde_json::to_string(&rows).unwrap()).unwrap();
         }
+        // league A-list B-list seed pairs out: every line "name side" of one list against every line of the other, same fixtures.
+        Some("league") => {
+            let list = |f: &str| -> Vec<(String, Control)> { fs::read_to_string(f).unwrap().lines().filter_map(|l| l.split_once(' ')).map(|(n, c)| (n.into(), load(c.trim()))).collect() };
+            let (x, y) = (list(&a[1]), list(&a[2]));
+            let (seed, n) = (num(3, 1), num(4, 60));
+            let games: Vec<f64> = (0..x.len() * y.len() * n as usize).into_par_iter().map(|g| {
+                let (ij, k) = (g / n as usize, g as u32 % n);
+                pair(&x[ij / y.len()].1, &y[ij % y.len()].1, seed + k)
+            }).collect();
+            let rows: Vec<Value> = games.chunks(n as usize).enumerate().map(|(ij, m)| {
+                let (mean, ci) = interval(m);
+                let (p, q) = (&x[ij / y.len()].0, &y[ij % y.len()].0);
+                println!("{p:<14} {q:<14} {mean:8.2} +- {ci:.2}");
+                json!({"a": p, "b": q, "mean": mean, "ci95": ci, "margins": m})
+            }).collect();
+            fs::write(&a[5], serde_json::to_string(&json!({"first_seed": seed, "pairs": n, "physics": physics(), "rows": rows})).unwrap()).unwrap();
+        }
         Some("profile") => println!("{:#}", profile(&load(&a[1]), &load(&a[2]), num(3, 1), num(4, 60))),
         Some("pressure") => println!("{:#}", pressure::calibrate(num(1, 620000), num(2, 60))),
         Some("train") => {
@@ -143,7 +160,7 @@ fn main() {
         Some("behave") => println!("{:#}", tools::behaviour(&load(&a[1]), &load(&a[2]), num(3, 1), num(4, 60))),
         Some("spread") => println!("{:#}", search::spread(&a[1])),
         Some("numbers") => println!("{:#}", tools::numbers()),
-        _ => println!("search H|F seed first-fixture games epochs cells start dir [meet] [single] | behave A B seed pairs | numbers | trace A B seed | versus A B seed pairs | profile A B seed pairs | train out seed generations population pairs [start] | pressure seed pairs"),
+        _ => println!("search H|F seed first-fixture games epochs cells start dir [meet] [single] | behave A B seed pairs | numbers | league A-list B-list seed pairs out | trace A B seed | versus A B seed pairs | profile A B seed pairs | train out seed generations population pairs [start] | pressure seed pairs"),
     }
     eprintln!("{:.1}s", clock.elapsed().as_secs_f64());
 }

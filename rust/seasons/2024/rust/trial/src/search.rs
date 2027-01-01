@@ -26,7 +26,7 @@ fn coin(r: &mut Random, p: f64) -> bool { r.draw() < p }
 fn anywhere(r: &mut Random) -> V { v(uni(r, 0., L), uni(r, 0., W)) }
 fn shift(r: &mut Random) -> V {
     let (d, a) = (uni(r, 0., 3.), uni(r, 0., std::f64::consts::TAU));
-    v(d * a.cos(), d * a.sin())
+    v(d * sim_core::libm::cos(a), d * sim_core::libm::sin(a))
 }
 fn foe(r: &mut Random) -> Foe {
     match r.index(5) { 0 => Foe::Near, 1 => Foe::NearShared(r.index(SHARED)), 2 => Foe::Armed, 3 => Foe::Empty, _ => Foe::Slot(r.index(3)) }
@@ -90,7 +90,7 @@ fn cond(arm: Arm, r: &mut Random) -> Cond {
     };
     Cond { not: coin(r, 0.5), test }
 }
-fn limit(r: &mut Random) -> f64 { (uni(r, 0., 60f64.ln())).exp() }
+fn limit(r: &mut Random) -> f64 { sim_core::libm::exp(uni(r, 0., sim_core::libm::log(60.))) }
 fn step(arm: Arm, r: &mut Random) -> Step {
     Step { cmd: command(arm, r), only_if: coin(r, 0.3).then(|| cond(arm, r)), until: coin(r, 0.3).then(|| cond(arm, r)), limit: limit(r) }
 }
@@ -538,7 +538,7 @@ pub fn search(dir: &str, set: Settings) {
             // A third of the parents come evenly from all cells, the others from the strong end, a handful of plans on average.
             let parent = |r: &mut Random| {
                 let n = order.len();
-                if coin(r, 1. / 3.) { order[r.index(n)] } else { order[((-6. * (1. - r.draw()).ln()) as usize).min(n - 1)] }
+                if coin(r, 1. / 3.) { order[r.index(n)] } else { order[((-6. * sim_core::libm::log(1. - r.draw())) as usize).min(n - 1)] }
             };
             let kids: Vec<(Alliance, Vec<u32>, String)> = (0..BATCH).map(|_| {
                 if coin(&mut r, 0.1) && !set.single { return (random(set.arm, &mut r), vec![], "fresh".into()) }

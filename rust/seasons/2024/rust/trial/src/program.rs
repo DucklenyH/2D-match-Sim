@@ -328,7 +328,7 @@ impl<'a> World<'a> {
                     // And a fan of other places, so that a robot with a long shot need not drive up to a named spot.
                     .chain((0..70).filter_map(|n| {
                         let (r, a) = (1.9 + 0.7 * (n / 7) as f64, (n % 7) as f64 * 0.35 - 1.05);
-                        let p = own(side, SPEAKER + v(a.cos(), a.sin()) * r);
+                        let p = own(side, SPEAKER + v(sim_core::math::cos(a), sim_core::math::sin(a)) * r);
                         let q = fit(map, p);
                         (q.dist(p) < 1e-9).then(|| shot(FAR_, FAR.len() + 1, p)).flatten()
                     })).collect();

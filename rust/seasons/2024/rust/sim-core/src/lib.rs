@@ -1,5 +1,8 @@
 mod geometry;
 mod teams;
+pub mod math;
+/// For drawing programs, always the same on every machine.
+pub use libm;
 pub mod traffic;
 pub mod training;
 pub use geometry::*;
