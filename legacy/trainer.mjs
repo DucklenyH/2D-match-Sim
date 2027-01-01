@@ -1,8 +1,8 @@
 import {Worker,isMainThread,parentPort} from 'node:worker_threads'
 import {availableParallelism} from 'node:os'
 import {writeFileSync,readFileSync} from 'node:fs'
-import {season} from './season.js'
-import {simulateSeason} from './match2026.js'
+import {season} from '../season.js'
+import {simulateSeason} from '../match2026.js'
 
 // These are hypothetical design alternatives, not official specs or inferred costs.
 const designs={
@@ -85,12 +85,12 @@ async function run(){
  }
  try{
   if(process.argv.includes('--final')){
-   const data=JSON.parse(readFileSync('selfplay.json'))
+   const data=JSON.parse(readFileSync(new URL('./selfplay.json',import.meta.url)))
    await finals(data,evaluate)
    return
   }
   if(process.argv.includes('--benchmark')){
-   const existing=JSON.parse(readFileSync('selfplay.json'))
+   const existing=JSON.parse(readFileSync(new URL('./selfplay.json',import.meta.url)))
    total=3088
    await benchmark(existing,evaluate)
    return
@@ -151,6 +151,6 @@ async function finals(data,evaluate){
  data.finals={rows:await evaluate([top],foes,120000),opponents:teams.slice(0,2)}
  data.total=4508
  data.seeds={held:94000,duel:97000,stress:110000,finals:120000}
- writeFileSync('selfplay.json',JSON.stringify(data))
+ writeFileSync(new URL('./selfplay.json',import.meta.url),JSON.stringify(data))
  console.log('Final test',data.finals.rows[0].wins)
 }

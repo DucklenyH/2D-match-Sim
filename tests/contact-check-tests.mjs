@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {measureContacts,measureWaste,defending} from './contact-check.mjs'
+import {measureContacts,measureWaste,defending} from '../contact-check.mjs'
 
 const robots=Array.from({length:6},()=>({size:.8}))
 const far=[[1,1],[1,4],[1,7],[15,1],[15,4],[15,7]]

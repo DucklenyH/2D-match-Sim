@@ -1,4 +1,4 @@
-import {simulateSeason} from './match2026.js'
+import {simulateSeason} from '../match2026.js'
 self.onmessage=({data})=>{
  try{
   const {score,results,remaining,bots}=simulateSeason(data,false)

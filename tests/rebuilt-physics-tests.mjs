@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {Fuel} from './fuel.js'
-import {simulateSeason} from './match2026.js'
-import {season,tactics,W,H} from './season.js'
-import {newPolicy,policyFeatures} from './policy.js'
-import {rebuiltPhysicsStatus,useRebuiltPhysics} from './rebuilt-physics-wasm.js'
+import {Fuel} from '../fuel.js'
+import {simulateSeason} from '../match2026.js'
+import {season,tactics,W,H} from '../season.js'
+import {newPolicy,policyFeatures} from '../policy.js'
+import {rebuiltPhysicsStatus,useRebuiltPhysics} from '../rebuilt-physics-wasm.js'
 
 function stream(seed){
  return ()=>{

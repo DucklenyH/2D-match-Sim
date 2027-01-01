@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {reefscape,simulateReef,checkReef,reefResults,compileReefAuto,reefRanges} from './reefscape.js'
-import {mutateReefTeam} from './reef-lab.js'
-import {presetOf,assignDesign} from './robots.js'
-import {newReefPolicy,reefChoice,updateReefPolicy,validReefPolicy,trainReefTeam} from './reef-policy.js'
+import {reefscape,simulateReef,checkReef,reefResults,compileReefAuto,reefRanges} from '../reefscape.js'
+import {mutateReefTeam} from '../reef-lab.js'
+import {presetOf,assignDesign} from '../robots.js'
+import {newReefPolicy,reefChoice,updateReefPolicy,validReefPolicy,trainReefTeam} from '../reef-policy.js'
 test('REEFSCAPE recorded match, batch, and AUTO preview share deterministic results',()=>{
  const p=structuredClone(reefscape),recorded=simulateReef(p),batch=simulateReef(p,false),auto=simulateReef(p,true,true)
  assert.deepEqual(recorded.score,batch.score);assert.deepEqual(recorded.results,batch.results)

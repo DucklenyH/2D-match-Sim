@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {newPolicy,policyChoice,reinforce,policyFeatures,validPolicy} from './policy.js'
-import {season,checkSeason} from './season.js'
-import {simulateSeason} from './match2026.js'
-import {saveDesign,assignDesign} from './robots.js'
-import {trainPolicies,seededRandom} from './learn.js'
+import {newPolicy,policyChoice,reinforce,policyFeatures,validPolicy} from '../policy.js'
+import {season,checkSeason} from '../season.js'
+import {simulateSeason} from '../match2026.js'
+import {saveDesign,assignDesign} from '../robots.js'
+import {trainPolicies,seededRandom} from '../learn.js'
 
 test('terminal wins increase chosen action probability and losses reduce it',()=>{
  const policy=newPolicy(),features=policyFeatures.map((_,i)=>i===0?1:0),allowed=[true,true,true,true]

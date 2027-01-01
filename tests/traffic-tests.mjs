@@ -1,10 +1,10 @@
-// Tests for traffic.js: node --test traffic-tests.mjs
+// Tests for traffic.js: node --test tests/traffic-tests.mjs
 // A small world with round bodies, the real acceleration limit and two motion
 // models drives robots through typical meetings. Contact is measured along the
 // whole of each step, not only at its end.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { steer } from "./traffic.js";
+import { steer } from "../traffic.js";
 
 function random(seed) {
   let s = seed >>> 0;

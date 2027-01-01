@@ -4,9 +4,9 @@ import {createHash} from 'node:crypto'
 import {mkdtemp,rm,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {createTraining} from './strategy-training.mjs'
-import {createEvolution,enableHall,evaluateChallenger,generationProgress,matchesPerGeneration,playTrial,stepEvolution} from './evolution.js'
-import {trainingGame} from './training-games.js'
+import {createTraining} from '../strategy-training.mjs'
+import {createEvolution,enableHall,evaluateChallenger,generationProgress,matchesPerGeneration,playTrial,stepEvolution} from '../evolution.js'
+import {trainingGame} from '../training-games.js'
 
 const robots=Array.from({length:6},(_,i)=>({name:'Robot '+i}))
 async function fingerprint(version,legacy=false){

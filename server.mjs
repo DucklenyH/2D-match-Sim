@@ -85,8 +85,8 @@ function fromThisComputer(req){
 }
 
 const files=new Map([
- 'motion.js','auto.js','planner.js','auto-worker.js','search.js','evolve.js','match-worker.js','match2026.js',
- 'referee.js','fuel.js','miss-daisy.png','robots.js','units.js','training.js','selfplay.json','season.js',
+ 'motion.js','auto.js','planner.js','auto-worker.js','match2026.js',
+ 'referee.js','fuel.js','miss-daisy.png','robots.js','units.js','season.js',
  'arena.js','compare.js','rebuilt.js','app.js','style.css','field.js','policy.js','learn.js','learn-worker.js',
  'chargedup.js','charged-lab.js','charged-planner.js','reefscape.js','reef-policy.js','reef-view.js',
  'crescendo.js','crescendo-policy.js','crescendo-robots.js','crescendo-training.js','crescendo-view.js','crescendo-ui.js',
@@ -94,6 +94,10 @@ const files=new Map([
  'navigation-wasm.js','navigation.wasm','robot-study-ui.js','robot-study-model.js',
  'strategy-ui.js','training-games.js','rebuilt-training.js','match-cues.js','match-start.wav','auto-end.ogg','endgame.ogg'
 ].map(name=>['/'+name,name]))
+// Keep historical tournament URLs available for saved comparisons.
+for(const name of ['evolve.js','search.js','training.js','match-worker.js','selfplay.json']){
+ files.set('/'+name,'legacy/'+name)
+}
 files.set('/','index.html')
 files.set('/comparison-video.js','comparison-video.js')
 files.set('/mp4-muxer.js','node_modules/mp4-muxer/build/mp4-muxer.mjs')

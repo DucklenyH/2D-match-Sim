@@ -1,4 +1,4 @@
-import {seededRandom} from './learn.js'
+import {seededRandom} from '../learn.js'
 
 // A tiny made-up game for the trainer tests. Robots work alone, feed or finish. A feeder and
 // a finisher on the same alliance score well together and badly apart. A plan can give out

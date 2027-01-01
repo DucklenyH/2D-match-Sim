@@ -1,4 +1,4 @@
-import {display,imperialCopy} from './units.js'
+import {display,imperialCopy} from '../units.js'
 const labels=['Original','Learned standard','Learned mixed']
 const rate=r=>(100*r.wins/r.n).toFixed(1)+'%'
 function table(title,names,rows){

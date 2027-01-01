@@ -3,7 +3,7 @@ import {spawnSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 import {test} from 'node:test'
 
-const cwd=fileURLToPath(new URL('.',import.meta.url))
+const cwd=fileURLToPath(new URL('..',import.meta.url))
 const fixture=`
  import {createHash} from 'node:crypto'
  import {chargedUp,simulateCharged} from './chargedup.js'

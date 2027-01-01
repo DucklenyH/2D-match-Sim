@@ -1,6 +1,6 @@
 import {evolve,replayProject} from './evolve.js'
 import {renderTraining} from './training.js'
-import {choices} from './season.js'
+import {choices} from '../season.js'
 
 const key='drivebase.selfplay.2026.paths'
 let last=null,running=null

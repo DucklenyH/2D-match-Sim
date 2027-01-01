@@ -1,5 +1,5 @@
-import {routine,varyPath} from './auto.js'
-import {choices,checkSeason} from './season.js'
+import {routine,varyPath} from '../auto.js'
+import {choices,checkSeason} from '../season.js'
 
 export function replayProject(game,team,opponents,seed,index){
  const pair=Math.floor(index/2),other=opponents[pair]

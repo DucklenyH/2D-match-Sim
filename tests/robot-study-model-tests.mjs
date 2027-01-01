@@ -1,9 +1,9 @@
 ﻿import test from 'node:test'
 import assert from 'node:assert/strict'
-import {season,checkSeason,fuelCapacity,hub,mid,wallX,zone} from './season.js'
-import {assignDesign,saveDesign,designOf} from './robots.js'
-import {studyProfiles,makeStudyRobot,studyRobotValues} from './robot-study-model.js'
-import {simulateSeason} from './match2026.js'
+import {season,checkSeason,fuelCapacity,hub,mid,wallX,zone} from '../season.js'
+import {assignDesign,saveDesign,designOf} from '../robots.js'
+import {studyProfiles,makeStudyRobot,studyRobotValues} from '../robot-study-model.js'
+import {simulateSeason} from '../match2026.js'
 
 const validate=robot=>checkSeason({...season,robots:[robot,...season.robots.slice(1)]}).robots[0]
 test('study profiles and isolated variants use the same strategy and geometry',()=>{

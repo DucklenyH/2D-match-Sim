@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {defaults,simulate,phase} from './engine.ts'
-import {newPolicy,policyActions,policyFeatures} from './policy.js'
-import {batch,summarize} from './lab.ts'
+import {defaults,simulate,phase} from '../engine.ts'
+import {newPolicy,policyActions,policyFeatures} from '../policy.js'
+import {batch,summarize} from '../lab.ts'
 const project=()=>structuredClone(defaults)
 test('game catalog exposes installed FRC years and returns isolated setups',async()=>{
- const {games,gameProject}=await import('./games.js')
+ const {games,gameProject}=await import('../games.js')
  assert.deepEqual(games.map(game=>game.year),[2023,2024,2025,2026])
  const a=gameProject(2026),b=gameProject(2026)
  a.robots[0].capacity=1
@@ -69,7 +69,7 @@ test('batch seeds, median, ties and mean',()=>{
   assert.equal(s.mean,2.5);assert.equal(s.median,2.5);assert.equal(s.wins,.5)
 })
 
-import {calculate,rules} from './rebuilt.js'
+import {calculate,rules} from '../rebuilt.js'
 test('TU22 alternating hubs, AUTO cap, RP and event thresholds',()=>{
   const a=[20,10,60,40,80,10,20,2,1,1,0,0,0],b=Array(13).fill(0)
   const events=Object.keys(rules.thresholds.events)
@@ -85,7 +85,7 @@ test('TU22 alternating hubs, AUTO cap, RP and event thresholds',()=>{
   assert.throws(()=>calculate([a,b],events[0],0))
 })
 
-import {season,W,zone,boundaries,choices,active,wallX,fuelCapacity,checkSeason} from './season.js'
+import {season,W,zone,boundaries,choices,active,wallX,fuelCapacity,checkSeason} from '../season.js'
 const rebuiltProject=()=>structuredClone(season)
 test('robot FUEL capacity is derived from bumper width and stowed height',()=>{
  const small=structuredClone(season.robots[0])
@@ -225,8 +225,8 @@ test('TU22 sensor delay, AUTO result and deactivation assessment cutoff',()=>{
  assert.equal(a.rows[off][2],0)
 })
 
-import {Referee} from './referee.js'
-import {Fuel} from './fuel.js'
+import {Referee} from '../referee.js'
+import {Fuel} from '../fuel.js'
 
 function scenario(){
  const bots=season.robots.map((r,i)=>({x:i<3?7:7.8,y:3.77,side:+(i>=3),r:.4,mark:-1,v:0,fouls:0}))
@@ -295,8 +295,8 @@ test('Defense enters opposing territory and Hybrid switches between marking and 
  assert.ok(h.frames.some(f=>f.phase>1&&f.bots[0].action==='Scoring'))
 })
 
-import {surface,elevation,hub,mid} from './season.js'
-import saved from './selfplay.json' with {type:'json'}
+import {surface,elevation,hub,mid} from '../season.js'
+import saved from '../legacy/selfplay.json' with {type:'json'}
 test('TU22 both raised crests, clear passages and full staging',()=>{
  for(const x of [hub,W-hub]){
   for(const y of [.6,7.46])assert.equal(surface(x,y),'Trench')
@@ -348,7 +348,7 @@ test('archived finalist policies apply on both colors with the current match eng
  assert.equal(saved.total,2*8*12*12+224+480+80+1260+160)
 })
 
-import {display,internal,readInput,imperialCopy,readProject,imperialRules} from './units.js'
+import {display,internal,readInput,imperialCopy,readProject,imperialRules} from '../units.js'
 test('imperial inputs and exports preserve unchanged projects and old imports',()=>{
  assert.equal(internal('height',22.25),.56515)
  assert.equal(internal('size',30),.762)
@@ -371,7 +371,7 @@ test('imperial inputs and exports preserve unchanged projects and old imports',(
  assert.deepEqual(simulate(readProject(out),false).score,simulate(p,false).score)
 })
 
-import {saveDesign,designOf,assignDesign,sameDesign} from './robots.js'
+import {saveDesign,designOf,assignDesign,sameDesign} from '../robots.js'
 test('saved robot carries strategy, without inheriting old drive orders',()=>{
  const r=rebuiltProject().robots[0]
  const first={...r,role:'Defense',policy:['Cycle','Cycle','Defense','Hybrid'],orders:[{t:0,x:2,y:3}]}
@@ -397,7 +397,7 @@ test('hardware swap resolves only incompatible settings and preserves prior proj
  assert.deepEqual(assignDesign(old,designOf(old,1),1).robot,old)
 })
 
-import {evolve,replayProject} from './evolve.js'
+import {evolve,replayProject} from '../legacy/evolve.js'
 test('saved robot search uses only selected hardware and matched opponents',async()=>{
  const robots=season.robots.slice(0,4).map((r,i)=>({...r,capacity:12+i}))
  const snapshot=structuredClone(robots)
@@ -425,8 +425,8 @@ test('saved robot search uses only selected hardware and matched opponents',asyn
  assert.equal((await search()).results[0].team.length,3)
 })
 
-import {simulateSeason} from './match2026.js'
-import {H} from './season.js'
+import {simulateSeason} from '../match2026.js'
+import {H} from '../season.js'
 test('timed AUTO targets mirror, ignore FUEL placement and survive library and imperial round trips',()=>{
  const p=structuredClone(season)
  const path=[{x:2.1,y:1.8,seconds:1,action:'Drive'},{x:2.4,y:2.2,seconds:19,action:'Intake'}]
@@ -470,7 +470,7 @@ test('drive orders only collect with intake enabled',()=>{
  }
 })
 
-import {curve,replayFrame} from './motion.js'
+import {curve,replayFrame} from '../motion.js'
 test('smooth playback preserves positions, eases stops and avoids overshoot',()=>{
  const frames=[0,1,2,2,1].map(x=>({bots:[{x,y:-x,z:x/10,angle:x}]}))
  for(let j=0;j<frames.length-1;j++){
@@ -512,7 +512,7 @@ test('AUTO carries speed through a turn with bounded vector acceleration and bra
 })
 
 test('AUTO limits speed on reversals and keeps straight pass-throughs moving',async()=>{
- const {planRoute,routePoint}=await import('./auto.js')
+ const {planRoute,routePoint}=await import('../auto.js')
  const w=(x,y)=>({x,y,seconds:1,action:'Drive'})
  const junction=next=>planRoute(w(0,0),[w(1,0),next],season.robots[0])
  const line=junction(w(2,0)),corner=junction(w(1,1)),reverse=junction(w(0,0))
@@ -645,9 +645,9 @@ test('human players can release chute FUEL and score throws without crediting a 
 })
 
 test('TOWER footprints are passable to robots and loose FUEL',async()=>{
- const {constrain}=await import('./fuel.js')
- const {wallX,wallY,towerY}=await import('./season.js')
- const {atTower}=await import('./referee.js')
+ const {constrain}=await import('../fuel.js')
+ const {wallX,wallY,towerY}=await import('../season.js')
+ const {atTower}=await import('../referee.js')
  for(const side of [0,1])for(const robot of [true,false]){
   const r=robot?.42:.075,x=wallX(side,1.05)
   let crossed=false

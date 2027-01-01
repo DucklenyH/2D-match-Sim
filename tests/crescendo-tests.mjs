@@ -2,18 +2,18 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
-import {seededRandom} from './learn.js'
-import {crescendo,crescendoAuto,crescendoHardware,crescendoNotes,crescendoPartners,crescendoResults,crescendoSolids,crescendoStart,crescendoRoute,checkCrescendo,simulateCrescendo,toWorld} from './crescendo.js'
-import {crescendoActions,crescendoChoice,crescendoFeatures,crescendoPolicySize,newCrescendoPolicy,validCrescendoPolicy} from './crescendo-policy.js'
-import {crescendoRobots} from './crescendo-robots.js'
-import {crescendoTraining} from './crescendo-training.js'
-import {crescendoClock,crescendoPhase} from './crescendo-ui.js'
-import {crescendoReplay} from './crescendo-view.js'
-import {simulate,validate} from './engine.ts'
-import {batch} from './lab.ts'
-import {presetOf,assignDesign,saveDesign} from './robots.js'
-import {createEvolution,enableHall,evaluateChallenger,generationProgress,matchesPerGeneration,playTrial} from './evolution.js'
-import {trainingGame} from './training-games.js'
+import {seededRandom} from '../learn.js'
+import {crescendo,crescendoAuto,crescendoHardware,crescendoNotes,crescendoPartners,crescendoResults,crescendoSolids,crescendoStart,crescendoRoute,checkCrescendo,simulateCrescendo,toWorld} from '../crescendo.js'
+import {crescendoActions,crescendoChoice,crescendoFeatures,crescendoPolicySize,newCrescendoPolicy,validCrescendoPolicy} from '../crescendo-policy.js'
+import {crescendoRobots} from '../crescendo-robots.js'
+import {crescendoTraining} from '../crescendo-training.js'
+import {crescendoClock,crescendoPhase} from '../crescendo-ui.js'
+import {crescendoReplay} from '../crescendo-view.js'
+import {simulate,validate} from '../engine.ts'
+import {batch} from '../lab.ts'
+import {presetOf,assignDesign,saveDesign} from '../robots.js'
+import {createEvolution,enableHall,evaluateChallenger,generationProgress,matchesPerGeneration,playTrial} from '../evolution.js'
+import {trainingGame} from '../training-games.js'
 
 const project=(changes={})=>({...structuredClone(crescendo),...changes})
 const learned=()=>{const p=project();for(const r of p.robots)r.learnedCrescendoPolicy=newCrescendoPolicy();return p}
@@ -319,7 +319,7 @@ test('imitation keeps an early climb by a slow robot, and six learned robots fit
  const slow=lineup([0,1,2,3,4,5]).map(r=>({...r,speed:1.2,acceleration:1,dockTime:30,trapTime:15,endgame:'Trap',trapChance:.5}))
  const copies=slow.map(r=>({...r,learnedCrescendoPolicy:crescendoTraining.imitate(r,'default',seededRandom(5))}))
  for(const seed of [1,2,3])assert.deepEqual(simulateCrescendo(project({robots:copies,seed}),false),simulateCrescendo(project({robots:slow,seed}),false))
- const limit=Number(readFileSync(new URL('./server.mjs',import.meta.url),'utf8').match(/body\.length>(\d+)/)[1])
+ const limit=Number(readFileSync(new URL('../server.mjs',import.meta.url),'utf8').match(/body\.length>(\d+)/)[1])
  const autoPath=Array.from({length:24},()=>({action:'shoot',x:1.2345678901234567,y:5.2345678901234567}))
  const full=copies.map(r=>({...r,autoPath,learnedCrescendoPolicy:{...r.learnedCrescendoPolicy,weights:r.learnedCrescendoPolicy.weights.map(()=>-.12345678901234567)}}))
  assert.ok(JSON.stringify({project:project({robots:full})}).length<limit)

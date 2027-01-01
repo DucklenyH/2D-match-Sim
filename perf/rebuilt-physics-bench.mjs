@@ -1,8 +1,8 @@
-// Usage: node rebuilt-physics-bench.mjs [matches]   Compares JavaScript with WebAssembly.
-import {Fuel} from './fuel.js'
-import {simulateSeason} from './match2026.js'
-import {season} from './season.js'
-import {rebuiltPhysicsStatus,useRebuiltPhysics} from './rebuilt-physics-wasm.js'
+// Usage: node perf/rebuilt-physics-bench.mjs [matches]   Compares JavaScript with WebAssembly.
+import {Fuel} from '../fuel.js'
+import {simulateSeason} from '../match2026.js'
+import {season} from '../season.js'
+import {rebuiltPhysicsStatus,useRebuiltPhysics} from '../rebuilt-physics-wasm.js'
 
 const matches=Number(process.argv[2]||12),status=rebuiltPhysicsStatus()
 if(!status.loaded){console.error('Build rebuilt_physics.wasm first: '+status.error);process.exit(1)}
