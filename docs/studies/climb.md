@@ -17,20 +17,31 @@ Full report: `simulation-results/studies/dev/climb/climb.md`, code on branch `t3
 - Why it is dropped early (badly timed climbs teaching the search to avoid the job) is a guess. It was not tested.
 
 ## Teaching study, Crescendo
-**Question.** After being shown a climb, does training keep and improve it, and does that beat equal extra practice?
+**Redesigned 2027-01-01 after an independent review, before any run.** The first plan compared a taught and trained coach with an untaught one. The
+hand-set start already leads its source by about 4 points, so that would have measured the hand-written rows, not the training.
 
-| Arm | Start | First 20,000 calls | Last 40,000 calls |
-| --- | --- | --- | --- |
-| **T** | source with the two hand-set climb rows | only the climb rows | everything free |
-| **C** | source | 60,000 in one run, everything free | |
+**Question.** Is training around a taught climb worth more than adding the same climb to a coach that had the same training without it?
 
-Pairs: 71 and 73 from warm/joint s41, 72 and 74 from s42. Stage two uses 1071-1074. Normal physics, robots as in the roster. Reward is the official margin only.
+| Arm | Start | Calls |
+| --- | --- | --- |
+| **H** taught | source with the two hand-set climb rows (`+hand=7/2.5/1/8`) | 60,000, everything free |
+| **C** control | source | 60,000, everything free |
+| **C+hand** | each finished C with the same two rows written in | none |
+
+Pairs: 71 and 73 from warm/joint s41, 72 and 74 from s42. H and C use the same seed. Normal physics, robots as in the roster. Reward is the official margin only.
 This is a taught strategy. It must not be reported as discovered.
 
+There is no climb-only stage. In the review's trials the signal in that stage was about a sixth of the noise, and a pure random walk of its
+expected length cost 2.6 of the 4.2 points.
+
 Panel 975000-975399, 400 colour-swapped fixtures, opened once after all runs are finished:
-- Primary: T against C, same pair, direct play. Four values, mean, and mean per source (two sources, so not four independent cases).
-- Also T against its untrained hand-set start, the start against the source, and all against `cycle`.
+- Primary: H against C+hand, same pair, direct play. Four values, mean, and mean per source (two sources, so not four independent cases).
+- Secondary: H against C, labelled "taught start plus training". H against its own start: did training keep and improve the climb?
+  C+hand against C: what the rows are worth when added afterwards. All against `cycle`.
 - Robots up at the end, climbs tried and finished, stage points, and the notes given up.
+
+Commands, pair 71: `trial coach learn joint H 71 60000 +from=S +hand=7/2.5/1/8` and `trial coach learn joint C 71 60000 +from=S`. C+hand is the side
+`hand=7/2.5/1/8=C/s71.coach.json`, the start is `H/s71.coach.json@0`.
 
 ## Rebuilt
 No long training is planned. The prize is about 4 points, and coaches from different seeds differ by about 20, so no affordable number of seeds could

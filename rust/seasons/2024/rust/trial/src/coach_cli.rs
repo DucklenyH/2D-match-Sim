@@ -226,6 +226,7 @@ fn load(path: &str) -> Saved {
 }
 fn file(name: &str) -> Option<&str> {
     let name = name.strip_prefix(CONVERTED).or(name.strip_prefix(CONVERTED_PAIR)).unwrap_or(name);
+    let name = if name.starts_with("hand=") || name.starts_with("climber=") { name.rsplit('=').next().unwrap() } else { name };
     let path = name.split('@').next().unwrap();
     path.ends_with(".coach.json").then_some(path)
 }
@@ -305,7 +306,9 @@ fn learn(args: &[String]) -> Saved {
         }
         if k == "hand" {
             let n: Vec<f64> = v.split('/').map(|x| x.parse().expect("number")).collect();
-            hand = Some(n.try_into().expect("+hand=EMPTY/LOADED/SHARE/GAIN"));
+            let n: [f64; 4] = n.try_into().expect("+hand=EMPTY/LOADED/SHARE/GAIN");
+            assert!(n[..2].iter().all(|x| (0. ..=15.).contains(x)) && (0. ..=7.).contains(&n[2]) && (1. ..=8.).contains(&n[3]), "+hand: times 0 to 15 s, share 0 to 7, gain 1 to 8");
+            hand = Some(n);
             continue;
         }
         if k == "physics" {

@@ -58,7 +58,11 @@ impl Pressure {
     pub fn read() -> Self {
         let get = |k: &str| std::env::var(k).ok();
         let mut p = match get("TRIAL_PRESSURE").as_deref() {
-            None | Some("" | "0") => return Self::OFF,
+            None | Some("" | "0") => {
+                // A part of the model without its main switch would do nothing unnoticed.
+                assert!(["REACT", "HOLD", "STAY", "SLIP", "BLOCK"].iter().all(|k| get(&format!("TRIAL_PRESSURE_{k}")).is_none()), "TRIAL_PRESSURE_* needs TRIAL_PRESSURE");
+                return Self::OFF
+            }
             Some("1" | "centre") => Self::CENTRE,
             Some("low") => Self::LOW,
             Some("high") => Self::HIGH,
