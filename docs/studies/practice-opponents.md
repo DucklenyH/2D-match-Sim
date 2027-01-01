@@ -1,6 +1,6 @@
 # Practice against plans that real alliances used (both games)
 
-**Status: protocol fixed 2027-01-01, before any run or panel. The Rebuilt half waits for the check of [blocking](rebuilt-3-zone.md).**
+**Status: protocol fixed 2027-01-01, before any run or panel. The Rebuilt half was amended the same day, before any run: equal right of way, as in the [zone study](rebuilt-3-zone.md).**
 
 **Why.** In training a coach only meets itself and its own past. The Einstein comparisons show plans that never appear there: a robot that holds the rival zone
 (Rebuilt), and two feeders with a finisher (Crescendo). Untrained, both beat our coaches clearly.
@@ -15,13 +15,13 @@
 | --- | --- | --- |
 | **F** | feeder `P0/3/20,m`, camper `T` | zone holder while the rival hub is lit `z2,o1`, zone holder always `z2`, fixed coach 35 |
 | **C** control | arm C of the [climb study](climb.md) | arm C of the [zone study](rebuilt-3-zone.md) |
-| Pairs | 71, 73 from s41; 72, 74 from s42 | 131-135 from coaches 31-35, trench fix on, `+paired` |
+| Pairs | 71, 73 from s41; 72, 74 from s42 | 131-135 from coaches 31-35, trench fix and equal right of way on, `+paired` |
 | Calls per run | 60,000 | 60,000 |
 | Machine, same as C | Linux | Windows |
 
 ```
 trial coach learn joint F 71 60000 +from=S +field=P0/3/20,m +field=T +field-share=4
-TRIAL26_TRENCH_FIX=1 trial coach es F 131 60000 +from=sources/coach-s31.json +paired +field=z2,o1 +field=z2 +field=side=coach:sources/coach-s35.json +field-share=4
+TRIAL26_TRENCH_FIX=1 TRIAL26_EQUAL_WAY=1 trial coach es F 131 60000 +from=sources/coach-s31.json +paired +field=z2,o1 +field=z2 +field=side=coach:sources/coach-s35.json +field-share=4
 ```
 
 ## Evaluation
