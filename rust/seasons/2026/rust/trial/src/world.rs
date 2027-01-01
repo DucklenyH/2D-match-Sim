@@ -43,6 +43,11 @@ pub struct Physics {
     pub human_hit: f64,
     pub human_rate: f64,
     pub climb_time: f64,
+    /// Turrets fire at the hub while driving faster than `MOVING`. Off: they slow down and stop for it.
+    pub moving_shots: bool,
+    /// Turrets fire at the hub during a collect job and keep their aim between pickups. Off restores the rules
+    /// from before the turret change. Fixed shooters never did either.
+    pub collect_shots: bool,
 }
 impl Default for Physics {
     fn default() -> Self {
@@ -55,9 +60,13 @@ impl Default for Physics {
             human_hit: 0.35,
             human_rate: 0.5,
             climb_time: 1.,
+            moving_shots: true,
+            collect_shots: true,
         }
     }
 }
+/// Above this pace a shot counts as fired on the move and is less accurate.
+const MOVING: f64 = 0.6;
 const ROLL: f64 = 1.2;
 const HUB_RANGE: f64 = 5.2;
 const PASS_RANGE: f64 = 9.5;
@@ -664,10 +673,13 @@ impl<'a> World<'a> {
         if b.done || next != old {
             b.chosen = t;
             b.gain_at = t;
-            let tracks = |a| matches!(a, SCORE | SWEEP_SCORE) || (self.hw[i].turret && a == COLLECT);
+            let collects = self.physics.collect_shots;
+            let tracks = |a| matches!(a, SCORE | SWEEP_SCORE) || (collects && self.hw[i].turret && a == COLLECT);
             if !tracks(next.action) || !tracks(old.action) {
                 b.aim = 0.;
-                b.shots = 0.;
+                if collects {
+                    b.shots = 0.;
+                }
             }
             b.way_until = 0.;
             self.stats[i / 3].picks[next.action as usize] += 1;
@@ -792,17 +804,19 @@ impl<'a> World<'a> {
                 self.bots[i].done = true;
             }
             let docked = self.bots[i].tower != Tower::Off;
+            // A turret that may not fire on the move has to slow down and unload, as a fixed shooter does.
+            let halts = self.hw[i].turret && !self.physics.moving_shots;
             match c.action {
                 COLLECT | SWEEP_SCORE | SWEEP_PASS => {
                     let k = cell(goal);
                     let (n, cap) = (self.bots[i].load.len(), self.hw[i].hopper);
                     let b = &mut self.bots[i];
-                    b.unload = c.action != COLLECT && !self.hw[i].turret && (n >= cap || b.unload && n * 2 > cap);
+                    b.unload = (c.action != COLLECT && !self.hw[i].turret || c.action == SWEEP_SCORE && halts) && (n >= cap || b.unload && n * 2 > cap);
                     let at = b.b.p;
                     if self.bots[i].unload && at.dist(goal) < 2.6 {
                         // Turn on the spot, creeping towards the target.
                         goal = if c.action == SWEEP_SCORE { rel(side, v(3.2, HUB.y)) } else { self.landing(side, at).map_or(goal, |k| rel(side, LANDINGS[k])) };
-                        top = 0.8;
+                        top = if halts { 0.5 } else { 0.8 };
                     } else if at.dist(goal) < 2.2 {
                         if let Some(q) = self.nearest_ball(i, k) {
                             goal = q;
@@ -823,7 +837,7 @@ impl<'a> World<'a> {
                     let me = self.bots[i].b.p;
                     let near = me.dist(rel(side, HUB)) < 3.2 && rel(side, me).x < LINE - 0.1;
                     if near {
-                        top = if self.hw[i].turret { 1.8 } else { 0.5 }
+                        top = if self.hw[i].turret && !halts { 1.8 } else { 0.5 }
                     }
                 }
                 MARK => {
@@ -996,13 +1010,13 @@ impl<'a> World<'a> {
         self.gather(i);
         let intake = self.bots[i].load.len() > before;
         match c.action {
-            SCORE | SWEEP_SCORE | COLLECT if c.action != COLLECT || (hw.turret && self.active(side)) => {
+            SCORE | SWEEP_SCORE | COLLECT if c.action != COLLECT || (hw.turret && self.physics.collect_shots && self.active(side)) => {
                 let shots = self.stats[side].shots;
                 self.fire_hub(i, c.action == SCORE);
                 if hw.turret {
                     let s = &mut self.stats[side];
                     let fired = s.shots - shots;
-                    if self.bots[i].b.pace > 0.6 { s.turret_moving_shots += fired; }
+                    if self.bots[i].b.pace > MOVING { s.turret_moving_shots += fired; }
                     if intake { s.turret_intake_shots += fired; }
                     if c.action == COLLECT { s.turret_collect_shots += fired; }
                 }
@@ -1113,13 +1127,17 @@ impl<'a> World<'a> {
         let hw = self.hw[i];
         let me = self.bots[i].b.p;
         let d = me.dist(rel(side, HUB));
-        if !self.in_hub_range(i) || (!hw.turret && self.bots[i].load.is_empty()) || t < self.bots[i].jam_until {
+        let tracks = hw.turret && self.physics.collect_shots;
+        if !self.in_hub_range(i) || (!tracks && self.bots[i].load.is_empty()) || t < self.bots[i].jam_until {
             self.bots[i].aim = 0.;
             self.bots[i].shots = 0.;
             return;
         }
         let pace = self.bots[i].b.pace;
         if !hw.turret && (aimed && pace > 0.9 || !aimed && !self.faces(i, rel(side, HUB))) {
+            return;
+        }
+        if hw.turret && !self.physics.moving_shots && pace > MOVING {
             return;
         }
         let defended = self.enemy_near(i, 2. * R + 0.03);
@@ -1135,7 +1153,7 @@ impl<'a> World<'a> {
         }
         b.shots += hw.shoot * b.form * DT;
         let mut hit = hw.hit + self.physics.hit_shift - 0.04 * (d - 2.5).max(0.);
-        if pace > 0.6 {
+        if pace > MOVING {
             hit *= if hw.turret { 0.93 } else { 0.75 }
         }
         hit = hit.clamp(0.02, 0.98);
@@ -1391,6 +1409,51 @@ mod defense_tests {
                 assert_eq!(w.bots[i].load.len(), (!hw.turret) as usize);
             }
         }
+    }
+
+    #[test]
+    fn turret_switches_stop_collect_and_moving_shots_separately() {
+        let robots = crate::roster();
+        // (moving, collect) and whether a turret fires while collecting, while driving to score and standing still.
+        for (moving, collect, want) in [
+            (true, true, [true, true, true]), (true, false, [false, true, true]),
+            (false, true, [false, false, true]), (false, false, [false, false, true]),
+        ] {
+            for i in [0, 3] {
+                for (k, (action, pace)) in [(COLLECT, 3.), (SCORE, 1.5), (SCORE, 0.)].into_iter().enumerate() {
+                    let mut w = setup(&robots[1], i);
+                    (w.physics.moving_shots, w.physics.collect_shots) = (moving, collect);
+                    w.bots[i].choice = Choice { action, target: 1 };
+                    w.bots[i].b.pace = pace;
+                    for _ in 0..10 { w.work(i); w.t += DT; }
+                    assert_eq!(w.stats[i / 3].shots > 0, want[k], "{moving} {collect} {action}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn whole_matches_obey_the_turret_switches_and_keep_defence() {
+        use crate::study::lineup;
+        let manual = Brain::Manual { passes: true };
+        let total = |moving, collect| {
+            let p = Physics { moving_shots: moving, collect_shots: collect, ..Physics::default() };
+            assert_eq!(p.contact_hit, 0.85);
+            let mut sum = [0; 3];
+            for seed in 630_000..630_004 {
+                let w = play(lineup(seed), seed, [&manual, &manual], &p, false);
+                for s in &w.stats {
+                    sum[0] += s.turret_moving_shots;
+                    sum[1] += s.turret_collect_shots;
+                    sum[2] += s.shots;
+                }
+            }
+            sum
+        };
+        let (on, off, before) = (total(true, true), total(false, false), total(true, false));
+        assert!(on[0] > 0 && on[1] > 0);
+        assert!(off[0] == 0 && off[1] == 0 && off[2] > 0, "{off:?}");
+        assert!(before[0] > 0 && before[1] == 0, "turrets fired on the move before the turret change: {before:?}");
     }
 
     #[test]
