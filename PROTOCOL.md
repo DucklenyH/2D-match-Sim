@@ -1,4 +1,6 @@
-# Protocol (DRAFT, frozen only after the human numbers arrive)
+# Protocol
+
+**NOT FROZEN YET.** Work in progress: budget and checksums are still missing, and the last pilot has not finished. The Stage 1 draft is in the history.
 
 **Question.** If robots get basic commands, does a search on match margin find strong jobs and teamwork that nobody named for it?
 
@@ -6,69 +8,85 @@
 
 | Arm | May use |
 |---|---|
-| H | prebuilt + generic commands |
+| H | prebuilt + generic commands (COMMANDS.md) |
 | F | prebuilt + the existing jobs at existing fixed places |
 
-Everything else is equal: program structure, trainer, matches, opponents rule, number of seeds. H has the larger space, so H
-may also lose by searching it less well. That is part of the answer.
+Everything else is equal: program structure, trainer, number of matches, opponent rule, seeds and fixtures. H has the larger space, so it may
+also lose by searching it less well. That is part of the answer. `defend`, made by people earlier, is in both arms.
 
 ## World
 
-Contact model `TRIAL_PRESSURE=centre`, `TRIAL_ALL_AMP=1`, later with the LIKELY human numbers. Rosters are drawn per fixture, the
-same for both teams' swaps.
+LIKELY human numbers: `rust/seasons/2024/worlds/likely.env` (HUMAN-NUMBERS.md, Part C). Rosters are drawn per fixture, both teams play both sides.
 
 ## Search (one run = one arm and one seed)
 
-1. **Start.** 2,000 random alliances: every command, place and condition drawn with equal chance. All are played directly and saved as
-   the starting population. No hand-written program enters.
-2. **Archive by behaviour.** After its matches a plan is described by what was measured: per robot, time in each third of the field,
-   notes taken from floor and source, notes scored by target, notes released and who got them, contact time with
-   opponents, time off the ground; robots are sorted by these values, not by program. The space is cut into 300 cells by
-   clustering the starting populations of both arms together, and the cells are then fixed for both. A cell keeps its best plan.
-3. **New plans.** Parents come equally from all occupied cells. Change one robot (50%), two (30%) or three (20%) at once: new or
-   changed steps, moved places, moved shared places, swapped robot programs from another cell. 10% are fresh random alliances.
-4. **Playing.** 4 colour-swapped pairs first, then 12, then 32, dropping plans that clearly cannot win their cell. To replace
-   a plan, the new one must beat it against the same opponents on the same fixtures.
-5. **Opponents.** A panel of 8 from the archive, mixed from the strongest and from different cells, renewed 20 times per run.
-   The archive is replayed against each new panel, so old results do not linger.
-6. **Reward:** official match margin only. Novelty decides which cell a plan lives in, never its value.
-7. **Finalists.** The 12 best cells play each other on the development seeds. The run's entry is the plan with the best
-   result in the optimal mix of that table; the best average plan is also reported.
+1. **Start.** 2,000 random alliances: every command, place and condition drawn by chance. Each plays 4 colour-swapped pairs against 8 random
+   alliances. Programs and results are saved (`start.json`, `start-played.json`). No hand-written program enters.
+2. **Archive by behaviour.** 14 measured numbers per robot (time in parts of the field, notes taken by source, notes scored by target, notes let go
+   and who got them, contact, time off the ground), scaled and capped, whichever robot does what. 60 plans are kept. Cells are not drawn beforehand:
+   when the archive is full, the weaker of the two most alike plans goes, judged on the same fixtures. (The draft had 300 cells cut from
+   the random starts. In the pilot the 50 best plans fell into 16 to 20 of those cells, so they would have merged.)
+3. **New plans,** 96 at a time. Parents: one third evenly from all cells, two thirds from the strong end (about the best 6 on average). One robot is
+   changed (50%), two (30%) or three (20%) at once: changed steps, moved places, parts or whole robots copied from the other parent or from a
+   partner. 10% are fresh random alliances.
+4. **Playing.** 4, then 16, then 32 colour-swapped pairs. A plan goes on only while it is not clearly behind the plan most like it. It takes a
+   cell only by beating the owner on the same 32 fixtures. A new cell needs to beat the weakest quarter of the archive.
+5. **Opponents.** 8 per epoch: the best 4, two from the upper half, two earlier leaders. 40 epochs. Each epoch has new fixtures, everything is
+   played again, and the weakest third makes room. The first 12 always have 32 pairs.
+6. **Reward:** official match margin only. Behaviour decides which cell a plan lives in, never its value.
+7. **Curve.** After each epoch the leader plays 40 pairs against `cycle` (hand-written) and `loops` (three robots: collect anything, score in the
+   speaker, climb late). Neither ever plays in the search or decides anything. These matches are not counted in the budget.
 
-Optional, if time is left: train a learned coach starting from the different winners. Reported separately.
+## Choosing one entry per run
+
+Finalists of a run are its last best 12. Round 1: the best 4 of each run are the pool; every finalist plays all pool plans of the **other** runs,
+32 pairs each. Round 2: the best 4 of each run in round 1 play the same pool on new fixtures, 100 pairs each. The best average is
+the run's entry. All ten entries are then frozen with their SHA-256 before the result seeds are opened.
 
 ## Seeds
 
 | Range | Use |
 |---|---|
-| 650000-650999 | speed, machine check, development (650000-650799 used in Stage 1) |
-| 651000-652999 | pilot |
-| 660000-689999 | search, 3,000 per search seed 1 to 10; both arms share a seed's fixtures |
-| 690000-694999 | choosing finalists |
-| 695000-699999 | reported results, opened after the entries are frozen |
+| 650000-650999 | machine check, development |
+| 651000-652999 | pilot, planted task |
+| 653000-653139 | reference curve and archive spread, never for choices |
+| 654000-654999 | calibration scenes |
+| 660000-689999 | search: 660000 + 3000 x (seed - 1). Both arms share a seed's fixtures. Main run +0, refits +1500, +2000, +2500 |
+| 690000-692999 | finalists, round 1 |
+| 693000-694999 | finalists, round 2 |
+| 695000-695999 | main result |
+| 696000-696999 | removals and teamwork |
+| 697000-697999 | LOW and HIGH worlds, blocker what-if |
+| 698000-698999 | refits |
+| 699000-699999 | reading matches, traces |
 | 996000-996399 | sealed, not played here |
 
 ## Budget
 
-Measured with the hand-written controllers: 83 matches/s on Windows (10 threads), 87 on Linux (12 threads), 170 together, so 8 hours
-hold about 4.9 million matches. Proposal: **2 arms x 5 search seeds x 360,000 matches = 3.6 million, about 6 hours**, plus about
-1 hour for finalists, removals and LOW/HIGH worlds. Each machine gets runs of both arms. Programs may run faster, as they need no
-option list; extra speed buys more seeds first. The pilot fixes the final figure. Windows keeps at least 4 threads free.
+TO BE FILLED IN after the pilot. Proposal: 2 arms x 5 search seeds x 850,000 matches, 40 epochs, 60 cells, 5 runs at a time on each PC with 2 threads each.
 
 ## Reported measures
 
-1. **Main:** H entries against F entries, all 25 combinations, 200 pairs each on the same fixtures. Mean margin with a 95% interval over
-   search seeds (not over matches).
-2. Each entry against all others, and against the old hand-written `cycle`, `guard` and `dedicated`, which are never used in the search.
-3. Winning behaviours per seed, read from matches. Same behaviour in several seeds counts as found again.
-4. For each robot of a winner: replaced by standing still, and by the plain loop collect-any / score-speaker. For teamwork: both
-   partners changed together and one at a time. A pair counts as **teamwork** if changing both gains more than the sum of each alone,
-   with an interval above 0.
-5. Ancestry of each winner: step by step, and whether its behaviour cell was filled at the start.
-6. LOW/HIGH worlds: one number at a time, then all together; which one changes the winner.
+1. **Main:** the 5 H entries against the 5 F entries, all 25 combinations, 200 pairs each on the same fixtures. The interval treats the search
+   seeds of **both** arms as the sample: squared error = variance of the 5 row means / 5 + variance of the 5 column means / 5, with t = 2.78
+   (4 degrees of freedom, on the careful side).
+2. All ten entries against each other and against `cycle`, `guard`, `dedicated` and `loops`.
+3. Winning behaviours per seed, read from matches, and how many seeds found the same one.
+4. **Removal.** Each robot of each entry replaced by a parked robot and by the plain loop, against the 5 entries of the other arm, 200 pairs each.
+5. **Teamwork.** With v(S) the margin when only the robots in S keep their program and the others run the plain loop:
+   for two robots A and B (third kept), t = v(AB) - v(A) - v(B) + v(neither). They work together if t > 0 with the 99.7% interval over fixtures above 0. That is about 5% for all
+   15 pairs of an arm together. Below 0 means they get in each other's way or do the same job twice.
+6. **Refits,** 200,000 matches each, 10 epochs, same trainer, started from variants of an entry, two of eight opponents always the other arm's entries:
+   (a) H entry, arm H; (b) H entry, arm F, generic steps replaced by random ones of arm F; (c) F entry, arm F. The leader of the last epoch counts.
+   a - b is what the generic commands are worth in those plans, at equal effort. a against c is the main comparison once more, when both have
+   seen the other arm.
+7. Ancestry of each winner: step by step, and how close the nearest plan of the random start was.
+8. **LOW and HIGH worlds:** the same frozen entries in 24 worlds with one human number moved, and in all-low and all-high. The entries are not
+   trained again there, so this shows whether the plans survive, not what would be found there.
+9. **What-if, not part of the result:** the third robots are full-height blockers (`TRIAL_BLOCKER=1`).
 
-"Something new was revealed" needs all of: H beats F with the interval above 0; the gain disappears when the generic commands are
-taken out of the plan; and the behaviour shows in at least 3 of 5 seeds. Anything less is reported as such.
+"Something new was revealed" needs all of: H beats F with the interval of measure 1 above 0; a against c has the same sign; a - b above 0; and the behaviour shows in at
+least 3 of 5 seeds. Anything less is reported as such.
 
 ## Stop rules
 
@@ -76,17 +94,20 @@ A run ends at its budget, never early for a good result. Curves show whether it 
 A physics or executor fault found during the run stops both arms; both are rerun after the fix and the old output is kept.
 All seeds are reported, failed ones too.
 
-## Machine check (done)
+## Machine check
 
-`table` with `cycle guard 650000 400` and `cycle dedicated 650400 400`, raw margins, and the trace of `cycle dedicated 650001`, identical on
-both machines. Reference world: `TRIAL_PRESSURE=centre TRIAL_ALL_AMP=1`.
+With all knobs at their default except `TRIAL_PRESSURE=centre TRIAL_ALL_AMP=1`: `versus cycle guard 645000 60` gives +12.733 on both machines, and `table` with
+`cycle guard 650000 400` and `cycle dedicated 650400 400` the same margins
+(`5de1aa246f6736a40f0693ef9f02c92cb50891bae5dbf3dfdae8cbca6bdac168`).
 
-| File | SHA-256 |
-|---|---|
-| margins | `5de1aa246f6736a40f0693ef9f02c92cb50891bae5dbf3dfdae8cbca6bdac168` |
-| trace | `4c27e32f72a62a5fd9109c5fed27895717296c322190ed05e79461fe801efe9c` |
+In the LIKELY world `search H 21 651000 9000 3 30 400` writes the same files on both machines: `log.jsonl`
+`2c4968d51fb52e46b5d4a09ad83128fedd9f41c9611d0ac59b000e20fdb955c1`, `finalists.json` `60b0dec341c1ab8ab0471ec7ab7726cb70ebd2919a552c5c12cdf04d97ec89c9`.
+This needed one maths library for both (`TRIAL_MATH=1`, part of the LIKELY file); with the systems' own ones the last digit of some
+numbers differed.
 
-`versus cycle guard 645000 60` gives +12.733 on both.
+Programs of the main run:
+
+TO BE FILLED IN.
 
 ## Blindness log
 
@@ -98,3 +119,8 @@ both machines. Reference world: `TRIAL_PRESSURE=centre TRIAL_ALL_AMP=1`.
   work looked at throwing and at defence, not whether either is good.
 - Seen from the machine check: `cycle` beats `guard` by 14.0 +- 0.8 and `dedicated` by 5.2 +- 0.8. Not used in the design.
 - The questions on throwing and on contact (7 to 10) tell readers that these exist in the simulator, not that they are good.
+- The fresh reviewer of Stage 2 saw code, protocol and command set, not `MEMORIES.md`.
+- The person who gave the numbers said where a robot is easy and hard to block. It is quoted in HUMAN-NUMBERS.md and used only to check the contact model.
+- Seen in pilot runs, before the freeze: a plan that took the notes thrown in for the opponents, through faults in the new supply. The faults were fixed.
+  Leaders' matches were read for faults only; nothing from them entered the start or the trainer.
+- `cycle` and `loops` are references by people. `loops` beats `cycle` by about 23 in the LIKELY world.
