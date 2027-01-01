@@ -231,6 +231,25 @@ pub struct Stats {
     pub pins: u32,
     pub reserve_at_opening: Vec<u32>,
 }
+/// Counters behind the behaviour block of an evaluation. Kept apart from `Stats`, whose recorded form is fingerprinted.
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Deeds {
+    /// Fuel passed, by the landing it was aimed at.
+    pub passes_to: [u32; LANDINGS.len()],
+    /// Passed fuel that the same alliance picked up from the floor, once per pass.
+    pub pass_collected: u32,
+    /// Robot-seconds in which a pass was being fired.
+    pub pass_seconds: f64,
+    /// Robot-seconds sweeping at the place of a collect or sweep job with room in the hopper, and the fuel taken in them.
+    pub pickup_seconds: f64,
+    pub pickups: u32,
+    /// Starts of a climb by the level it was for, and the climbs that got there. A slip does not end an attempt.
+    pub climb_attempts: [u32; 3],
+    pub climb_successes: [u32; 3],
+    pub climb_slips: u32,
+    /// Robots on each level at the end.
+    pub final_levels: [u32; 3],
+}
 #[derive(Clone, Serialize)]
 pub struct Log {
     pub t: f64,
@@ -251,6 +270,9 @@ pub struct World<'a> {
     pub auto_fuel: [u32; 2],
     pub score: [i32; 2],
     pub stats: [Stats; 2],
+    pub deeds: [Deeds; 2],
+    /// Passed fuel that nobody has picked up yet.
+    relayed: Vec<bool>,
     /// Fuel on the floor per world cell: reachable by all, then in trenches.
     pub count: [[u16; CELLS]; 2],
     pub zone_stock: [u32; 2],
@@ -351,6 +373,8 @@ impl<'a> World<'a> {
             put(St::Floor, p);
         }
         let mut w = World {
+            relayed: vec![false; balls.len()],
+            deeds: Default::default(),
             hw,
             bots,
             balls,
@@ -602,7 +626,11 @@ impl<'a> World<'a> {
     pub fn finish(&mut self) {
         self.t = FINAL;
         for i in 0..6 {
-            let points = [0, 10, 20, 30][self.level(i) as usize];
+            let level = self.level(i) as usize;
+            let points = [0, 10, 20, 30][level];
+            if level > 0 {
+                self.deeds[i / 3].final_levels[level - 1] += 1
+            }
             self.stats[i / 3].tower += points;
             self.score[i / 3] += points as i32;
         }
@@ -1071,6 +1099,10 @@ impl<'a> World<'a> {
         let before = self.bots[i].load.len();
         self.gather(i);
         let intake = self.bots[i].load.len() > before;
+        if matches!(c.action, COLLECT | SWEEP_SCORE | SWEEP_PASS) && before < hw.hopper && me.dist(self.place(i, c)) < 1.6 {
+            self.deeds[side].pickup_seconds += DT;
+            self.deeds[side].pickups += (self.bots[i].load.len() - before) as u32;
+        }
         match c.action {
             SCORE | SWEEP_SCORE | COLLECT if c.action != COLLECT || (hw.turret && self.physics.collect_shots && self.active(side)) => {
                 let shots = self.stats[side].shots;
@@ -1095,6 +1127,7 @@ impl<'a> World<'a> {
                 {
                     self.bots[i].tower = Tower::Going { from: t, start: 0, level: c.target, slot };
                     self.bots[i].b.docked = true;
+                    self.deeds[side].climb_attempts[c.target as usize - 1] += 1;
                 }
             }
             OUTPOST => {
@@ -1164,6 +1197,7 @@ impl<'a> World<'a> {
                 b.st = St::Held(i as u8);
                 b.vel = V::ZERO;
                 b.passed = b.passed * (b.passed as usize == side + 1) as u8;
+                self.deeds[side].pass_collected += (std::mem::take(&mut self.relayed[id]) && b.passed > 0) as u32;
                 let x = rel(side, b.p).x;
                 let s = &mut self.stats[side];
                 if x < LINE {
@@ -1261,10 +1295,12 @@ impl<'a> World<'a> {
             }
             return;
         }
-        let to = rel(side, LANDINGS[k.unwrap()]);
+        let k = k.unwrap();
+        let to = rel(side, LANDINGS[k]);
         if !self.hw[i].turret && c.action == SWEEP_PASS && !self.faces(i, to) {
             return;
         }
+        self.deeds[side].pass_seconds += DT;
         self.bots[i].shots += self.hw[i].shoot * self.bots[i].form * DT * 0.85;
         while self.bots[i].shots >= 1. {
             self.bots[i].shots -= 1.;
@@ -1284,6 +1320,8 @@ impl<'a> World<'a> {
                 passed: side as u8 + 1,
             };
             self.stats[side].passes += 1;
+            self.deeds[side].passes_to[k] += 1;
+            self.relayed[id as usize] = true;
         }
     }
     fn climb(&mut self, i: usize) {
@@ -1294,6 +1332,8 @@ impl<'a> World<'a> {
                 let need = (self.hw[i].climb_time[level as usize - 1] - base) * self.physics.climb_time;
                 if t - from >= need {
                     let ok = self.bots[i].rng.draw() < self.hw[i].climb_ok;
+                    let d = &mut self.deeds[i / 3];
+                    if ok { d.climb_successes[level as usize - 1] += 1 } else { d.climb_slips += 1 }
                     self.bots[i].tower = if ok {
                         Tower::On { level, slot }
                     } else {
@@ -1305,7 +1345,8 @@ impl<'a> World<'a> {
             Tower::On { level, slot } => {
                 let c = self.bots[i].choice;
                 if c.action == CLIMB && c.target > level {
-                    self.bots[i].tower = Tower::Going { from: t, start: level, level: c.target, slot }
+                    self.bots[i].tower = Tower::Going { from: t, start: level, level: c.target, slot };
+                    self.deeds[i / 3].climb_attempts[c.target as usize - 1] += 1
                 }
             }
             _ => {}

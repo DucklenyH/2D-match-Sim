@@ -69,6 +69,32 @@ fn totals(list: &[Stats]) -> Value {
         "seconds": by(&|s, k| s.time[k]), "seconds_hub_dark": by(&|s, k| s.time_dead[k]), "picks": by(&|s, k| s.picks[k] as f64),
     })
 }
+/// What one side did, as sums over the given matches divided by `n`, and rates as total fuel over total time.
+fn behaviour(list: &[&(Stats, Deeds)]) -> Value {
+    let n = list.len() as f64;
+    let sum = |g: &dyn Fn(&(Stats, Deeds)) -> f64| list.iter().map(|x| g(x)).sum::<f64>();
+    let f = |g: &dyn Fn(&(Stats, Deeds)) -> f64| round(sum(g) / n);
+    let rate = |fuel: f64, time: f64| if time > 0. { json!(round(fuel / time)) } else { Value::Null };
+    let passed = sum(&|x| x.0.passes as f64);
+    json!({
+        "fuel_passed": f(&|x| x.0.passes as f64),
+        "passes_by_landing": (0..LANDINGS.len()).map(|k| json!({
+            "at": [LANDINGS[k].x, LANDINGS[k].y], "zone": if LANDINGS[k].x < crate::field::LINE { "own" } else { "neutral" },
+            "fuel": f(&|x| x.1.passes_to[k] as f64),
+        })).collect::<Vec<_>>(),
+        "passed_fuel_collected": f(&|x| x.1.pass_collected as f64),
+        "passed_fuel_scored": f(&|x| x.0.passes_scored as f64),
+        "pass_seconds": f(&|x| x.1.pass_seconds),
+        "pass_volley_rate": rate(passed, sum(&|x| x.1.pass_seconds)),
+        "pickup_seconds": f(&|x| x.1.pickup_seconds),
+        "pickup_rate": rate(sum(&|x| x.1.pickups as f64), sum(&|x| x.1.pickup_seconds)),
+        "climb_attempts": ([0, 1, 2].map(|k| f(&|x| x.1.climb_attempts[k] as f64))),
+        "climb_successes": ([0, 1, 2].map(|k| f(&|x| x.1.climb_successes[k] as f64))),
+        "climb_slips": f(&|x| x.1.climb_slips as f64),
+        "final_levels": ([0, 1, 2].map(|k| f(&|x| x.1.final_levels[k] as f64))),
+        "defence_seconds": f(&|x| x.0.time[MARK as usize] + x.0.time[BLOCK as usize]),
+    })
+}
 /// Candidate against opponent on a panel, colours swapped.
 pub fn compare(name: &str, a: &Brain, b: &Brain, panel: u32, n: usize, physics: &Physics) -> Value {
     let mut r = compare_on(name, a, b, &seeds(panel, n), physics);
@@ -83,7 +109,8 @@ pub fn compare_on(name: &str, a: &Brain, b: &Brain, list: &[u32], physics: &Phys
         .map(|&s| {
             let [x, y] = pair(a, b, s, physics);
             let m = [x.score[0] - x.score[1], y.score[1] - y.score[0]];
-            (m, [x.score[0], y.score[1]], [x.score[1], y.score[0]], [x.stats[0].clone(), y.stats[1].clone()], [x.stats[1].clone(), y.stats[0].clone()])
+            (m, [x.score[0], y.score[1]], [x.score[1], y.score[0]], [x.stats[0].clone(), y.stats[1].clone()], [x.stats[1].clone(), y.stats[0].clone()],
+                [[0, 1].map(|s| (x.stats[s].clone(), x.deeds[s].clone())), [1, 0].map(|s| (y.stats[s].clone(), y.deeds[s].clone()))])
         })
         .collect();
     let gain: Vec<f64> = rows.iter().map(|r| (r.0[0] + r.0[1]) as f64 / 2.).collect();
@@ -93,6 +120,12 @@ pub fn compare_on(name: &str, a: &Brain, b: &Brain, list: &[u32], physics: &Phys
     let theirs: Vec<f64> = rows.iter().flat_map(|r| r.2).map(f64::from).collect();
     let red: Vec<f64> = rows.iter().map(|r| (r.0[0] - r.0[1]) as f64 / 2.).collect();
     let red = mean_ci(&red);
+    let deeds = |s: usize| behaviour(&rows.iter().flat_map(|r| &r.5).map(|m| &m[s]).collect::<Vec<_>>());
+    let each: Vec<Value> = rows.iter().zip(list).flat_map(|(r, seed)| {
+        r.5.iter().zip(["red", "blue"]).map(move |(m, colour)| {
+            json!({"seed": seed, "candidate_is": colour, "candidate": behaviour(&[&m[0]]), "opponent": behaviour(&[&m[1]])})
+        })
+    }).collect();
     let out = json!({
         "name": name, "pairs": n, "margin": round(m), "ci95": round(ci),
         "pairs_won": gain.iter().filter(|&&g| g > 0.).count(),
@@ -102,6 +135,8 @@ pub fn compare_on(name: &str, a: &Brain, b: &Brain, list: &[u32], physics: &Phys
         "candidate": totals(&rows.iter().flat_map(|r| r.3.clone()).collect::<Vec<_>>()),
         "opponent": totals(&rows.iter().flat_map(|r| r.4.clone()).collect::<Vec<_>>()),
         "pair_margins": gain,
+        "behaviour": {"candidate": deeds(0), "opponent": deeds(1)},
+        "behaviour_by_match": each,
     });
     println!("{name}: margin {:.1} +- {:.1}, {} - {}, won {}/{} matches", m, ci, out["score"], out["opponent_score"], out["matches_won"], out["matches"]);
     out
