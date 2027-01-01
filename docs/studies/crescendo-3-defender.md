@@ -58,7 +58,8 @@ Test 2 was finished and development fixtures 648500-649999 had been played with 
 | matched+1s | centre | 0.7 | 2 s |
 
 - **Why "matched".** On development fixtures `cycle` then scores 24.5 TELEOP notes (real 20 to 29, centre 23.5) and the feeding plan throws 26.6 passes (the real
-  alliances that passed most: 20 to 28). It was the only one of 12 cells looked at that is near the middle of the first range and inside the second with the pass time of at least 1 s. The
+  alliances that passed most: 20 to 28). Four of the 12
+  cells looked at met both ranges: speed 0.7 with 1 or 2 s, 0.8 with 1 s and 0.8 with 2 s. Matched is the one nearest 23.5 notes with the smaller extra time. 0.6 and 0.9 with 1 s also met them loosely. The
   margins of those cells had been seen: in matched, the three passing sides were 5 to 17 points ahead. So matched is not a blind choice and matched+1s is given beside it.
 - **Primary, as before:** passer minus control, both against `dedicated`, at centre. **Equal weight now: the same at matched.**
 - Then the same against plain `cycle`, direct play against the control, and each passer against itself without passes.

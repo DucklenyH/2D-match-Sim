@@ -24,6 +24,7 @@ A panel is played only by its own study, after its protocol is committed. Traine
 | 992000-992399 | Crescendo | [Practice opponents](practice-opponents.md) | Unopened |
 | 993000-993399 | Rebuilt | [Practice opponents](practice-opponents.md) | Unopened |
 | 994000-994399 | Crescendo | [Other source coaches](crescendo-6-sources.md) | Unopened |
+| 995000-995399 | Crescendo | [Test 7](crescendo-7-pace.md), passing at a real pace | Unopened |
 | 986000-986399 | Crescendo | [Shortlist length](small-checks.md) | **Used 2027-01-01** |
 
 Prior use was checked on 2026-12-31 by searching every saved result, log and script under `simulation-results/discovery`
