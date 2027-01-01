@@ -121,9 +121,9 @@ For each uncertain number give a low, central and high value with a reason, incl
 For a number that decides which option wins, use the value that fits the competition level studied, not automatically the middle,
 and report the other side of the flip. Playoff human players are usually strong; early guesses of their accuracy tend to be low.
 
-**Do not underbuild.** Training never changes hardware. Kickoff estimates tend to be low and specialised (top teams in 2019 and
-2023 scored 25 to 38% more at Championship than at their first event). Design one extreme robot for the main job, include one
-elite robot that skips the costliest side job, and try a shape that changes during the match before writing "A or B, not both".
+**Do not underbuild.** Training never changes hardware. Allow for teams to improve over a season. Design one extreme robot
+for the main job, include one elite robot that skips the costliest side job, and try a shape that changes during the match
+before treating two capabilities as mutually exclusive.
 Use one named parameter per quantity. Keep contested rule interpretations separate from numerical uncertainty.
 
 ### FIELD-TESTS.md
@@ -156,7 +156,7 @@ predicted value, or automatically switch modes when a clock, score or inventory 
 
 **Traffic.** Without changing any assignment, executors should use separate working spots and waiting places spaced by real robot
 width (`assignSpots` and `queueSpot` in `traffic.js`), push past a defender after a short hold-up instead of fleeing, and never let
-two blocked robots or one colour always yield. In an earlier game this kind of change cut partner contact from 18.6% to 0.5%.
+two blocked robots or one colour always yield. Measure partner contact and delay on both colours.
 
 ## 6. Give one drive coach control of the alliance
 
