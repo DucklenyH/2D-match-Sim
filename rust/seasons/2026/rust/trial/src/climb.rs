@@ -239,7 +239,7 @@ fn attempt(p: &Policy, c: &Brain, plan: Plan, seed: u32, i: usize) -> Try {
         if climbs && r.wait.is_nan() {
             r.wait = plan.from - w.left();
             at = w.left();
-            r.rated = route(b.b.p, World::slot_place(i / 3, w.slot(i).unwrap_or(0)), w.hw[i].speed, w.hw[i].tall, &w.busy[i / 3]).0
+            r.rated = route(b.b.p, World::slot_place(i / 3, w.slot(i).unwrap_or(0)), w.hw[i].speed, w.hw[i].tall, &w.busy[i]).0
         }
         if !r.wait.is_nan() && !climbs && old == CLIMB { r.left += 1 }
         old = b.choice.action;

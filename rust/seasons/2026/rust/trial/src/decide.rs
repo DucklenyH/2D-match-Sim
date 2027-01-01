@@ -112,7 +112,7 @@ pub fn candidates(w: &World, i: usize) -> Vec<Cand> {
     let down = if climbing { 2. } else { 0. };
     let time = |c: Choice| {
         let goal = w.place(i, c);
-        down + if goal.dist(p) < 0.3 { 0. } else { route(p, goal, hw.speed, hw.tall, &w.busy[side]).0 }
+        down + if goal.dist(p) < 0.3 { 0. } else { route(p, goal, hw.speed, hw.tall, &w.busy[i]).0 }
     };
     let space = hw.hopper - load;
     for k in 0..CELLS {
@@ -193,7 +193,7 @@ pub fn candidates(w: &World, i: usize) -> Vec<Cand> {
                 work = (work - (w.t - from)).max(0.)
             }
             let low = matches!(me.tower, Tower::On { level, .. } | Tower::Going { level, .. } if level > l);
-            let travel = if on && !low { 0. } else { down + route(p, q, hw.speed, hw.tall, &w.busy[side]).0 };
+            let travel = if on && !low { 0. } else { down + route(p, q, hw.speed, hw.tall, &w.busy[i]).0 };
             let points = if auto { 15. } else { l as f64 * 10. };
             put(w, i, &x, c, points * hw.climb_ok, travel, work, &mut out);
         }
@@ -226,7 +226,6 @@ pub(crate) fn add_joint_blocks(w: &World, i: usize, out: &mut Vec<Cand>) {
     if w.auto() {
         return;
     }
-    let side = i / 3;
     let hw = w.hw[i];
     let me = &w.bots[i];
     let x = view(w, i);
@@ -240,7 +239,7 @@ pub(crate) fn add_joint_blocks(w: &World, i: usize, out: &mut Vec<Cand>) {
         }
         let c = Choice { action: BLOCK, target: k };
         let goal = w.place(i, c);
-        let travel = down + if goal.dist(me.b.p) < 0.3 { 0. } else { route(me.b.p, goal, hw.speed, hw.tall, &w.busy[side]).0 };
+        let travel = down + if goal.dist(me.b.p) < 0.3 { 0. } else { route(me.b.p, goal, hw.speed, hw.tall, &w.busy[i]).0 };
         put(w, i, &x, c, 0., travel, 3., out);
     }
 }

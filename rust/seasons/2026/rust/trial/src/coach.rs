@@ -101,7 +101,7 @@ impl View {
                 let o = &w.bots[j];
                 if !o.done && goes(o.choice.action) {
                     let p = w.place(j, o.choice);
-                    let due = if p.dist(o.b.p) < 0.3 { 0. } else { route(o.b.p, p, w.hw[j].speed, w.hw[j].tall, &w.busy[side]).0 };
+                    let due = if p.dist(o.b.p) < 0.3 { 0. } else { route(o.b.p, p, w.hw[j].speed, w.hw[j].tall, &w.busy[j]).0 };
                     *slot = Some((p, due))
                 }
             }

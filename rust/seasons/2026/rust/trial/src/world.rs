@@ -67,6 +67,9 @@ pub struct Physics {
     pub mark_zone: bool,
     /// Every robot fits under the trench.
     pub low: bool,
+    /// Robots do not count themselves as traffic, allow for the turns into a trench and do not back out of a passage
+    /// whose side they touch.
+    pub trench_fix: bool,
 }
 impl Default for Physics {
     fn default() -> Self {
@@ -91,11 +94,12 @@ impl Default for Physics {
             speed: 1.,
             mark_zone: false,
             low: false,
+            trench_fix: false,
         }
     }
 }
 /// Settings of the coach commands, each with its range.
-pub const SETTINGS: [(&str, std::ops::RangeInclusive<f64>); 16] = [
+pub const SETTINGS: [(&str, std::ops::RangeInclusive<f64>); 17] = [
     ("TRIAL26_MOVING_SHOTS", 0. ..=1.),
     ("TRIAL26_COLLECT_SHOTS", 0. ..=1.),
     ("TRIAL26_BRACE_DISTANCE", 0. ..=20.),
@@ -112,6 +116,7 @@ pub const SETTINGS: [(&str, std::ops::RangeInclusive<f64>); 16] = [
     ("TRIAL26_SPEED", 0.3..=2.),
     ("TRIAL26_LOW", 0. ..=1.),
     ("TRIAL26_MARK_ZONE", 0. ..=1.),
+    ("TRIAL26_TRENCH_FIX", 0. ..=1.),
 ];
 impl Physics {
     /// Normal physics with the given settings changed. A misspelt or impossible setting is an error.
@@ -141,6 +146,7 @@ impl Physics {
                 "TRIAL26_SPEED" => p.speed = v,
                 "TRIAL26_LOW" => p.low = on()?,
                 "TRIAL26_MARK_ZONE" => p.mark_zone = on()?,
+                "TRIAL26_TRENCH_FIX" => p.trench_fix = on()?,
                 _ => unreachable!(),
             }
         }
@@ -167,6 +173,7 @@ const ROLL: f64 = 1.2;
 const HUB_RANGE: f64 = 5.2;
 const PASS_RANGE: f64 = 9.5;
 const HUB_DELAY: f64 = 0.9;
+const TRENCH_TURNS: f64 = 0.35;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum St {
@@ -326,7 +333,8 @@ pub struct World<'a> {
     still: [f64; 6],
     arena: Field,
     coin: usize,
-    pub busy: [[[f64; 4]; 2]; 2],
+    /// Seconds that traffic adds to each passage (barrier, lane), as each robot sees it.
+    pub busy: [[[f64; 4]; 2]; 6],
     pub log: Option<Vec<Log>>,
     pub frames: Option<Vec<serde_json::Value>>,
 }
@@ -436,7 +444,7 @@ impl<'a> World<'a> {
             still: [0.; 6],
             arena: Field { size: v(W, H), solids: vec![] },
             coin: any.index(2),
-            busy: [[[0.; 4]; 2]; 2],
+            busy: [[[0.; 4]; 2]; 6],
             log: None,
             frames: None,
         };
@@ -481,16 +489,21 @@ impl<'a> World<'a> {
                 }
             }
         }
-        self.busy = [[[0.; 4]; 2]; 2];
-        for side in 0..2 {
+        // With the fix: what the turns into a trench add to the plain way, measured on free crossings.
+        let turns = if self.physics.trench_fix { TRENCH_TURNS } else { 0. };
+        self.busy = [[[turns, 0., 0., turns]; 2]; 6];
+        for me in 0..6 {
             for (i, o) in self.bots.iter().enumerate() {
+                if self.physics.trench_fix && i == me {
+                    continue;
+                }
                 for k in 0..2 {
                     let x = if k == 0 { HUB.x } else { W - HUB.x };
                     if (o.b.p.x - x).abs() < 1.1 {
                         for (l, lane) in LANES.iter().enumerate() {
                             if (o.b.p.y - lane.0).abs() < 0.8 {
-                                let block = i / 3 != side && o.b.pace < 0.8;
-                                self.busy[side][k][l] += if block { 2.5 } else { 0.5 }
+                                let block = i / 3 != me / 3 && o.b.pace < 0.8;
+                                self.busy[me][k][l] += if block { 2.5 } else { 0.5 }
                             }
                         }
                     }
@@ -916,6 +929,7 @@ impl<'a> World<'a> {
         // Brake before locking. A moving robot still has inertia.
         let brace: [bool; 6] = std::array::from_fn(|i| self.brace(i));
         let t = self.t;
+        let slack = if self.physics.trench_fix { 0.08 } else { 0. };
         let snapshot: [V; 6] = std::array::from_fn(|i| self.bots[i].b.p);
         for i in 0..6 {
             let side = i / 3;
@@ -1016,7 +1030,7 @@ impl<'a> World<'a> {
             }
             let straight = b.b.p.dist(goal) < 1.2 && !stop;
             if t >= b.way_until || b.b.p.dist(b.way) < 0.25 {
-                b.way = if straight { goal } else { route(b.b.p, goal, self.hw[i].speed, tall, &self.busy[side]).1 };
+                b.way = if straight { goal } else { route_in(b.b.p, goal, self.hw[i].speed, tall, &self.busy[i], slack).1 };
                 b.way_until = t + if straight { 0. } else { 0.3 };
             }
             if t < b.dodge.0 {
@@ -1547,6 +1561,23 @@ mod defense_tests {
                     assert!(g.x <= LINE - R + 1e-9 && g.x >= TOWER_X, "{g:?}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_trench_fix_ends_backing_out_and_self_made_traffic() {
+        let low = &crate::roster()[1];
+        for fix in [false, true] {
+            let mut w = World::new([low; 6], 45, Physics { trench_fix: fix, ..Physics::default() });
+            w.t = 40.;
+            // Driving home and touching the outer wall inside the own trench.
+            w.bots[0].b.p = v(4.6, R);
+            w.bots[0].choice = Choice { action: STAGE, target: 2 };
+            w.survey();
+            w.drive();
+            assert_eq!(w.bots[0].way.x < 4.6, fix, "{:?}", w.bots[0].way);
+            let turns = if fix { TRENCH_TURNS } else { 0. };
+            assert_eq!((w.busy[0][0][0], w.busy[1][0][0]), (turns + if fix { 0. } else { 0.5 }, turns + 0.5));
         }
     }
 
