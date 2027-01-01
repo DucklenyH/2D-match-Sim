@@ -5,21 +5,6 @@ import {replayFrame} from './motion.js'
 
 const comparisonBatchSize=16
 
-export function seasonStats(rows,baseline,metrics){
- const n=rows.length
- const avg=fn=>rows.reduce((sum,r,i)=>sum+fn(r,i),0)/n
- const delta=(r,i)=>r.score[0]-baseline[i].score[0]
- const mean=avg(delta)
- const err=Math.sqrt(avg((r,i)=>(delta(r,i)-mean)**2)/(n-1))
- const data={'Red FUEL':avg(r=>r.results[0].fuel).toFixed(1),'Red TOWER':avg(r=>r.results[0].tower).toFixed(1),'Foul cost':avg(r=>r.results[1].credit).toFixed(1),'Avg RP':avg(r=>r.results[0].rp).toFixed(2)}
- ;['Energized','Supercharged','Traversal'].forEach((name,j)=>data[name]=(100*avg(r=>+r.results[0].bonus[j])).toFixed(1)+'%')
- if(rows!==baseline){
-  data['Paired change']=mean.toFixed(1)
-  data['Change SE']=n>1?err.toFixed(2):'—'
- }
- return metrics(data)
-}
-
 const capabilities=[
  ['throughput','Shooting rate','shots/s'],
  ['accuracy','Shot accuracy','%'],
