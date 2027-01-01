@@ -95,6 +95,28 @@ fn speaker_values_and_amplification_limits() {
     }
 }
 #[test]
+fn successful_trap_scores_five_and_consumes_the_note() {
+    let c = zero();
+    for side in 0..2 {
+        let mut w = ready(&c, TICKS - 2);
+        let i = side * 3;
+        let b = &mut w.bots[i];
+        b.s.climb.1 = 1.;
+        b.s.trap = 1.;
+        let note = b.note.unwrap();
+        b.b.p = own(side, climb_place(0, 0));
+        b.job = Some(Job { act: TRAP, target: 0, p: b.b.p, aux: b.b.p,
+            prob: 1., left: 0., working: true, since: 0. });
+        w.step();
+        assert!(w.traps[side][0]);
+        assert!(w.bots[i].note.is_none());
+        assert!(matches!(w.notes[note], Note::Scored));
+        assert_eq!(w.stats.points[side][10], 5.);
+        assert_eq!(w.stats.points[1 - side][10], 0.);
+    }
+}
+
+#[test]
 fn stage_points() {
     let c = zero();
     for side in 0..2 {
