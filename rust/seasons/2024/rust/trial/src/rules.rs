@@ -13,8 +13,11 @@
 //! In "p", 3 makes both others passers.
 //! "P0/3/20" is "p0/3/20" with two faults put right: a passer may take any loose note beyond its own side of midfield, where
 //! the opponent's passes land included, and with "m" a passer on its way keeps its note for the pass;
+//! "Y0/1" passes go to the one of these landings that is farther from every opponent;
+//! "h" the alliance follows "P" (and "m") only while that looks better than the coach on its own, by a switch written by hand;
+//! "L1/0/.." the same with other weights, `plan::INPUTS` of them (`plan.rs`);
 //! "T" the shortest shooter camps near the opponent's landing and takes what lies in that wing. "U" follows the last landing.
-use crate::{climb, coach::{handling, trip}, control::*, draft, field::*, joint::{Actor, Who}, world::*};
+use crate::{climb, coach::{handling, trip}, control::*, draft, field::*, joint::{Actor, Who}, plan, world::*};
 use sim_core::V;
 use rayon::prelude::*;
 use serde_json::{Value, json};
@@ -37,6 +40,10 @@ pub struct Rules {
     fixed: bool,
     /// One robot steals passes: beside the usual landing, or (true) where the last pass came down.
     camp: Option<bool>,
+    /// Landings to choose from.
+    pub(crate) spots: Vec<usize>,
+    /// Weights of the worth of feeding against cycling. None: always feed.
+    pub(crate) score: Option<[f64; plan::INPUTS]>,
 }
 // When each robot began to hold and when it last did, by match clock. A match stays on one thread; a clock that ran back starts afresh.
 thread_local! { static SINCE: RefCell<[(f64, f64); 6]> = const { RefCell::new([(-1., -1.); 6]) } }
@@ -58,6 +65,9 @@ impl Rules {
                 "d" => r.far = Some(n()),
                 "c" => r.climb = Some(climb::Plan::parse(&format!("k3,s{v}"))),
                 "z" => r.trap = Some(n()),
+                "Y" => r.spots = v.split('/').map(|x| x.parse().unwrap()).collect(),
+                "h" => r.score = Some(plan::HAND),
+                "L" => r.score = Some(v.split('/').map(|x| x.parse().unwrap()).collect::<Vec<f64>>().try_into().expect("one weight per input")),
                 "T" => r.camp = Some(false),
                 "U" => r.camp = Some(true),
                 "p" | "P" => { r.fixed = k == "P"; let v: Vec<f64> = v.split('/').map(|x| x.parse().unwrap()).collect(); r.feed = Some((v[0] as usize, v[1] as usize, v[2])) }
@@ -67,10 +77,16 @@ impl Rules {
                 _ => panic!("unknown rule {f}"),
             }
         }
+        assert!(r.fixed || r.spots.is_empty() && r.score.is_none(), "Y, h and L need P");
+        assert!(r.spots.iter().all(|k| *k < LANDINGS.len()));
         r
     }
+    /// The landing of a plan that does not choose one.
+    pub(crate) fn landing(&self) -> usize {
+        self.feed.map_or(0, |f| f.0)
+    }
     /// The robots that carry and pass, and the one that stays home and finishes.
-    fn roles(&self, w: &World, side: usize) -> ([bool; 3], usize) {
+    pub(crate) fn roles(&self, w: &World, side: usize) -> ([bool; 3], usize) {
         let Some((_, who, _)) = self.feed else { return ([false; 3], usize::MAX) };
         let team = side * 3..side * 3 + 3;
         let slow = |j: usize| if w.bots[j].rated.amp.1 > 0. { w.bots[j].rated.amp.0 } else { 9. };
@@ -130,13 +146,16 @@ impl Rules {
                 continue;
             }
             let x = own(side, b.b.p).x;
-            let passer = passers[i % 3] && self.feed.is_some_and(|f| rem > f.2);
-            if self.first && !(self.fixed && passer && x > 6.5) && b.note.is_some() && !live && w.bank[side] < 2 && b.rated.amp.1 > 0. && own(side, b.b.p).x < 9. && rem > 14.
+            // Under the other plan the coach is on its own.
+            let feed = self.score.is_none() || w.plan[side].under[i % 3];
+            let passer = feed && passers[i % 3] && self.feed.is_some_and(|f| rem > f.2);
+            if self.first && feed && !(self.fixed && passer && x > 6.5) && b.note.is_some() && !live && w.bank[side] < 2 && b.rated.amp.1 > 0. && own(side, b.b.p).x < 9. && rem > 14.
                 && !(side * 3..side * 3 + 3).any(|j| j != i && w.bank[side] == 1 && w.bots[j].note.is_some() && w.bots[j].job.is_some_and(|k| k.act == AMP_)) {
                 keep(a, &|c| c.act == AMP_);
                 continue;
             }
-            if let Some((land, _, late)) = self.feed && rem > late {
+            if let Some((land, _, late)) = self.feed && feed && rem > late {
+                let land = if self.spots.is_empty() { land } else { w.plan[side].spot };
                 if passer && (x > 6.5 || b.note.is_none()) {
                     if b.note.is_some() { keep(a, &|c| c.act == PASS && c.target == land) }
                     else { keep(a, &|c| c.act == SOURCE || c.act == PICK && own(side, c.p).x > 7.5 && (self.fixed || own(side, c.p).x < 14.)) }
@@ -230,6 +249,9 @@ fn watch(red: &Control, blue: &Control, seed: u32, who: usize) -> Sums {
         let held: Vec<bool> = w.bots[base..base + 3].iter().map(|b| b.note.is_some()).collect();
         let near = (base..base + 3).filter(|&i| held[i - base] && trip(&w.bots[i], NEAR_, own(who, NEAR[0])) < 2.).count();
         w.step();
+        if part == "tele" && let Control::Ruled(_, Rules { score: Some(_), .. }) = [red, blue][who] {
+            for (n, x) in plan::INPUT.iter().zip(plan::inputs(&w, who)) { add(format!("plan input, {n}"), x / 2700.) }
+        }
         if part != "gap" {
             for (k, b) in w.bots[base..base + 3].iter().enumerate() {
                 let loaded = b.note.is_some();
@@ -283,6 +305,8 @@ fn watch(red: &Control, blue: &Control, seed: u32, who: usize) -> Sums {
         }
     }
     if let Some((_, left)) = window { add(format!("windows with {} notes", 4 - left), 1.) }
+    add("seconds of feeding".into(), w.plan[who].feeding);
+    add("changes of plan".into(), w.plan[who].switches as f64);
     if bank == 2 { add("charged at the end, unused".into(), 1.) }
     if bank == 1 { add("one amp note at the end, unused".into(), 1.) }
     for b in &w.bots[base..base + 3] { add("notes held at the end".into(), b.note.is_some() as u8 as f64) }

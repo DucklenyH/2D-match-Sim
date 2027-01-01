@@ -287,6 +287,8 @@ pub struct World<'a> {
     /// Mean roll and bounce of passed notes in metres, and their draws.
     pub landing: [f64; 2],
     floor: Random,
+    /// The plans of alliances that choose one.
+    pub plan: [crate::plan::State; 2],
     guard: [f64; 2],
     seen: [(f64, f64, f64); 2],
     control: [&'a Control; 2],
@@ -346,7 +348,7 @@ impl<'a> World<'a> {
             lots: [rng(31), rng(32)], consult: [0.; 2],
             stats: Stats::default(), contact: [[-9.; 6]; 6], pin: [[(0., 0., V::ZERO); 6]; 6],
             guard: [0.; 2], seen: [(0., 0., 0.); 2], control,
-            landing: [physics().roll, physics().bounce], floor: rng(51), pressure: physics().pressure, press: pressure::State::new(rng), trace: trace.then(Vec::new),
+            landing: [physics().roll, physics().bounce], floor: rng(51), plan: Default::default(), pressure: physics().pressure, press: pressure::State::new(rng), trace: trace.then(Vec::new),
         };
         w.look();
         w.place();
@@ -397,6 +399,10 @@ impl<'a> World<'a> {
             }
             self.seen[side] = (wing, mid, ((s[side] - s[1 - side]) / 20.).tanh());
         }
+    }
+    /// Loose notes in the own wing and in neutral space, and the score difference from -1 to 1.
+    pub fn seen(&self, side: usize) -> (f64, f64, f64) {
+        self.seen[side]
     }
     pub fn t(&self) -> f64 {
         self.tick as f64 * DT
@@ -1314,6 +1320,7 @@ impl<'a> World<'a> {
         if on {
             self.look();
             if self.pressure.on { self.watch() }
+            for side in 0..2 { if let Control::Ruled(_, r) = self.control[side] { crate::plan::track(self, side, r) } }
             if self.tick % 5 == 0 {
                 self.humans(0);
                 self.humans(1);
