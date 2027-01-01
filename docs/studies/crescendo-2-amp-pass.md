@@ -1,6 +1,6 @@
 # Crescendo Test 2: teach an amp coach to pass
 
-**Status: finished 2027-01-01. The teaching schedule did not help. Ordinary practice found passing by itself in 3 of 8 runs.**
+**Status: finished 2027-01-01. The teaching schedule did not help. Ordinary practice found passing unaided in 1 of 4 runs, and 2 of 4 runs that began with a passing nudge kept it.** (Corrected: this said "by itself in 3 of 8 runs".)
 
 The plan was amended before any full run, after an independent review. The review found that stage one had no passing to learn
 from: the sources and 32 random trial policies never threw a pass. The arms below replace the first plan.
@@ -97,7 +97,7 @@ Panel 973000-973399 was played once, after all twelve runs were finished. Margin
 
 - **The passing-only stage did not teach passing.** None of the four T coaches passes. With everything else fixed, no teammate learns to
   collect the pass, so the stage unlearns it. The mean over pairs is not settled, because a single run decides it.
-- **Passing was discovered by ordinary practice** in one of four C runs and two of four N runs. Each of the three beats every coach that
+- **Passing was discovered unaided** in one of four C runs. Two of four N runs, which began with a passing nudge, also pass. Each of the three beats every coach that
   does not pass. The average of a few runs says little here. What matters is how often a run finds passing.
 - C63 improved in steps: +18 against `cycle` after 20,000 calls, +32 after 35,000 and +39 after 40,000, then flat.
   N63 and N62 were still rising at the end.

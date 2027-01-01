@@ -10,10 +10,10 @@ unless they say "over pairs". "Development" means matches that were looked at wh
 
 ## Main conclusions so far
 
-1. **Joint decisions are better than independent ones** in Crescendo, by 1.5 to 4 points from the same source coach (12 of 12 comparisons, sealed matches).
-2. **Our coaches miss two plans that real Einstein alliances used.** Laid over them by hand, both win without training:
-   - Crescendo, two feeders and a finisher: +8 to +13. One camping opponent beats the fixed plan, and it passes more often than any real alliance that was scouted.
-   - Rebuilt, the weakest scorer holds the rival zone while that hub is lit: +21 (development). It becomes a loss if real scorers push through the defender.
+1. **Joint decisions are better than independent ones** in Crescendo, by 1.5 to 4 points from the same source coach (all six seed pairs, each in two physics settings, sealed matches).
+2. **Our coaches miss two plans based on roles that real alliances used.** Laid over them by hand, both win without training:
+   - Crescendo, two feeders and a finisher: +8 to +13. One camping opponent beats the fixed plan, and it passes more often than any real alliance that was scouted. Two-feeder alliances were scouted in the divisions. On Einstein only the two final matches are annotated, and they show one main feeder, in Final 1.
+   - Rebuilt, the weakest scorer holds the rival zone while that hub is lit: +21 (development). It becomes a loss if real scorers push through the defender. Real Einstein defenders stayed there for most of TELEOP, not only while that hub was lit.
 3. **Coaches need the ability, and not only the opponent.** In Rebuilt, a coach that may hold the rival zone gains 16 points over equal practice. A coach that only practises against that plan gains nothing
    (+0.8 ± 1.8, and -0.3 ± 2.4 in Crescendo). My first explanation, that self-play alone was the cause, was wrong.
 4. **Seed 31 is confirmed** as a strong Rebuilt coach: +119.5 ± 3.9 against handwritten.
@@ -23,7 +23,7 @@ unless they say "over pairs". "Development" means matches that were looked at wh
 | Idea | Status | Evidence | What is missing |
 | --- | --- | --- | --- |
 | **Crescendo 1.** Score the finished runs | **Done** | [Protocol and results](docs/studies/crescendo-1-followup.md). 21 coaches, sealed panel used once | |
-| **Crescendo 2.** Amp plus passing against equal practice | **Done.** The passing-only stage failed | [Results](docs/studies/crescendo-2-amp-pass.md). 0 of 4 taught coaches pass, 3 of 8 others found passing alone and are the best Crescendo coaches (+27 to +43 against handwritten) | |
+| **Crescendo 2.** Amp plus passing against equal practice | **Done.** The passing-only stage failed | [Results](docs/studies/crescendo-2-amp-pass.md). 0 of 4 taught coaches pass. 1 of 4 ordinary runs found passing unaided, and 2 of 4 runs that started with a passing nudge kept it. These three are the best Crescendo coaches (+27 to +43 against handwritten) | |
 | **Crescendo 3.** Real defender and traffic | **Done** with a provisional defender | [Results](docs/studies/crescendo-3-defender.md). Learned passing +3 to +8 over its control at a real pace, the fixed plan -7 to -9 | Real delay data is thin: two annotated matches |
 | **Crescendo 7, new.** Train at a real pace | Queued | [Protocol](docs/studies/crescendo-7-pace.md) | Twelve runs on Windows, panel 995000 |
 | **Crescendo 4, new.** Two feeders and a finisher | **Done** | [Results](docs/studies/crescendo-4-feeding.md). Hand-made plan +8 to +13 over cycling, training inside it +7.7 ± 5.3 more. One camper beats both | No real data on how passes scatter and roll |
@@ -51,7 +51,7 @@ unless they say "over pairs". "Development" means matches that were looked at wh
 - **Training with a slower midfield does not teach passing.** None of those coaches passes.
 - **Passing pays only at the pace of the fastest real feeders.** With about 27 passes per match it gains 4 to 15 points in direct play, with about 23 it gains nothing. In the simulator's normal pace
   a feeder is faster than any real one counted, so gains measured there are too high.
-- **Ordinary practice can find passing by itself**, in 3 of 8 runs here. Run several seeds and keep the ones that pass.
+- **Ordinary practice rarely finds passing unaided**, in 1 of 4 runs here. With a passing nudge at the start, 2 of 4 runs kept it. (This line said "3 of 8 by itself" until 2027-01-01. That was wrong.)
 - **Feeding beats cycling when nobody stops it.** With rougher landings or a camper the gain shrinks or turns. Switching between the two plans is the safe choice.
 - **Real alliances pass less than our plan:** 18.6 passes for two-feeder alliances in one championship division, 28 at most, against about 34 in the simulator. So +12 is probably too high.
 - **G414:** a robot must be fully out of the opponent's wing before passing into its own. The simulator caps passes at 9 m.

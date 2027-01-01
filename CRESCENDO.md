@@ -29,7 +29,7 @@ I parsed the score breakdowns of all 135 division and Einstein playoff matches a
 | AMP NOTES, TELEOP | 8.8 | 9.0 | 10.1 | 10.6 |
 | SPEAKER NOTES, plain | 1.9 | 1.4 | 1.3 | 2.0 |
 | SPEAKER NOTES, amplified | 12.8 | 13.2 | 11.4 | 13.2 |
-| Robots ONSTAGE | 1.75 | 1.80 | 1.84 | 1.98 |
+| Robots ONSTAGE | 1.75 | 1.70 | 1.84 | 1.98 |
 | TRAP | .45 | .37 | .38 | .41 |
 | HARMONY | .07 | .10 | .02 | .01 |
 | Foul points received | 6.1 | 5.1 | 7.2 | 2.1 |
