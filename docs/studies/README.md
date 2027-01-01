@@ -17,6 +17,8 @@ A panel is played only by its own study, after its protocol is committed. Traine
 | 977000-977399 | Rebuilt | [Separating the changes](rebuilt-2-ablation.md) | Unopened |
 | 983000-983399 | Rebuilt | [Climb](climb.md) | **Used 2027-01-01** |
 | 985000-985399 | Rebuilt | [Wheel-lock sensitivity](small-checks.md) | **Used 2027-01-01** |
+| 988000-988399 | Crescendo | [Feeding plan, hand-made](crescendo-4-feeding.md) | Opened 2027-01-01 |
+| 989000-989399 | Crescendo | [Feeding plan, trained](crescendo-4-feeding.md) | Unopened |
 | 986000-986399 | Crescendo | [Shortlist length](small-checks.md) | **Used 2027-01-01** |
 
 Prior use was checked on 2026-12-31 by searching every saved result, log and script under `simulation-results/discovery`
@@ -48,7 +50,7 @@ Training can draw a development seed by chance. The evaluators refuse a fixture 
 | 91, 92 | Crescendo nudge pilot, development only |
 | 31-35 | Rebuilt, already trained, and the same seeds in the ablation arms |
 | 36-38 | Rebuilt full arm |
-| 71-74, 1071-1074 | Crescendo climb teaching |
+| 71-74 | Crescendo climb teaching and feeding plan, shared control |
 | 81-84 | Rebuilt climb teaching, if run |
 
 ## Compute

@@ -9,6 +9,11 @@ not say whether it is clock time or robot time. It is still counted as a miss. A
 range is stretched. So every result with this model is **conditional on a provisional defender**. The low setting is
 weaker than any accepted target, and the high one does not slow cyclers more than the centre, so low to high is not a full sensitivity range.
 
+**Correction, later the same day.** The 19% and 30% in that source are shares of the robot time of an alliance's two scorers (52 of 270 and 82 of 270
+robot-seconds). Adding up the annotated delays gives 38 to 96 robot-seconds per alliance in the two finals. So the range 15 to 40 was a misreading, and
+69.5 is inside the real range. This was found after the model was built, by the comparison with Einstein matches, and it comes from the source
+and not from who wins. Nothing in the model changed. Two annotated matches are a small basis, and the longest single delay there was 20 s, against 57 s here.
+
 ## Question
 Does passing beat cycling once cyclers face believable defense and traffic, and once defenders can also take or block passes?
 
