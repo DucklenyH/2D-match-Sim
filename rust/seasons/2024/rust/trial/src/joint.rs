@@ -307,7 +307,7 @@ fn context(w: &World, side: usize, c: &Cand) -> [f64; CONTEXT] {
     [
         bit(w.auto()),
         w.rem() / 76.5 - 1.,
-        2. * (-w.rem() / 12.).exp() - 1.,
+        fade(w.tick),
         // Loose notes in the wing and the score difference, as the single inputs give them.
         c.x[13],
         c.x[14],
@@ -387,14 +387,15 @@ fn gains(rows: &[PairRow<4>], context: &[f64; CONTEXT], robots: bool, a: &[Block
     }).collect();
     let (mut starts, mut act) = (vec![[[[0.; WIDE]; 8]; 3]; b.len()], usize::MAX);
     let mut out = Vec::with_capacity(count * b.len());
-    for i in 0..count {
-        let (c, i) = (&a[i / WIDE], i % WIDE);
+    for k in 0..count {
+        let (c, i) = (&a[k / WIDE], k % WIDE);
         let row = &rows[c.act[i]];
         if c.act[i] != act {
             act = c.act[i];
             starts.iter_mut().zip(b).for_each(|(start, d)| row.start(&d.act, start))
         }
         let (p, from, due) = (v(c.px[i], c.py[i]), c.from[i], c.due[i]);
+        let back = far(b[0].from[0], p);
         for ((d, x), start) in b.iter().zip(&mut sets).zip(&starts) {
             let apart = each(|n| { let (x, y) = (p.x - d.px[n], p.y - d.py[n]); (x * x + y * y).sqrt() });
             let near = apart.map(|d| d < 2. * R);
@@ -430,9 +431,12 @@ fn gains(rows: &[PairRow<4>], context: &[f64; CONTEXT], robots: bool, a: &[Block
                 set(8, before)
             }
             for (k, v) in MINE.iter().zip(&c.own) { set(*k, [v[i]; WIDE]) }
-            set(17, each(|n| far(from, v(d.px[n], d.py[n]))));
-            set(18, each(|n| far(d.from[n], p)));
-            set(19, each(|n| far(from, d.from[n])));
+            // A robot stands at one place whatever its option.
+            if k == 0 || !robots {
+                set(17, each(|n| far(from, v(d.px[n], d.py[n]))));
+                set(19, each(|n| far(from, d.from[n])))
+            }
+            set(18, if robots { [back; WIDE] } else { each(|n| far(d.from[n], p)) });
             set(20, each(|n| bit(c.chain[i].is_some() && c.chain[i] == d.chain[n])));
             out.push(row.score(start, x.as_chunks().0.try_into().unwrap()))
         }

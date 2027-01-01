@@ -166,6 +166,18 @@ pub fn assign_tables(
     let width = lists[0].len();
     let first: Vec<f64> = lists[0].iter().map(|&a| own[0][a]).collect();
     let mut line = vec![0.; width];
+    // The most that each of the other actors' candidates can add together with the first actor. A line whose bound lies
+    // below the best value needs no addition. `slack` is far above any rounding of the sums.
+    let max = |v: &[f64]| v.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let size = |v: &[f64]| v.iter().fold(0., |m: f64, x| m.max(x.abs()));
+    let slack = 1e-12 * (own.iter().map(|v| size(v)).sum::<f64>() + pairs.iter().map(|p| size(&p.2)).sum::<f64>());
+    let most = max(&first);
+    let mut reach: Vec<Vec<f64>> = lists.iter().zip(own).map(|(list, own)| list.iter().map(|&a| own[a]).collect()).collect();
+    for (i, j, table) in &pairs {
+        if *j == 0 {
+            reach[*i].iter_mut().zip(table.chunks_exact(width)).for_each(|(r, row)| *r += max(row))
+        }
+    }
     // Keep local table offsets separate from the adapter's candidate indices.
     let mut offsets = vec![0; n];
     let mut ids: Vec<usize> = lists.iter().map(|list| list[0]).collect();
@@ -173,22 +185,31 @@ pub fn assign_tables(
     let mut top = f64::NEG_INFINITY;
     let mut tied = 0_u64;
     loop {
-        line.copy_from_slice(&first);
+        let mut bound = most + slack;
         for i in 1..n {
-            let v = own[i][ids[i]];
-            line.iter_mut().for_each(|x| *x += v);
+            bound += reach[i][offsets[i]];
         }
-        for &(i, j, ref table) in &pairs {
-            let row = &table[offsets[i] * lists[j].len()..][..lists[j].len()];
-            if j == 0 {
-                line.iter_mut().zip(row).for_each(|(x, v)| *x += v);
-            } else {
-                let v = row[offsets[j]];
-                line.iter_mut().for_each(|x| *x += v);
+        for (i, j, table) in &pairs {
+            if *j > 0 {
+                bound += table[offsets[*i] * lists[*j].len() + offsets[*j]];
             }
         }
-        // Few lines hold a new best value. `allowed` is asked only about those that would win.
-        if line.iter().fold(false, |hit, &v| hit | (v >= top)) {
+        if bound >= top {
+            line.copy_from_slice(&first);
+            for i in 1..n {
+                let v = own[i][ids[i]];
+                line.iter_mut().for_each(|x| *x += v);
+            }
+            for &(i, j, ref table) in &pairs {
+                let row = &table[offsets[i] * lists[j].len()..][..lists[j].len()];
+                if j == 0 {
+                    line.iter_mut().zip(row).for_each(|(x, v)| *x += v);
+                } else {
+                    let v = row[offsets[j]];
+                    line.iter_mut().for_each(|x| *x += v);
+                }
+            }
+            // `allowed` is asked only about combinations that would win.
             for (k, &value) in line.iter().enumerate() {
                 ids[0] = lists[0][k];
                 if value < top || !allowed(&ids) {

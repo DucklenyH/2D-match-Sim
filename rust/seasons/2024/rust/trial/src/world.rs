@@ -106,6 +106,14 @@ pub fn slowed(speed: f64, accel: f64, a: V, b: V, mid: f64) -> f64 {
         (2. * peak - u - w) / accel + (len[k] - (2. * peak * peak - u * u - w * w) / (2. * accel)).max(0.) / peak
     }).sum()
 }
+/// Nearness of the end, from -1 to 1, by tick. Every option asks for it.
+pub(crate) fn fade(tick: usize) -> f64 {
+    static F: std::sync::LazyLock<Vec<f64>> = std::sync::LazyLock::new(|| (0..=TICKS).map(|k| {
+        let rem = (TICKS - k) as f64 * DT;
+        2. * (-rem / 12.).exp() - 1.
+    }).collect());
+    F[tick]
+}
 const SPOT_P: f64 = 0.18;
 /// Speed of a passed note, and the time it needs to come to rest.
 pub const PASS_V: f64 = 9.0;
@@ -474,7 +482,7 @@ impl<'a> World<'a> {
             if me.note.is_some() { 1. } else { -1. },
             if self.auto() { 1. } else { -1. },
             rem / 76.5 - 1.,
-            2. * (-rem / 12.).exp() - 1.,
+            fade(self.tick),
             self.bank[side] as f64 - 1.,
             window,
             same - 1.,
