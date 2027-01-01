@@ -74,7 +74,7 @@ Panel 992000-992399, played once. Paired t interval over four pairs (two sources
 - F and C both lose to the feeder plan by 15 points. Practice against it taught no answer.
 - **An answer exists and the search did not find it.** One robot that waits at the landing spot beats the plan by 7 to 9 points ([feeding study](crescendo-4-feeding.md)). Neither F nor C does that:
   both steal about 2.5 to 3 passes per match.
-- F did not learn to pass either, though it met a passing opponent in all pool fixtures.
+- F did not learn to pass either, though part of its pool fixtures were against the feeder plan (the rest against the camper).
 - So in both games the search polishes what a coach already does. New behavior came from giving the coach a job or a plan (zone job, climb rows, feeding plan), or from a lucky seed.
 
 Files: `simulation-results/studies/crescendo-practice/`: `tables.txt` (SHA-256 `9d1f9f474a472482...`), `practice-*.json` with `panel.sha256`, `inputs.sha256`, `score.py`.
