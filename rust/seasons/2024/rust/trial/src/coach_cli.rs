@@ -35,7 +35,7 @@ const USAGE: &str = "coach learn joint|independent OUTDIR SEED [EVALUATIONS] [+h
 coach eval OUT.json FIRST_SEED PAIRS A:B [A:B ...]   (names must not contain ':')
 coach report OUT.json FIRST_SEED PAIRS A:B [A:B ...]   (same margins as eval, and what both sides did; see report.rs)
 coach smoke OUTDIR
-sides: FILE.coach.json[@N][!nopairs] | habits | joint-habits | joint-zero | joint-relay=RELAY,CATCH | joint-from=FILE.coach.json[@N] | joint-from-pair=FILE.coach.json[@N] (as +crowd=pair) | any other side
+sides: FILE.coach.json[@N][!nopairs][!nopass] | habits | joint-habits | joint-zero | joint-relay=RELAY,CATCH | joint-from=FILE.coach.json[@N] | joint-from-pair=FILE.coach.json[@N] (as +crowd=pair) | any other side
 physics: TRIAL_FEED, TRIAL_SCATTER, TRIAL_RANGE, TRIAL_AIM, TRIAL_SPEED, TRIAL_MID_SLOW, TRIAL_ALL_AMP in the environment, saved with every result";
 
 /// The finished coach a run started from.

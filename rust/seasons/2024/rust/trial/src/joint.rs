@@ -142,6 +142,15 @@ pub fn without_pairs(p: &Policy) -> Policy {
     weights[half..].fill(0.);
     policy(weights)
 }
+/// The same policy that never orders a pass if it has any other option, for measuring what passing is worth. All other
+/// values stay as they are, waiting for a pass included.
+pub fn without_passes(p: &Policy) -> Policy {
+    let mut weights = p.weights().to_vec();
+    let width = 3 * JOINT_WIDTH + 5;
+    weights[PASS * width..(PASS + 1) * width].fill(0.);
+    weights[PASS * width] = -1e6;
+    policy(weights)
+}
 
 /// When a passed note comes to rest, for a note still in the air.
 fn landing(w: &World, c: &Cand) -> Option<f64> {

@@ -256,3 +256,18 @@ fn a_report_has_the_margins_of_an_evaluation() {
     assert!(std::panic::catch_unwind(|| report(&[out("no.json"), seen, "1".into(), match_ups[0].clone()], &|_| panic!("played"))).is_err());
     fs::remove_dir_all(dir).unwrap()
 }
+
+/// A coach that loves passing stops when passes are blocked, and keeps every other value.
+#[test]
+fn blocked_passes_leave_other_jobs_alone() {
+    let fond = joint::relay_founder(Habits { hold: 1., space: 1. }, RelayStart { version: joint::RELAY_START, relay: 3., catch: 1. });
+    let cut = joint::without_passes(&fond);
+    let width = 3 * joint::JOINT_WIDTH + 5;
+    for (k, (a, b)) in fond.weights().iter().zip(cut.weights()).enumerate() { assert!(k / width == PASS || a == b) }
+    let thrown = |p: &Policy| (1..4).map(|s| {
+        let c = Control::Joint(p.clone());
+        game(&c, &c, s, false).stats.passes.len()
+    }).sum::<usize>();
+    assert!(thrown(&fond) > 10);
+    assert_eq!(thrown(&cut), 0);
+}

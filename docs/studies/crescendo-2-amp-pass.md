@@ -1,6 +1,7 @@
 # Crescendo Test 2: teach an amp coach to pass
 
-**Status: protocol fixed 2026-12-31, before any run.** Waits for the trainer patch to pass its tests and a review.
+**Status: protocol fixed 2026-12-31, before any run.** Amended the same day, still before any run: the 2-relay threshold was
+replaced by the blocked-pass comparison. Waits for the trainer patch to pass its tests and a review.
 
 ## Question
 Starting from a joint coach that already uses the amp, does a stage that trains only the passing weights beat the same number of
@@ -29,9 +30,21 @@ Panel 973000-973399, 400 colour-swapped fixtures, opened once after all eight ru
 - Primary: teaching against control, same pair, direct play. Mean over the four pairs with a Student t interval (3 degrees of freedom).
 - Secondary: each against `cycle`, and each against its source.
 - Behaviour per match and side: passes by landing spot, completed relays, stolen passes, amp notes by robot, amplified speaker notes.
-- "Passing was learned" means at least 2 completed relays per match. Blocking passes (`!act` or a zeroed pass row) then measures its worth.
+- What passing is worth: every coach against itself with passes blocked (`FILE.coach.json!nopass`), same panel.
+  "Passing was learned and helps" needs both completed relays and a positive interval here. A count alone is not enough, because
+  a completed relay is only a pickup by a teammate, and robots can juggle notes at home.
 - Watch one recorded match per pair before accepting a margin.
 
 ## What would count
 - Interval above zero: the two-stage schedule helps from these two sources.
 - Interval includes zero: not settled. Report the width. Four pairs detect roughly 3 points or more.
+
+## Commands
+From `rust/seasons/2024`, with `TRIAL_ALL_AMP=1` and no other `TRIAL_` variable set:
+
+```
+trial coach learn joint RUN/stage1 61 20000 +from=policies/warm/joint/s41.coach.json +train=passing
+trial coach learn joint RUN/stage2 1061 40000 +from=RUN/stage1/s61.coach.json
+trial coach learn joint RUN/control 61 60000 +from=policies/warm/joint/s41.coach.json
+trial coach report OUT.json 973000 400 A:B ...
+```
