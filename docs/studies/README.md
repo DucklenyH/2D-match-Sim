@@ -21,6 +21,8 @@ A panel is played only by its own study, after its protocol is committed. Traine
 | 989000-989399 | Crescendo | [Feeding plan, trained](crescendo-4-feeding.md) | Unopened |
 | 990000-990199 | Crescendo | [Feed or cycle switch](crescendo-5-switch.md) | **Used 2027-01-01** |
 | 991000-991399 | Rebuilt | [Holding the rival zone](rebuilt-3-zone.md) | Unopened |
+| 992000-992399 | Crescendo | [Practice opponents](practice-opponents.md) | Unopened |
+| 993000-993399 | Rebuilt | [Practice opponents](practice-opponents.md) | Unopened |
 | 986000-986399 | Crescendo | [Shortlist length](small-checks.md) | **Used 2027-01-01** |
 
 Prior use was checked on 2026-12-31 by searching every saved result, log and script under `simulation-results/discovery`
@@ -52,8 +54,8 @@ Training can draw a development seed by chance. The evaluators refuse a fixture 
 | 91, 92 | Crescendo nudge pilot, development only |
 | 31-35 | Rebuilt, already trained, and the same seeds in the ablation arms |
 | 36-38 | Rebuilt full arm |
-| 71-74 | Crescendo climb teaching and feeding plan, shared control |
-| 131-135 | Rebuilt zone study, both arms |
+| 71-74 | Crescendo climb teaching, feeding plan and practice opponents, shared control |
+| 131-135 | Rebuilt zone study, both arms, and practice opponents |
 | 81-84 | Rebuilt climb teaching, if run |
 
 ## Compute
