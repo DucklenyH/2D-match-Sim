@@ -70,7 +70,13 @@ test('WASM seeded matches reproduce every JavaScript frame, event and score',()=
   })
   if(k%2)p.outpost=['Open chute','Shoot at HUB']
   const expected=using(false,()=>simulateSeason(p)),actual=using(true,()=>simulateSeason(p))
-  for(const key of ['frames','events','score','rows','results','remaining','humanPlayers'])assert.deepStrictEqual(actual[key],expected[key],key)
-  assert.equal(JSON.stringify(actual),JSON.stringify(expected))
+  // Fail at the first divergent frame instead of formatting two entire replays.
+  assert.equal(actual.frames.length,expected.frames.length)
+  for(const [i,frame] of expected.frames.entries()){
+   assert.deepStrictEqual(actual.frames[i],frame,'seed '+p.seed+' frame '+i)
+  }
+  const {frames:actualFrames,...rest}=actual,{frames:expectedFrames,...reference}=expected
+  assert.deepStrictEqual(rest,reference,'seed '+p.seed+' match details')
+  assert.ok(JSON.stringify(actual)===JSON.stringify(expected),'seed '+p.seed+' serialized replay differs')
  }
 })

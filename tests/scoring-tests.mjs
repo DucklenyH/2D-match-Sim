@@ -53,3 +53,23 @@ test('G420 applies once when continuous contact reaches the tower during endgame
  observe(1.4)
  assert.deepEqual(score,[30,0])
 })
+
+import {reefscape,simulateReef} from '../reefscape.js'
+
+test('REEFSCAPE preserves coral, algae, leave and barge scores for a mixed match',()=>{
+ const {score,results}=simulateReef({...reefscape,seed:73413},false)
+ // Recorded fixture includes both scoring destinations and all four coral levels.
+ assert.deepEqual(results.map(r=>r.levels),[[33,10,8,12],[30,10,8,12]])
+ assert.deepEqual(results.map(r=>[r.processor,r.net]),[[2,0],[4,1]])
+ assert.deepEqual(results.map(r=>[r.coral,r.leave,r.barge]),[[196,9,26],[190,9,26]])
+ results.forEach((r,i)=>{
+  assert.equal(r.algae,6*r.processor+4*r.net)
+  assert.equal(score[i],r.coral+r.algae+r.leave+r.barge+r.credit)
+ })
+})
+
+test('CHARGED UP counts links in the grid score and keeps station and park awards separate',()=>{
+ const {score,results}=simulateCharged({...chargedUp,seed:73413},false)
+ assert.deepEqual(results.map(r=>[r.links,r.grid,r.charge,r.park,r.mobility]),[[3,59,22,4,6],[0,25,22,4,6]])
+ results.forEach((r,i)=>assert.equal(score[i],r.grid+r.charge+r.park+r.mobility))
+})
