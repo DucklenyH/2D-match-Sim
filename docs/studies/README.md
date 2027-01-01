@@ -23,6 +23,7 @@ A panel is played only by its own study, after its protocol is committed. Traine
 | 991000-991399 | Rebuilt | [Holding the rival zone](rebuilt-3-zone.md) | Unopened |
 | 992000-992399 | Crescendo | [Practice opponents](practice-opponents.md) | Unopened |
 | 993000-993399 | Rebuilt | [Practice opponents](practice-opponents.md) | Unopened |
+| 994000-994399 | Crescendo | [Other source coaches](crescendo-6-sources.md) | Unopened |
 | 986000-986399 | Crescendo | [Shortlist length](small-checks.md) | **Used 2027-01-01** |
 
 Prior use was checked on 2026-12-31 by searching every saved result, log and script under `simulation-results/discovery`
@@ -56,6 +57,7 @@ Training can draw a development seed by chance. The evaluators refuse a fixture 
 | 36-38 | Rebuilt full arm |
 | 71-74 | Crescendo climb teaching, feeding plan and practice opponents, shared control |
 | 131-135 | Rebuilt zone study, both arms, and practice opponents |
+| 111-113 | Crescendo, other source coaches |
 | 81-84 | Rebuilt climb teaching, if run |
 
 ## Compute
