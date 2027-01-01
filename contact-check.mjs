@@ -103,8 +103,14 @@ export function addContacts(total,next){
 }
 
 export function drawLineup(robots,game,random){
+ if(!robots.length)throw Error('Cannot draw from an empty roster')
  for(let attempt=0;attempt<5000;attempt++){
-  const pool=robots.map((_,i)=>i),ids=Array.from({length:6},()=>pool.splice(Math.floor(random()*pool.length),1)[0])
+  // Small rosters can play on both sides. Keep the original six-draw stream otherwise.
+  let pool=[]
+  const ids=Array.from({length:6},(_,slot)=>{
+   if(!pool.length||(slot===3&&robots.length<6))pool=robots.map((_,i)=>i)
+   return pool.splice(Math.floor(random()*pool.length),1)[0]
+  })
   const team=start=>ids.slice(start,start+3).map(i=>robots[i])
   if(!game.allianceAllowed||game.allianceAllowed(team(0))&&game.allianceAllowed(team(3)))return ids.map(i=>robots[i])
  }

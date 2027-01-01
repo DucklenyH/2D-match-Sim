@@ -48,3 +48,22 @@ test('long gaps without a result count beyond fifteen seconds',()=>{
  const r=measureWaste(track(400,t=>({x:1+t*.03,y:1,load:+(t>=100)})),0)
  assert.equal(r.slack,150);assert.equal(r.longest,30)
 })
+
+import {execFileSync} from 'node:child_process'
+import {drawLineup} from '../contact-check.mjs'
+
+test('a small roster can face itself without repeating a design within a trio',()=>{
+ const pool=[0,1,2,3,4]
+ const lineup=drawLineup(pool,{},()=>0)
+ assert.equal(lineup.length,6)
+ assert.ok(lineup.every(x=>pool.includes(x)))
+ for(const start of [0,3])assert.equal(new Set(lineup.slice(start,start+3)).size,3)
+ assert.throws(()=>drawLineup([],{},Math.random),/empty/i)
+})
+
+test('the REBUILT contact command measures a real match with default presets',()=>{
+ const output=execFileSync(process.execPath,['contact-check.mjs','2026','--matches','1','--json'],{encoding:'utf8'})
+ const result=JSON.parse(output)
+ assert.equal(result.matches,1)
+ for(const key of ['score','partner','opponent','standing'])assert.ok(Number.isFinite(result[key]),key)
+})
