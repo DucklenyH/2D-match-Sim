@@ -336,7 +336,7 @@ fn train(joint: bool, dir: &Path, seed: u32, begin: Start, passing: bool, config
     let (calls, resumed) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let seeds = Mutex::new(BTreeSet::new());
     let words = |p: &Policy, f: &mut dyn FnMut(u64)| p.weights().iter().for_each(|w| f(w.to_bits()));
-    let result = evolution_strategy(first, seed, &config, |p, q, s| {
+    let mut result = evolution_strategy(first, seed, &config, |p, q, s| {
         let n = calls.fetch_add(1, Relaxed) + 1;
         seeds.lock().unwrap().insert(s);
         if n % 6000 == 0 {
@@ -355,6 +355,8 @@ fn train(joint: bool, dir: &Path, seed: u32, begin: Start, passing: bool, config
         journal.lock().unwrap().write_all(&[k.to_le_bytes(), m.to_le_bytes()].concat()).unwrap();
         m
     });
+    // The search does not know that some weights were kept, so it counts them all.
+    if passing { result.report.weights = [free.iter().filter(|f| **f).count(); 2] }
     let calls = calls.into_inner();
     assert_eq!(calls, config.evaluations, "callback calls differ from the budget");
     let saved = Saved {
@@ -389,6 +391,7 @@ fn train(joint: bool, dir: &Path, seed: u32, begin: Start, passing: bool, config
     println!("{}: {calls} calls ({} resumed), {} matches, {:.1} s on {} threads, {} generations, {} selection calls, {} fixture seeds, chose {}",
         path.display(), saved.resumed_calls, saved.matches, saved.wall_seconds, saved.threads, es.generations.len(), es.selection_calls,
         saved.fixture_seeds.len(), es.finalists[es.chosen].0);
+    if passing { println!("   {} of {} weights trained; drive and size below also count the idle walk of the others", es.weights[1], base.weights().len()) }
     for (name, m) in &es.finalists {
         println!("   {name}: {m:+.2} against the other finalists")
     }
