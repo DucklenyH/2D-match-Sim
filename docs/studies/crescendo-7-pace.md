@@ -1,6 +1,6 @@
 # Crescendo Test 7: training to pass at a real pace
 
-**Status: planned 2027-01-01, queued on Windows behind the Rebuilt queue.** Written before any full run.
+**Status: finished 2027-01-01. A coach that already passes stays far ahead at the slower pace. A small push towards passing taught it to nobody (0 of 4).** The protocol below was written before any full run.
 
 ## Why
 [Test 2](crescendo-2-amp-pass.md) found very strong passing coaches, but at a pace no real alliance has shown. Their gain disappears with one more second per
@@ -40,3 +40,28 @@ trial coach learn joint P 81 40000 +from=sources/C63.coach.json +physics=changed
 trial coach learn joint K 81 40000 +from=sources/C61.coach.json +physics=changed
 trial coach learn joint D 81 40000 +from=sources/C61.coach.json +physics=changed +pass=5 +far=3
 ```
+
+## Results
+Panel 995000-995399, played once. Single values have 95% intervals over fixtures. The last column is a Student t interval over the four training seeds.
+
+| Matched physics | s81 | s82 | s83 | s84 | Over seeds |
+| --- | --- | --- | --- | --- | --- |
+| P against K (primary 1) | +20.8 | +19.5 | +16.3 | +20.5 | **+19.3 ± 3.3** |
+| D against K (primary 2) | -0.1 | +0.3 | +0.5 | -0.5 | **+0.1 ± 0.7** |
+| P against K with the feeding plan | +16.4 | +14.8 | +10.9 | +17.6 | +14.9 ± 4.6 |
+| P against its start, C63 | +18.1 | +9.6 | +8.8 | +15.5 | +13.0 ± 7.2 |
+| P against itself without passes | +19.7 | +19.9 | +15.6 | +20.3 | +18.9 ± 3.5 |
+| P against `cycle` | +43.0 | +31.4 | +27.1 | +39.7 | +35.3 ± 11.7 |
+| K against `cycle` | +11.5 | +10.8 | +11.8 | +10.8 | +11.2 ± 0.8 |
+
+- **Passing coaches that pass:** P 4 of 4, K 0 of 4, D 0 of 4. K and D throw no notes at all in matched physics.
+- **P passes far more than any real alliance.** Against `cycle`, 44 to 72 passes per match reach a teammate and 31 to 36 TELEOP notes are scored. Real alliances made at most 28 long
+  passes and scored 20 to 29 notes. Both hops of a chain count here, so the numbers are not directly comparable, but the note count alone is above the real range. Slower driving and 1 s more per pass did
+  not bring the simulator down to real passing.
+- **The training is specific to its pace.** In normal physics P loses to its own start by 13.9 ± 15.9, and P against K is +4.4 ± 25.0, from -15 to +23.
+- All four P runs start from one coach, so this speaks for that coach.
+
+**What it means for a new game.** Small-step training improves a team play it already has. It did not find that play from a coach without it, even with a push.
+That is the reason for the search over whole plans in the next experiment.
+
+Files: `simulation-results/studies/crescendo-7-pace/tables.txt` (SHA-256 `d623fb052467a39b...`), `pace-matched.json`, `pace-normal.json`, `inputs.sha256`.
