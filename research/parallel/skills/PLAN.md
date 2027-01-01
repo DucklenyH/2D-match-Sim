@@ -254,6 +254,6 @@ All paths are under `simulation-results/discovery/` unless noted.
 - `qd24/RESULTS.md` and its `alliance.rs`, `qd.rs` and `control.rs`
 - `manager-probes/{2024-REVIEW,2026-REVIEW,DUNK-REVIEW,CORRECTION,BRIEF}.md`
 - `incubation/dunk/rust`: `discovery.rs`, `incubation.rs`, and the trial's `control.rs` and `world.rs`
-- `SHARED-FOUNDATION.md` in the repository root. Its live study was not opened.
+- [Shared foundation plan](../../../docs/archive/SHARED-FOUNDATION.md), since archived. Its live study was not opened.
 
 The 2024 review found that `qd24` seed 11 had the same 96,000-match budget as its baseline, not 1.5 times as `qd24/RESULTS.md` states. This plan relies on the review for that point.

@@ -2,7 +2,7 @@
 
 Status: design only. Nothing here has been built or tested.
 
-Sources: `simulation-results/discovery/incubation/core` (`src/discovery.rs`, `src/discovery/incubation.rs`, `src/lib.rs`, `tests/incubation.rs`) and `SHARED-FOUNDATION.md`.
+Sources: `simulation-results/discovery/incubation/core` (`src/discovery.rs`, `src/discovery/incubation.rs`, `src/lib.rs`, `tests/incubation.rs`) and the [archived foundation plan](../../../docs/archive/SHARED-FOUNDATION.md).
 
 ## 1. Goals and limits
 
@@ -11,7 +11,7 @@ Sources: `simulation-results/discovery/incubation/core` (`src/discovery.rs`, `sr
 3. A crash at any instant leaves a loadable checkpoint, or none. It never leaves a half-applied decision.
 4. `evolve`, `incubate`, `Policy` and saved policy files keep their behaviour.
 
-**Study rule.** `SHARED-FOUNDATION.md` says "Restart a disrupted pair in full and document it." So the timed study (seeds 11, 22, 33) **does not resume**. Its checkpoints serve audit, diagnostics and preservation of the last confirmed champion. Resume is for non-study runs. Allowing it in the study would change the predeclared protocol and must be decided before the first timed run.
+**Study rule.** The archived plan says "Restart a disrupted pair in full and document it." So the timed study (seeds 11, 22, 33) **does not resume**. Its checkpoints serve audit, diagnostics and preservation of the last confirmed champion. Resume is for non-study runs. Allowing it in the study would change the predeclared protocol and must be decided before the first timed run.
 
 ## 2. Units of work
 
@@ -201,7 +201,7 @@ All use the toy games and a fake clock. None needs real time, except the process
 
 ## 10. Order of work
 
-1. Work in the isolated copy that `SHARED-FOUNDATION.md` requires, and record golden outputs first.
+1. Work in the isolated copy that the archived plan requires, and record golden outputs first.
 2. Add `State` and `step`; pass tests 1–5. Update `SHA256SUMS` in that copy deliberately.
 3. Add the gate and clock; tests 6–10.
 4. Add the runner's storage and manifest; tests 11–17.

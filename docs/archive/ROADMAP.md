@@ -18,7 +18,7 @@ Implement paired confidence intervals and two-axis grids first. Accept team-supp
 
 ## 4. Season support — TU22 qualification simulation available
 
-Delivered the manual-based 2D qualification simulator, paired design and strategy comparisons and score reconciliation. See [REBUILT](REBUILT.md) for the remaining modeling gaps. Further work follows.
+Delivered the manual-based 2D qualification simulator, paired design and strategy comparisons and score reconciliation. See [REBUILT](../../REBUILT.md) for the remaining modeling gaps. Further work follows.
 
 1. Extend the reviewed 2026 entries with geometry, scoring restrictions and interaction rules from the supplied manual. Flag unresolved dimensions. No external field data or later-season information.
 2. Generalize the existing season dispatch into versioned hooks for staging, action eligibility, timed events, processing windows, score assessment and qualification bonuses. Exercise the hooks with both a relay and an independently reviewed season scenario. Require boundary tests for every shift and scoring delay.
