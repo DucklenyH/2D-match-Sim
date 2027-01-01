@@ -120,16 +120,19 @@ fn joint_policy(name: &str) -> Policy {
         _ => panic!("{name}: not a joint coach with pairs"),
     }
 }
+/// A joint coach under a plan.
+pub(crate) fn under(mut policy: Policy, plan: Plan) -> Brain {
+    if plan.guard.is_some_and(|g| g.1 == 3) && !joint::has_zone_rows(&policy) {
+        // Only the plan sends robots there, never the coach.
+        policy = joint::with_zone_rows(&policy, [-8., 0., 0., 0.])
+    }
+    Brain::Climber { policy, pairs: true, plan }
+}
 /// `climber=PLAN=coach:FILE.json[:N]`, a joint coach under a plan, `zone=START=coach:FILE.json`, a coach given the zone job, or `hand=SPARE/GAIN/WEAK/FILL=coach:FILE.json`.
 pub fn side(name: &str) -> Option<Brain> {
     if let Some(s) = name.strip_prefix("climber=") {
         let (plan, file) = s.split_once('=').expect("climber=PLAN=coach:FILE");
-        let (plan, mut policy) = (Plan::parse(plan), joint_policy(file));
-        if plan.guard.is_some_and(|g| g.1 == 3) && !joint::has_zone_rows(&policy) {
-            // Only the plan sends robots there, never the coach.
-            policy = joint::with_zone_rows(&policy, [-8., 0., 0., 0.])
-        }
-        return Some(Brain::Climber { policy, pairs: true, plan });
+        return Some(under(joint_policy(file), Plan::parse(plan)));
     }
     if let Some(s) = name.strip_prefix("zone=") {
         let (start, file) = s.split_once('=').expect("zone=START=coach:FILE");

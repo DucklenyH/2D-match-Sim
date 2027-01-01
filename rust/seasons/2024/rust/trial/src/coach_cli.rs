@@ -4,7 +4,7 @@ use crate::{climb, coach, coach::Habits, control::*, joint, joint::{Nudge, Relay
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sim_core::discovery::{EsConfig, EsReport, Policy, evolution_strategy};
+use sim_core::discovery::{EsConfig, EsReport, Policy, evolution_strategy, evolution_strategy_in_field};
 use std::{
     collections::{BTreeSet, HashMap},
     fs,
@@ -25,7 +25,7 @@ const VERSIONS: [u32; 2] = [1, 2];
 const CONVERTED: &str = "joint-from=";
 /// The same with the crowding cost moved to the pair rows.
 const CONVERTED_PAIR: &str = "joint-from-pair=";
-const USAGE: &str = "coach learn joint|independent OUTDIR SEED [EVALUATIONS] [+hold=X] [+space=X] [+relay=X] [+catch=X] [+sigma=X] [+from=FILE.coach.json [+crowd=pair] [+physics=changed] [+pass=X] [+far=X] [+hand=E/L/S/G]] [+train=passing|climb] [+rule=SPEC]
+const USAGE: &str = "coach learn joint|independent OUTDIR SEED [EVALUATIONS] [+hold=X] [+space=X] [+relay=X] [+catch=X] [+sigma=X] [+from=FILE.coach.json [+crowd=pair] [+physics=changed] [+pass=X] [+far=X] [+hand=E/L/S/G]] [+train=passing|climb] [+rule=SPEC] [+field=SPEC ... [+field-share=N]]
     (60000, 1 and 1 by default; run again to resume; relay and catch are starting weights of a joint coach only.
     With from they are added to what the file has learned, as are pass, for any pass, and far, for a pass thrown from the far
     half rather than from home (joint::nudged). From 0 to 8 each.
@@ -38,6 +38,10 @@ const USAGE: &str = "coach learn joint|independent OUTDIR SEED [EVALUATIONS] [+h
     crowd=pair moves the learned crowding cost of a joint coach's source to the pair rows (joint::from_independent_crowd).
     rule lays a hand-made rule over a joint coach (rules.rs), for both sides of every training match. It is saved, and the file
     always plays with it. A taught strategy, not a discovery.
+    field puts a practice opponent in N of the 4 pool fixtures of every generation, 2 by default. Give it once for each. SPEC is a
+    rule (P0/3/20,m feeder, T camper, U camper that follows, g guard), played by a past centre of this run, or side=SIDE.
+    The pool is half of the calls and a third of the directions. The final selection meets the field as well.
+    A run without field and with the same seed and budget is its control: same fixtures and random changes.
     sigma is the size of a trial change, 0.35 by default; the step per generation shrinks with it)
 coach plan OUTDIR SEED CALLS FIRST_SEED FILE.coach.json [+rule=P0/3/20,m] [+start=hand|zero] [+against=coach|SPEC ...] [+physics=changed]
     (freezes the joint coach and trains only when it follows the rule and when it cycles, plan.rs. Every opponent is the same
@@ -102,6 +106,9 @@ struct Saved {
     /// weights and `es` are the source's, while calls, seeds and physics are those of the plan training.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     plan: Option<Value>,
+    /// SHA-256 of the files of its practice opponents. Their names and share are in `es.config`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    field_files: Option<Value>,
     command: Vec<String>,
     budget_evaluations: usize,
     callback_calls: usize,
@@ -277,6 +284,24 @@ fn ruled(joint: bool, p: &Policy, rule: Option<&Rules>) -> Control {
 fn fixture(joint: bool, p: &Policy, q: &Policy, s: u32, rule: Option<&Rules>) -> f64 {
     pair(&ruled(joint, p, rule), &ruled(joint, q, rule), s)
 }
+/// A practice opponent of a run.
+enum Foe {
+    /// A past centre of the run under this rule.
+    Plan(Rules),
+    Side(Control),
+}
+/// The field, and the hash of every file it reads.
+fn field(specs: &[String], load_side: &dyn Fn(&str) -> Control) -> (Vec<Foe>, Value) {
+    let mut files = json!({});
+    let foes = specs.iter().map(|s| match s.strip_prefix("side=") {
+        Some(name) => {
+            if let Some(f) = file(name.split('!').next().unwrap()) { files[f] = json!(sha256(&fs::read(f).unwrap_or_else(|e| panic!("{f}: {e}")))) }
+            Foe::Side(load_side(name))
+        }
+        None => Foe::Plan(Rules::parse(s)),
+    }).collect();
+    (foes, files)
+}
 fn check(joint: bool, p: &Policy, q: &Policy, s: u32, rule: Option<&Rules>) {
     let m = fixture(joint, p, q, s, rule);
     assert_eq!(m, fixture(joint, p, q, s, rule), "not deterministic");
@@ -411,7 +436,7 @@ fn learn_plan(args: &[String], generations: usize) -> Saved {
     let rule = format!("{rule},L{}", sum.map(|x| x.to_string()).join("/"));
     println!("{}: {calls} calls, {:.1} s\n{rule}", path.display(), clock.elapsed().as_secs_f64());
     let saved = Saved {
-        seed, from: Some(from), physics: Some(*physics()), trained: None, rule: Some(rule), plan: Some(about), habits: Habits::default(), relay_start: None,
+        seed, from: Some(from), physics: Some(*physics()), trained: None, rule: Some(rule), plan: Some(about), field_files: None, habits: Habits::default(), relay_start: None,
         command: std::env::args().collect(), budget_evaluations: calls as usize, callback_calls: calls as usize, matches: 2 * calls as usize,
         resumed_calls: journal.resumed.into_inner(), check_calls: 0, threads: rayon::current_num_threads(), wall_seconds: clock.elapsed().as_secs_f64(),
         fixture_seeds: seeds.collect(), champions: vec![coach], ..source
@@ -421,7 +446,7 @@ fn learn_plan(args: &[String], generations: usize) -> Saved {
     fs::rename(&part, &path).unwrap();
     saved
 }
-fn learn(args: &[String]) -> Saved {
+fn learn(args: &[String], load_side: &dyn Fn(&str) -> Control) -> Saved {
     let (first, rest): (Vec<&String>, Vec<&String>) = args.iter().partition(|a| a.starts_with('+'));
     assert!((3..=4).contains(&rest.len()), "{USAGE}");
     let joint = match rest[0].as_str() {
@@ -434,6 +459,7 @@ fn learn(args: &[String]) -> Saved {
     let (mut from, mut sigma, mut named, mut rule) = (None::<&str>, None, false, None::<&str>);
     let (mut crowd, mut only, mut changed, mut hand) = (false, None, false, None);
     let (mut pass, mut far) = (0., 0.);
+    let (mut foes, mut share) = (vec![], None);
     for a in first {
         let (k, v) = a[1..].split_once('=').expect("+hold=X, +space=X, +relay=X, +catch=X, +sigma=X or +from=FILE");
         if k == "from" {
@@ -452,6 +478,14 @@ fn learn(args: &[String]) -> Saved {
         if k == "rule" {
             Rules::parse(v);
             rule = Some(v);
+            continue;
+        }
+        if k == "field" {
+            foes.push(v.to_string());
+            continue;
+        }
+        if k == "field-share" {
+            share = Some(v.parse().expect("number of fixtures"));
             continue;
         }
         if k == "hand" {
@@ -493,13 +527,22 @@ fn learn(args: &[String]) -> Saved {
     assert!(from.is_some() || pass == 0. && far == 0. && !changed && hand.is_none(), "+pass, +far, +hand and +physics=changed need +from");
     let relay = (from.is_none() && (relay > 0. || catch > 0.)).then_some(RelayStart { version: joint::RELAY_START, relay, catch });
     if let Some(s) = sigma { config.sigma = s }
+    assert!(share.is_none() || !foes.is_empty(), "+field-share needs +field");
+    if !foes.is_empty() { config = config.with_field(foes, share.unwrap_or(2)) }
     // The source has learned its own habits. Adding ours would count them twice.
     assert!(from.is_none() || !named, "+from cannot be combined with +hold or +space");
     assert!(!crowd || from.is_some() && joint, "+crowd=pair needs a joint coach and +from");
-    train(joint, Path::new(rest[1]), seed, from.map_or(Start::Fresh(habits, relay), |f| origin_with(f, crowd, changed, nudge, hand)), only, rule, config)
+    train_with(joint, Path::new(rest[1]), seed, from.map_or(Start::Fresh(habits, relay), |f| origin_with(f, crowd, changed, nudge, hand)), only, rule, config, load_side)
 }
 fn train(joint: bool, dir: &Path, seed: u32, begin: Start, only: Option<&str>, rule: Option<&str>, config: EsConfig) -> Saved {
+    train_with(joint, dir, seed, begin, only, rule, config, &|name| side(name).unwrap_or_else(|| panic!("{name}: not a coach side")))
+}
+/// `load_side` reads the fixed sides of the field.
+#[allow(clippy::too_many_arguments)]
+fn train_with(joint: bool, dir: &Path, seed: u32, begin: Start, only: Option<&str>, rule: Option<&str>, config: EsConfig, load_side: &dyn Fn(&str) -> Control) -> Saved {
     config.validate().unwrap();
+    let (foes, field_files) = field(&config.field, load_side);
+    assert!(joint || !foes.iter().any(|f| matches!(f, Foe::Plan(_))), "a rule in the field is for a joint coach only");
     fs::create_dir_all(dir).unwrap();
     let path = dir.join(format!("s{seed}.coach.json"));
     assert!(!path.exists(), "{} exists", path.display());
@@ -530,6 +573,11 @@ fn train(joint: bool, dir: &Path, seed: u32, begin: Start, only: Option<&str>, r
     let trained = only.map(str::to_string);
     if let Some(t) = &trained { about["train"] = json!(t) }
     if let Some(r) = rule { about["rule"] = json!(r); println!("rule laid over both sides: {r}") }
+    // The names and the share are in `config`.
+    if !foes.is_empty() {
+        about["field_files"] = field_files.clone();
+        println!("practice opponents in {} of {} pool fixtures: {}", config.field_seeds, config.pool_seeds, config.field.join(" | "))
+    }
     let base = first.clone();
     let free = only.map_or(vec![], joint::free_weights);
     let real = |p: &Policy| if only.is_some() { joint::hold_fixed(p, &base, &free) } else { p.clone() };
@@ -540,14 +588,19 @@ fn train(joint: bool, dir: &Path, seed: u32, begin: Start, only: Option<&str>, r
     let calls = AtomicUsize::new(0);
     let seeds = Mutex::new(BTreeSet::new());
     let words = |p: &Policy, f: &mut dyn FnMut(u64)| p.weights().iter().for_each(|w| f(w.to_bits()));
-    let mut result = evolution_strategy(first, seed, &config, |p, q, s| {
+    let mut result = evolution_strategy_in_field(first, seed, &config, |p, q, foe, s| {
         let n = calls.fetch_add(1, Relaxed) + 1;
         seeds.lock().unwrap().insert(s);
         if n % 6000 == 0 {
             eprintln!("{n}/{} calls, {:.0} s", config.evaluations, clock.elapsed().as_secs_f64())
         }
         let (p, q) = (&real(p), &real(q));
-        journal.ask(key(p, q, s, &words), || fixture(joint, p, q, s, rules))
+        // No seed is both with and without the field, so the key need not say.
+        journal.ask(key(p, q, s, &words), || match foe.map(|k| &foes[k]) {
+            None => fixture(joint, p, q, s, rules),
+            Some(Foe::Plan(r)) => pair(&ruled(joint, p, rules), &ruled(joint, q, Some(r)), s),
+            Some(Foe::Side(c)) => pair(&ruled(joint, p, rules), c, s),
+        })
     });
     // The search does not know that some weights were kept, so it counts them all.
     if only.is_some() { result.report.weights = [free.iter().filter(|f| **f).count(); 2] }
@@ -566,6 +619,7 @@ fn train(joint: bool, dir: &Path, seed: u32, begin: Start, only: Option<&str>, r
         trained,
         rule: rule.map(str::to_string),
         plan: None,
+        field_files: (!foes.is_empty()).then_some(field_files),
         command: std::env::args().collect(),
         budget_evaluations: config.evaluations,
         callback_calls: calls,
@@ -590,6 +644,7 @@ fn train(joint: bool, dir: &Path, seed: u32, begin: Start, only: Option<&str>, r
     for (name, m) in &es.finalists {
         println!("   {name}: {m:+.2} against the other finalists")
     }
+    for line in es.field_lines() { println!("   {line}") }
     for part in es.generations.chunks(es.generations.len().div_ceil(6)) {
         let mean = |f: fn(&sim_core::discovery::Generation) -> f64| part.iter().map(f).sum::<f64>() / part.len() as f64;
         println!("   to call {}: spread {:.1} by duel, {:.1} by pool, drive {:.2}, size {:.2}",
@@ -807,7 +862,7 @@ fn smoke_one(joint: bool, dir: &Path, begin: Start, only: Option<&str>) {
 }
 pub fn run(args: &[String], load_side: &dyn Fn(&str) -> Control) {
     match args.first().map(String::as_str) {
-        Some("learn") => { learn(&args[1..]); }
+        Some("learn") => { learn(&args[1..], load_side); }
         Some("plan") => { learn_plan(&args[1..], PLAN_GENERATIONS); }
         Some("eval") => eval(&args[1..], load_side),
         Some("report") => report(&args[1..], load_side),

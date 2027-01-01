@@ -364,7 +364,7 @@ fn misspelt_options_stop_a_run() {
         // Too few calls for a run, so that one that gets past the checks stops as well, but says something else.
         let mut args: Vec<String> = ["joint", &dir, "610066", "50", &format!("+from={S41}")].map(String::from).into();
         args.extend(std::env::var("LEARN_MORE").unwrap().split_whitespace().map(String::from));
-        learn(&args);
+        learn(&args, &|_| panic!("no side"));
         return
     }
     let dir = folder("options");
@@ -481,5 +481,54 @@ fn a_plan_stage_keeps_the_coach_and_can_be_continued() {
     let again = go("cut", &[]);
     assert!(again.resumed_calls == 10 && again.rule == whole.rule);
     assert!(std::panic::catch_unwind(|| go("other", &["+start=zero"])).is_err() && std::panic::catch_unwind(|| go("other", &["+rule=P0/3/15,m"])).is_err());
+    fs::remove_dir_all(dir).unwrap()
+}
+/// The field is trained against, recorded, kept by a resumed run and refused when it differs. Its control spends the same.
+#[test]
+fn practice_opponents_are_part_of_the_run() {
+    let dir = folder("field");
+    let config = |specs: &[&str]| {
+        let c = EsConfig { pools: 2, pool_seeds: 2, duels: 2, duel_seeds: 1, snapshots: 4, selection_share: 0.72, ..EsConfig::for_budget(84, 0.) };
+        if specs.is_empty() { c } else { c.with_field(specs.iter().map(|s| s.to_string()).collect(), 1) }
+    };
+    let camper = ["T".to_string(), format!("side={S42}")];
+    let specs = camper.each_ref().map(String::as_str);
+    let go = |name: &str, specs: &[&str]| train(true, &dir.join(name), 610_091, origin(S41, false), None, None, config(specs));
+    let (whole, control) = std::thread::scope(|t| {
+        let a = t.spawn(|| go("whole", &specs));
+        let b = t.spawn(|| go("control", &[]));
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    assert_eq!((whole.callback_calls, whole.es.training_calls), (84, control.es.training_calls));
+    // The control selects on fewer fixtures of one kind, and meets all fixtures of the training.
+    assert_eq!(whole.fixture_seeds.intersection(&control.fixture_seeds).count(), 4 * 3 + 4);
+    assert_ne!(bits(&whole.champions[4]), bits(&control.champions[4]));
+    let header = |name: &str| -> Value { serde_json::from_slice(&fs::read(dir.join(name).join("s610091.journal.json")).unwrap()).unwrap() };
+    let saved = load(dir.join("whole/s610091.coach.json").to_str().unwrap());
+    let hash = json!({S42: sha256(&fs::read(S42).unwrap())});
+    assert_eq!((&header("whole")["config"]["field"], &header("whole")["field_files"], saved.field_files), (&json!(specs), &hash, Some(hash.clone())));
+    assert_eq!((saved.es.config.field, saved.es.config.field_seeds, saved.es.field.len()), (camper.to_vec(), 1, 6));
+    assert!(header("control").get("field_files").is_none() && header("control")["config"].get("field").is_none());
+    // The opponents are what the names say: the past centre under the rule, and the other coach.
+    let (p, past) = (whole.champions.last().unwrap(), &whole.champions[4]);
+    let journal: HashMap<u64, f64> = fs::read(dir.join("whole/s610091.journal")).unwrap().chunks_exact(16)
+        .map(|r| (u64::from_le_bytes(r[..8].try_into().unwrap()), f64::from_le_bytes(r[8..].try_into().unwrap()))).collect();
+    let words = |p: &Policy, f: &mut dyn FnMut(u64)| p.weights().iter().for_each(|w| f(w.to_bits()));
+    let rivals = [ruled(true, past, Some(&Rules::parse("T"))), side(S42).unwrap(), super::control(true, past)];
+    let mut met = [0; 3];
+    for &s in &whole.fixture_seeds {
+        let Some(&m) = journal.get(&key(p, past, s, &words)) else { continue };
+        for (n, r) in met.iter_mut().zip(&rivals) { *n += (pair(&super::control(true, p), r, s) == m) as usize }
+    }
+    assert!(met[0] >= 3 && met[1] >= 2, "{met:?}");
+    for (name, specs, same) in [("cut", &specs[..], true), ("other", &["U", specs[1]], false), ("none", &[], false)] {
+        let cut = dir.join(name);
+        fs::create_dir_all(&cut).unwrap();
+        fs::copy(dir.join("whole/s610091.journal.json"), cut.join("s610091.journal.json")).unwrap();
+        fs::write(cut.join("s610091.journal"), &fs::read(dir.join("whole/s610091.journal")).unwrap()[..16 * 30 + 5]).unwrap();
+        let again = std::panic::catch_unwind(|| go(name, specs));
+        assert_eq!(again.is_ok(), same, "{name}");
+        if let Ok(s) = again { assert!(s.resumed_calls >= 30 && s.champions.iter().map(bits).eq(whole.champions.iter().map(bits))) }
+    }
     fs::remove_dir_all(dir).unwrap()
 }
