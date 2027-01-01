@@ -36,3 +36,7 @@ Panel 975000-975399, 400 colour-swapped fixtures, opened once after all runs are
 No long training is planned. The prize is about 4 points, and coaches from different seeds differ by about 20, so no affordable number of seeds could
 settle it. Instead the hand-set coach is played against seed 31 on panel 983000-983399, once. This tests the hand-set
 rule, not learning.
+
+**Result, 2027-01-01: +1.6 ± 1.3 over seed 31** on 400 fresh fixtures, with 7.4 tower points per match. That is less than the development
+estimates of +3.5 and +3.9. In this model climbing is worth next to nothing for seed 31, so its absence is a reasonable choice and not a large
+missed gain. Output: `simulation-results/studies/climb-rebuilt/`.

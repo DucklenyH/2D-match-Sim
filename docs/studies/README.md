@@ -12,10 +12,10 @@ A panel is played only by its own study, after its protocol is committed. Traine
 | 970000-970399 | Crescendo | [Test 1](crescendo-1-followup.md) | **Sealed.** One use, by the orchestrator |
 | 973000-973399 | Crescendo | [Test 2](crescendo-2-amp-pass.md) | Unopened |
 | 974000-974399 | Crescendo | Test 3, defender and traffic | Unopened |
-| 975000-975399 | Crescendo | Climb | Unopened |
+| 975000-975399 | Crescendo | [Climb](climb.md) | Unopened |
 | 976000-976399 | Rebuilt | [Seed 31 confirmation](rebuilt-1-seed31.md) | **Used 2026-12-31** |
 | 977000-977399 | Rebuilt | [Separating the changes](rebuilt-2-ablation.md) | Unopened |
-| 983000-983399 | Rebuilt | Climb | Unopened |
+| 983000-983399 | Rebuilt | [Climb](climb.md) | **Used 2027-01-01** |
 | 985000-985399 | Rebuilt | Wheel-lock sensitivity | Unopened |
 
 Prior use was checked on 2026-12-31 by searching every saved result, log and script under `simulation-results/discovery`
@@ -47,7 +47,7 @@ Training can draw a development seed by chance. The evaluators refuse a fixture 
 | 91, 92 | Crescendo nudge pilot, development only |
 | 31-35 | Rebuilt, already trained, and the same seeds in the ablation arms |
 | 36-38 | Rebuilt full arm on Windows |
-| 71-74 | Crescendo climb teaching, if run |
+| 71-74, 1071-1074 | Crescendo climb teaching |
 | 81-84 | Rebuilt climb teaching, if run |
 
 ## Compute
