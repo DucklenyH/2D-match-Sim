@@ -14,6 +14,10 @@ function stream(seed){
   return ((x^(x>>>14))>>>0)/4294967296
  }
 }
+// A defender leaning on a shooter costs accuracy, never fire rate.
+const contactAccuracy=.85
+// Locked wheels resist a push four times as well as rolling ones. They still slide.
+const lockedShare=.2,stopped=.35
 const distance=(x,y)=>Math.sqrt(x*x+y*y)
 const turnError=(target,angle)=>Math.atan2(Math.sin(target-angle),Math.cos(target-angle))
 const rotate=(target,angle,step)=>angle+Math.max(-step,Math.min(step,turnError(target,angle)))
@@ -228,8 +232,8 @@ function createMatch(p,{record=false,learning=null}={}){
   const {target,pressure}=others.reduce((best,opponent,j)=>{
    if(opponent.side===side||!opponent.scoring)return best
    if(allies.some(ally=>ally.mark===j))return best
-   // A turret keeps firing through defense, so it is a lower-value target.
-   const opportunity=(12+.22*opponent.load)*(hasTurret(config[j])?.3:1)-distance(b.x-opponent.x,b.y-opponent.y)
+   // Both shooter types can hold position and unload through contact.
+   const opportunity=12+.22*opponent.load-distance(b.x-opponent.x,b.y-opponent.y)
    return opportunity>best.pressure?{target:j,pressure:opportunity}:best
   },{target:-1,pressure:0})
   // A saved specialist keeps a job preference. It still reacts to supply and timing.
@@ -344,9 +348,27 @@ function createMatch(p,{record=false,learning=null}={}){
   // Very short ranges leave little room to stop between the HUB and the range limit.
   return {x:wallX(s,hub-dx),y:mid+dy,reach:.02}
  }
- function shotAccuracy(r,s,b){
+ const enemies=side=>side?7:56
+ function shotAccuracy(i){
+  const r=config[i],b=bots[i],s=b.side
   const rangeFt=distance(wallX(s,b.x)-hub,wallY(s,b.y)-mid)*3.28084
-  return Math.max(0,r.accuracy-Math.min(.28,Math.max(0,rangeFt-8)*.008))
+  return Math.max(0,r.accuracy-Math.min(.28,Math.max(0,rangeFt-8)*.008))*(contacts[i]&enemies(s)?contactAccuracy:1)
+ }
+ function underPressure(i){
+  const b=bots[i]
+  return bots.some((o,j)=>o.side!==b.side&&
+   ((contacts[i]&(1<<j))||o.mark===i&&distance(b.x-o.x,b.y-o.y)<1.25))
+ }
+ // A shooter must first slow to its firing limit by itself. After that, being shoved
+ // does not count as driving, so it keeps firing. Under contact, braking time stands
+ // in for measured speed because the push hides the robot's own motion.
+ function steady(i,limit){
+  const b=bots[i],brake=target=>tick+Math.ceil(Math.max(0,b.v-target)/(config[i].acceleration*.1))
+  if(b.holdTick!==tick-1){b.steady=b.xLock=false;b.steadyAt=brake(limit);b.lockAt=brake(stopped)}
+  b.holdTick=tick
+  b.steady||=b.v<=limit||contacts[i]!==0&&tick>=b.steadyAt
+  b.xLock=!b.wantX&&!b.wantY&&(b.xLock||b.v<=stopped||contacts[i]!==0&&tick>=b.lockAt)
+  return b.steady
  }
  function turretReady(b,defended=false){
   b.aimHeading=Math.atan2(mid-b.y,wallX(b.side,hub)-b.x)
@@ -354,6 +376,44 @@ function createMatch(p,{record=false,learning=null}={}){
   if(Math.abs(turnError(b.aimHeading,b.turretAngle??b.angle))<=.25)return true
   act(b,'Aiming')
   return false
+ }
+ // Where this robot can pick up a loose piece without leaving its legal firing area.
+ function firingSpot(r,b,f){
+  const x=wallX(b.side,Math.max(b.r,Math.min(zone-b.r-.02,wallX(b.side,f.x)))),y=Math.max(b.r,Math.min(H-b.r,f.y))
+  if(distance(f.x-x,f.y-y)>b.r+.3)return null
+  return r.shotRange&&distance(x-wallX(b.side,hub),y-mid)>r.shotRange-.1?null:{x,y}
+ }
+ // Nearest piece a turret can sweep up while it keeps firing. Keeps its current pick unless another is clearly closer.
+ function sweepFuel(i){
+  const b=bots[i],r=config[i]
+  let best=Infinity,chosen=null
+  for(const f of fuel.all){
+   if(f.cell<0||b.avoidFuel===f.id&&tick<b.retryFuelAt||!firingSpot(r,b,f))continue
+   let cost=distance(f.x-b.x,f.y-b.y)
+   if(f.id===b.pick)cost=cost*.8-.05
+   for(const o of bots)if(o!==b&&o.side===b.side){
+    const other=fuel.all[o.pick]
+    if(other?.cell>=0&&distance(other.x-f.x,other.y-f.y)<.8)cost++
+   }
+   if(cost<best){best=cost;chosen=f}
+  }
+  b.pick=chosen?.id??-1
+  return chosen
+ }
+ // Drive to a collection target while the turret unloads. A target inside the firing area
+ // is approached at the moving-shot limit. Otherwise the robot drives normally and fires
+ // only while it happens to be slow enough.
+ function collectAndShoot(i,x,y,reach,limit,capped,window,labels){
+  const b=bots[i],r=config[i]
+  if(capped)b.crossing=null
+  // A finite limit leaves the action label to this function, so the launcher clock is not reset.
+  const arrived=steer(i,x,y,reach,labels[0],capped?limit:r.speed*r.skill)
+  b.aimHeading=Math.atan2(mid-b.y,wallX(b.side,hub)-b.x)
+  const settled=capped?steady(i,limit+1e-8):b.v<=limit+1e-8
+  if(!settled||Math.abs(turnError(b.aimHeading,b.turretAngle))>.25){act(b,labels[+arrived]);return}
+  act(b,'Scoring')
+  if(!r.learnedPolicy)b.reason='Shooting on the move while collecting FUEL'
+  shootHub(i,window)
  }
  function patrol(i,home,label){
   const b=bots[i],s=b.side
@@ -512,12 +572,11 @@ function createMatch(p,{record=false,learning=null}={}){
      }
      steer(i,wallX(s,sweepX),wallY(s,sweepY),.08,'Feeding',movingLimit)
     }
-    const defended=turret&&bots.some((o,j)=>o.side!==s&&
-     ((contacts[i]&(1<<j))||o.mark===i&&distance(b.x-o.x,b.y-o.y)<1.25))
+    const defended=underPressure(i),settled=steady(i,turret&&movingLimit?movingLimit+1e-8:stopped)
     b.defended=defended
-    if(defended)b.turretAngle+=turnError(b.aimHeading,b.turretAngle)
+    if(turret&&defended)b.turretAngle+=turnError(b.aimHeading,b.turretAngle)
     const aim=b.turretAngle??b.angle
-    if(!defended&&b.v>(turret&&movingLimit?movingLimit+1e-8:.35)||Math.abs(turnError(b.aimHeading,aim))>.25){
+    if(!settled&&!(turret&&defended)||Math.abs(turnError(b.aimHeading,aim))>.25){
      act(b,'Aiming');return
     }
     act(b,'Feeding')
@@ -555,23 +614,45 @@ function createMatch(p,{record=false,learning=null}={}){
   if(!r.learnedPolicy&&b.load&&closing&&(boundaries[n+1]-tick)/10<=deliveryTime)b.intent='Return before HUB closes'
   if(!r.learnedPolicy&&b.task==='Fetch'&&shoot&&(b.load>=limit||b.load&&
    (tick-b.lastPickup>27||closing&&(boundaries[n+1]-tick)/10<=deliveryTime)))b.task='Shoot'
-  if(b.task==='Fetch'){
+  const allowance=n>=3&&n<=6&&tick-boundaries[n]<25
+  const window=on?n-1:r.learnedPolicy&&!allowance?-1:n-2
+  const defended=shotAllowed&&underPressure(i)
+  // A turret may unload while it collects, but only when these shots are meant to score.
+  const sweeping=movingShot&&b.load>0&&(r.learnedPolicy?on:shoot)
+  // A robot already firing when a defender arrives finishes unloading in place.
+  const holding=sweeping&&defended&&b.action==='Scoring'
+  if(b.task==='Fetch'&&!holding){
    b.collectTo=limit
    if(wallX(s,b.x)<1.65&&wallY(s,b.y)>6.5&&tick%3===0&&outpost[s]==='Feed on request')releaseFuel(s)
    let f=fuel.all[b.pick]
    if(!f||f.cell<0||tick%4===i%4||b.stuck>10)f=findFuel(i,n)
    if((!r.learnedPolicy||b.learnedRegion===0)&&r.source==='Home first'&&b.slot===2&&outpost[s]!=='Shoot at HUB'&&fuel.chutes[s].length&&b.collected<24&&(!f||wallX(s,f.x)>1.8)){
-    if(steer(i,wallX(s,.8),wallY(s,7.28),.3,'Outpost'))act(b,'Loading')
+    const x=wallX(s,.8),y=wallY(s,7.28)
+    if(sweeping)collectAndShoot(i,x,y,.3,movingLimit,!r.shotRange||distance(x-wallX(s,hub),y-mid)<r.shotRange-.1,window,['Outpost','Loading'])
+    else if(steer(i,x,y,.3,'Outpost'))act(b,'Loading')
     return
    }
    if(!f){patrol(i,false,'Searching');return}
+   if(sweeping){
+    const spot=firingSpot(r,b,f)
+    collectAndShoot(i,spot?.x??f.x,spot?.y??f.y,.08,movingLimit,Boolean(spot),window,['Collecting','Intaking'])
+    return
+   }
    if(!steer(i,f.x,f.y,.08,'Collecting'))return
    act(b,'Intaking')
    return
   }
+  if(sweeping&&!defended){
+   let f=fuel.all[b.pick]
+   if(!f||f.cell<0||!firingSpot(r,b,f)||tick%4===i%4)f=sweepFuel(i)
+   if(f){
+    const spot=firingSpot(r,b,f)
+    b.defended=false;b.collectTo=r.capacity
+    collectAndShoot(i,spot.x,spot.y,.08,movingLimit,true,window,['Aiming','Aiming'])
+    return
+   }
+  }
   b.pick=-1
-  const defended=turret&&shotAllowed&&bots.some((opponent,j)=>opponent.side!==s&&
-   ((contacts[i]&(1<<j))||opponent.mark===i&&distance(b.x-opponent.x,b.y-opponent.y)<1.25))
   b.defended=defended
   if(!shotAllowed){
    const spot=shotPosition(r,b)
@@ -579,11 +660,12 @@ function createMatch(p,{record=false,learning=null}={}){
    if(r.shotRange)b.reason='Driving to a legal position within shooting range'
    return
   }
-  if(!defended&&b.v>(shoot&&movingShot?movingLimit+1e-8:.35)){act(b,'Aiming');return}
+  // Hold here and shoot over any defender. Driving away would only delay the shots.
+  const settled=steady(i,shoot&&movingShot?movingLimit+1e-8:stopped)
+  if(!settled&&!(turret&&defended)){act(b,'Aiming');return}
   if(!turretReady(b,defended))return
   act(b,'Scoring')
-  const allowance=n>=3&&n<=6&&tick-boundaries[n]<25
-  shootHub(i,on?n-1:r.learnedPolicy&&!allowance?-1:n-2)
+  shootHub(i,window)
  }
  function finishClimb(i,auto){
   const b=bots[i],r=config[i]
@@ -600,7 +682,7 @@ function createMatch(p,{record=false,learning=null}={}){
   const shots=k=>Math.floor(Math.max(0,k/10-r.alignment)*throughput+1e-8)
   const count=Math.min(b.load,shots(b.elapsed)-shots(b.elapsed-1))
   if(count)ref.launch(i)
-  for(let k=0;k<count;k++){b.load--;fuel.launch(b,i,window,tick,b.aim()<shotAccuracy(r,b.side,b))}
+  for(let k=0;k<count;k++){b.load--;fuel.launch(b,i,window,tick,b.aim()<shotAccuracy(i))}
  }
  function motion(n){
   contacts.fill(0);shared.fill(0)
@@ -625,7 +707,8 @@ function createMatch(p,{record=false,learning=null}={}){
     contacts[i]|=1<<j;contacts[j]|=1<<i
     const overlap=a.r+b.r-d
     if(overlap<=0)continue
-    const share=a.docked||a.autoUp?0:b.docked||b.autoUp?1:.5
+    const lockA=a.xLock&&a.holdTick===tick,lockB=b.xLock&&b.holdTick===tick
+    const share=a.docked||a.autoUp?0:b.docked||b.autoUp?1:lockA===lockB?.5:lockA?lockedShare:1-lockedShare
     const factor=(overlap+.00001)/d
     a.x+=dx*factor*share;a.y+=dy*factor*share
     b.x-=dx*factor*(1-share);b.y-=dy*factor*(1-share)

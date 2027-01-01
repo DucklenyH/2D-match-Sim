@@ -1,0 +1,3096 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Incubation Explorer — Evolutionary Family Tree &amp; Strategy Visualization</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --bg-subtle: #eceff3;
+    --surface: #ffffff;
+    --surface-2: #f9fafb;
+    --border: #dfe3ea;
+    --border-strong: #c6ceda;
+    --text: #131820;
+    --text-2: #465164;
+    --text-3: #6c7789;
+    --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
+    --shadow-md: 0 4px 16px rgba(16, 24, 40, 0.07);
+
+    --initial: #0f766e;
+    --initial-bg: #e6f5f3;
+    --initial-ring: #99d8d2;
+    --fresh: #4338ca;
+    --fresh-bg: #eef0ff;
+    --fresh-ring: #c1c7f8;
+    --fork: #b45309;
+    --fork-bg: #fef4e6;
+    --fork-ring: #f2c98d;
+    --champ: #92600a;
+    --champ-fill: #eab308;
+    --champ-bg: #fef9e7;
+    --extend: #0369a1;
+    --extend-bg: #e7f4fb;
+    --retire-behind: #9f1239;
+    --retire-behind-bg: #fcebf0;
+    --retire-dup: #7e22ce;
+    --retire-dup-bg: #f4ebfe;
+    --accent: #0f766e;
+    --accent-soft: #e6f5f3;
+    --illus: #92400e;
+    --illus-bg: #fff6e0;
+    --illus-border: #e5b857;
+    --saved: #0f6e52;
+    --saved-bg: #e7f6f0;
+    --saved-border: #a7d9c6;
+    --loaded: #1d4ed8;
+    --loaded-bg: #e8f0fe;
+    --loaded-border: #aec7fa;
+    --pos: #0f766e;
+    --neg: #b4233b;
+
+    --radius: 10px;
+    --radius-sm: 6px;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font-mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  }
+
+  [data-theme="dark"] {
+    --bg: #0f131a;
+    --bg-subtle: #161b24;
+    --surface: #171c26;
+    --surface-2: #1d2430;
+    --border: #2a3342;
+    --border-strong: #3c485c;
+    --text: #eef2f7;
+    --text-2: #b4bfd0;
+    --text-3: #8290a5;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.4);
+
+    --initial: #2dd4bf;
+    --initial-bg: #112d2c;
+    --initial-ring: #1f5c58;
+    --fresh: #818cf8;
+    --fresh-bg: #1e2144;
+    --fresh-ring: #3d4382;
+    --fork: #fbbf24;
+    --fork-bg: #2e2311;
+    --fork-ring: #6b4c18;
+    --champ: #fcd34d;
+    --champ-fill: #facc15;
+    --champ-bg: #2c240c;
+    --extend: #38bdf8;
+    --extend-bg: #102a3b;
+    --retire-behind: #fb7185;
+    --retire-behind-bg: #351620;
+    --retire-dup: #c084fc;
+    --retire-dup-bg: #2a183b;
+    --accent: #2dd4bf;
+    --accent-soft: #112d2c;
+    --illus: #fcd34d;
+    --illus-bg: #2f230e;
+    --illus-border: #87631b;
+    --saved: #34d399;
+    --saved-bg: #0f2c23;
+    --saved-border: #1e624d;
+    --loaded: #60a5fa;
+    --loaded-bg: #142642;
+    --loaded-border: #2a4f8a;
+    --pos: #2dd4bf;
+    --neg: #fb7185;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 13.5px;
+    line-height: 1.48;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Header */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
+  }
+  .topbar-inner {
+    max-width: 1480px;
+    margin: 0 auto;
+    padding: 10px 20px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 230px;
+  }
+  .brand-mark {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    background: var(--initial-bg);
+    border: 1px solid var(--initial-ring);
+    display: grid;
+    place-items: center;
+    color: var(--initial);
+    flex-shrink: 0;
+  }
+  .brand h1 {
+    font-size: 15px;
+    font-weight: 700;
+    margin: 0;
+    letter-spacing: -0.015em;
+  }
+  .brand p {
+    margin: 0;
+    font-size: 11.5px;
+    color: var(--text-3);
+  }
+
+  .topbar-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+    flex-wrap: wrap;
+  }
+
+  select, button, input[type="search"] {
+    font-family: inherit;
+    font-size: 12.5px;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    padding: 6px 10px;
+    transition: border-color .15s, background .15s, box-shadow .15s;
+  }
+  select:hover, button:hover { border-color: var(--text-3); }
+  select:focus-visible, button:focus-visible, input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  button { cursor: pointer; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; }
+  .btn-ghost { background: transparent; border-color: var(--border); }
+  .btn-ghost:hover { background: var(--bg-subtle); }
+
+  /* Provenance badges */
+  .prov-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+  .prov-saved {
+    color: var(--saved);
+    background: var(--saved-bg);
+    border-color: var(--saved-border);
+  }
+  .prov-illus {
+    color: var(--illus);
+    background: repeating-linear-gradient(
+      -45deg,
+      var(--illus-bg),
+      var(--illus-bg) 5px,
+      rgba(229, 184, 87, 0.19) 5px,
+      rgba(229, 184, 87, 0.19) 10px
+    );
+    border: 1px dashed var(--illus-border);
+  }
+  .prov-loaded {
+    color: var(--loaded);
+    background: var(--loaded-bg);
+    border-color: var(--loaded-border);
+  }
+  .prov-unknown {
+    color: var(--fork);
+    background: var(--fork-bg);
+    border: 1px dashed var(--fork-ring);
+  }
+
+  .illus-banner {
+    background: repeating-linear-gradient(
+      -45deg,
+      var(--illus-bg),
+      var(--illus-bg) 10px,
+      rgba(229, 184, 87, 0.14) 10px,
+      rgba(229, 184, 87, 0.14) 20px
+    );
+    border-bottom: 1px dashed var(--illus-border);
+    color: var(--illus);
+    padding: 7px 20px;
+    font-size: 12px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    text-align: center;
+  }
+  .illus-banner.show { display: flex; }
+
+  .container {
+    max-width: 1480px;
+    margin: 0 auto;
+    padding: 16px 20px 44px;
+  }
+
+  /* KPI Strip */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .kpi {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .kpi-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .kpi-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-3);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .kpi-val {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+  .kpi-sub {
+    font-size: 11.5px;
+    color: var(--text-2);
+    line-height: 1.35;
+  }
+  .mini-spend {
+    display: flex;
+    height: 6px;
+    border-radius: 999px;
+    overflow: hidden;
+    margin-top: 4px;
+    background: var(--bg-subtle);
+  }
+
+  /* Tabs */
+  .nav-tabs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 16px;
+    overflow-x: auto;
+    padding-bottom: 0;
+  }
+  .tab-btn {
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    padding: 10px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .tab-btn:hover { color: var(--text); background: transparent; }
+  .tab-btn.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+  }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  /* Cards */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+  }
+  .card-hd {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .card-title {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .card-desc {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  .card-bd { padding: 14px 16px; }
+
+  /* Layouts */
+  .tree-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 14px;
+    align-items: start;
+  }
+  .two-col {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+  .two-col-eq {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    align-items: start;
+  }
+  .stack { display: flex; flex-direction: column; gap: 14px; }
+
+  /* Filter toolbar */
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 9px 16px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+  }
+  .pill-group {
+    display: inline-flex;
+    background: var(--bg-subtle);
+    border-radius: 6px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .pill-opt {
+    border: none;
+    background: transparent;
+    padding: 3px 8px;
+    font-size: 11.5px;
+    border-radius: 4px;
+    color: var(--text-2);
+    font-weight: 500;
+  }
+  .pill-opt.active {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow-sm);
+    font-weight: 600;
+  }
+  .chk-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--text-2);
+    cursor: pointer;
+    user-select: none;
+    font-size: 11.5px;
+  }
+  .chk-label input { margin: 0; accent-color: var(--accent); }
+
+  /* Legend */
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    padding: 9px 16px;
+    border-top: 1px solid var(--border);
+    background: var(--surface-2);
+    font-size: 11.5px;
+    color: var(--text-2);
+  }
+  .leg-item { display: inline-flex; align-items: center; gap: 6px; }
+  .leg-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+  .leg-diamond {
+    width: 9px;
+    height: 9px;
+    transform: rotate(45deg);
+    display: inline-block;
+  }
+  .leg-dash {
+    width: 18px;
+    height: 0;
+    border-top: 2px dashed var(--fork);
+    display: inline-block;
+  }
+  .leg-solid {
+    width: 18px;
+    height: 0;
+    border-top: 2.5px solid var(--initial);
+    display: inline-block;
+  }
+  .leg-prot {
+    width: 16px;
+    height: 10px;
+    border-radius: 2px;
+    background: repeating-linear-gradient(-45deg, var(--initial-bg), var(--initial-bg) 3px, var(--initial-ring) 3px, var(--initial-ring) 5px);
+    border: 1px solid var(--initial-ring);
+    display: inline-block;
+  }
+
+  /* SVG wrappers */
+  .svg-wrap {
+    width: 100%;
+    overflow-x: auto;
+    padding: 6px 8px 4px;
+  }
+  svg text { font-family: var(--font-sans); }
+  svg .mono-svg { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .lineage-row-hit { cursor: pointer; }
+  .lineage-row-hit:hover .row-hover-bg { opacity: 1; }
+  .row-hover-bg { opacity: 0; transition: opacity .15s; }
+  .dimmed { opacity: 0.2 !important; transition: opacity .18s; }
+  .pool-highlight { opacity: 1 !important; }
+
+  /* Inspector */
+  .inspector {
+    position: sticky;
+    top: 72px;
+  }
+  .origin-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+  }
+  .origin-Initial { color: var(--initial); background: var(--initial-bg); border: 1px solid var(--initial-ring); }
+  .origin-Fresh { color: var(--fresh); background: var(--fresh-bg); border: 1px solid var(--fresh-ring); }
+  .origin-Fork { color: var(--fork); background: var(--fork-bg); border: 1px dashed var(--fork-ring); }
+  .status-Behind { color: var(--retire-behind); background: var(--retire-behind-bg); border: 1px solid rgba(159, 18, 57, 0.22); }
+  .status-Duplicate { color: var(--retire-dup); background: var(--retire-dup-bg); border: 1px solid rgba(126, 34, 206, 0.22); }
+  .status-Active { color: var(--saved); background: var(--saved-bg); border: 1px solid var(--saved-border); }
+  .status-Champ { color: var(--champ); background: var(--champ-bg); border: 1px solid rgba(234, 179, 8, 0.5); }
+
+  .kv-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 10px 0;
+  }
+  .kv {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 7px 9px;
+  }
+  .kv .k { font-size: 10.5px; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.03em; }
+  .kv .v { font-size: 13px; font-weight: 700; margin-top: 2px; }
+
+  .parentage-box {
+    border-radius: var(--radius-sm);
+    padding: 9px 11px;
+    font-size: 12px;
+    margin: 10px 0;
+    line-height: 1.4;
+  }
+  .parentage-unknown {
+    background: var(--fork-bg);
+    border: 1px dashed var(--fork-ring);
+    color: var(--text);
+  }
+  .parentage-none {
+    background: var(--fresh-bg);
+    border: 1px solid var(--fresh-ring);
+    color: var(--text);
+  }
+  .parentage-root {
+    background: var(--initial-bg);
+    border: 1px solid var(--initial-ring);
+    color: var(--text);
+  }
+
+  /* Bars */
+  .bar-row {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr) 56px;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.5px;
+    margin-bottom: 5px;
+  }
+  .bar-track {
+    height: 8px;
+    background: var(--bg-subtle);
+    border-radius: 999px;
+    overflow: hidden;
+    position: relative;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width .25s ease;
+  }
+  .bar-fill-cmp {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    width: 2px;
+    background: var(--text);
+    opacity: 0.7;
+  }
+
+  /* Review timeline strip */
+  .reviews-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 8px;
+  }
+  .rev-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 8px 10px;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+    text-align: left;
+  }
+  .rev-card:hover { border-color: var(--accent); }
+  .rev-card.active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .rev-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11.5px;
+    font-weight: 700;
+    margin-bottom: 4px;
+  }
+  .rev-events { font-size: 11px; color: var(--text-2); line-height: 1.45; }
+  .rev-chip {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 4px;
+    margin: 1px 2px 1px 0;
+  }
+
+  /* Spend legend */
+  .spend-bar {
+    display: flex;
+    height: 22px;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+  }
+  .spend-seg {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    font-size: 10.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .spend-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    margin-top: 9px;
+    font-size: 11.5px;
+    color: var(--text-2);
+  }
+
+  /* Tables */
+  .table-wrap { overflow-x: auto; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  th, td {
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    vertical-align: middle;
+  }
+  th {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-3);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    background: var(--surface-2);
+    white-space: nowrap;
+    position: sticky;
+    top: 0;
+  }
+  th.sortable { cursor: pointer; user-select: none; }
+  th.sortable:hover { color: var(--text); }
+  td.num, th.num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  tbody tr:hover { background: var(--surface-2); }
+  tbody tr.selected-row { background: var(--accent-soft); }
+
+  .pos { color: var(--pos); font-weight: 600; }
+  .neg { color: var(--neg); font-weight: 600; }
+
+  /* Strategy tag pills */
+  .spec-tag {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-2);
+    margin: 1px 2px 1px 0;
+    white-space: nowrap;
+  }
+  .spec-amp { color: var(--fork); background: var(--fork-bg); border-color: var(--fork-ring); }
+  .spec-pass { color: var(--extend); background: var(--extend-bg); border-color: rgba(3, 105, 161, 0.3); }
+  .spec-def { color: var(--retire-dup); background: var(--retire-dup-bg); border-color: rgba(126, 34, 206, 0.28); }
+  .spec-climb { color: var(--initial); background: var(--initial-bg); border-color: var(--initial-ring); }
+  .spec-idle { color: var(--retire-behind); background: var(--retire-behind-bg); border-color: rgba(159, 18, 57, 0.25); }
+  .spec-trap { color: var(--champ); background: var(--champ-bg); border-color: rgba(234, 179, 8, 0.45); }
+
+  /* Heatmap */
+  .heatmap-table td.hm-cell {
+    text-align: center;
+    font-family: var(--font-mono);
+    font-weight: 600;
+    font-size: 12px;
+    min-width: 62px;
+    border: 1px solid var(--surface);
+    border-radius: 3px;
+  }
+  .heatmap-table td.hm-diag {
+    outline: 2px solid var(--text);
+    outline-offset: -2px;
+  }
+
+  /* Warning / Callout cards */
+  .callout-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 12px;
+  }
+  .callout {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+    font-size: 12px;
+  }
+  .callout.warn { border-left-color: var(--fork); }
+  .callout.neg-c { border-left-color: var(--retire-behind); }
+  .callout h4 { margin: 0 0 4px; font-size: 12.5px; }
+  .callout p { margin: 0; color: var(--text-2); line-height: 1.45; }
+
+  /* Schema blocks */
+  .schema-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 12px;
+  }
+  .schema-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+  }
+  .schema-card h4 {
+    margin: 0 0 6px;
+    font-size: 12.5px;
+    font-family: var(--font-mono);
+    color: var(--initial);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .schema-card pre {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--text-2);
+    overflow-x: auto;
+    white-space: pre;
+  }
+
+  /* Tooltip */
+  .tooltip {
+    position: fixed;
+    z-index: 100;
+    pointer-events: none;
+    background: var(--text);
+    color: var(--bg);
+    padding: 7px 10px;
+    border-radius: 7px;
+    font-size: 11.5px;
+    line-height: 1.4;
+    max-width: 280px;
+    box-shadow: var(--shadow-md);
+    display: none;
+  }
+  .tooltip strong { color: #fff; }
+  [data-theme="dark"] .tooltip strong { color: #0f131a; }
+
+  /* Empty / info notes */
+  .muted-note {
+    font-size: 11.5px;
+    color: var(--text-3);
+    background: var(--surface-2);
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-sm);
+    padding: 9px 11px;
+    line-height: 1.45;
+  }
+
+  .section-gap { margin-top: 14px; }
+
+  /* Footer */
+  .footer {
+    max-width: 1480px;
+    margin: 0 auto;
+    padding: 14px 20px 30px;
+    border-top: 1px solid var(--border);
+    font-size: 11.5px;
+    color: var(--text-3);
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* Responsive */
+  @media (max-width: 1180px) {
+    .tree-layout { grid-template-columns: 1fr; }
+    .inspector { position: static; }
+    .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .two-col, .two-col-eq { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 680px) {
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .topbar-inner { padding: 10px 14px; }
+    .container { padding: 12px 14px 36px; }
+    .topbar-controls { margin-left: 0; width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="5" cy="6" r="2.5"/>
+          <circle cx="19" cy="6" r="2.5"/>
+          <circle cx="19" cy="18" r="2.5"/>
+          <path d="M7.5 6h9"/>
+          <path d="M7.5 6c4 0 4 12 9 12" stroke-dasharray="3 2.5"/>
+        </svg>
+      </div>
+      <div>
+        <h1>Incubation Explorer</h1>
+        <p>Evolutionary lineage tree, strategy profiles &amp; held-out margins</p>
+      </div>
+    </div>
+
+    <span id="global-prov" class="prov-badge prov-saved">Saved Report</span>
+
+    <div class="topbar-controls">
+      <label for="dataset-select" class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;">Dataset</label>
+      <select id="dataset-select" aria-label="Select run dataset">
+        <optgroup label="Completed 2024 Saved Reports (tables.txt + eval.json)">
+          <option value="2024-11">2024 · Seed 11 (final won · L2 promoted once)</option>
+          <option value="2024-22">2024 · Seed 22 (+21.0 vs evolve)</option>
+          <option value="2024-33">2024 · Seed 33 (-11.7 vs evolve)</option>
+          <option value="2024-44">2024 · Seed 44 (5 promotions · L4 acc=2)</option>
+          <option value="2024-55">2024 · Seed 55 (7 reviews · final lineage: null)</option>
+        </optgroup>
+        <optgroup label="Illustrative Schema Demo (NOT real simulation results)">
+          <option value="illustrative-demo">Illustrative · Full Report Schema Demo</option>
+        </optgroup>
+      </select>
+
+      <input type="file" id="report-file-input" accept=".json,application/json" style="display:none">
+      <button type="button" id="load-file-btn" class="btn-ghost" title="Load a local incubate-*.report.json file offline (never leaves your browser)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        Load report.json
+      </button>
+
+      <button type="button" id="theme-btn" class="btn-ghost" title="Toggle light/dark theme" aria-label="Toggle theme">
+        <span id="theme-label">Dark</span>
+      </button>
+    </div>
+  </div>
+  <div id="illus-banner" class="illus-banner" role="alert">
+    <strong>ILLUSTRATIVE DATA ACTIVE</strong>
+    <span>This synthetic dataset demonstrates unextracted <code>incubation.rs</code> schema fields (<code>standings</code>, <code>by_opponent</code>, <code>OperatorCount</code>, <code>Retirement::Duplicate</code>). Switch to <em>2024 · Seed 11–55</em> for real saved report data.</span>
+  </div>
+</header>
+
+<main class="container">
+  <!-- KPI Strip -->
+  <section id="kpi-strip" class="kpi-grid" aria-label="Run summary metrics"></section>
+
+  <!-- Navigation Tabs -->
+  <nav class="nav-tabs" role="tablist" aria-label="Visualization sections">
+    <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="tree">Family Tree &amp; Timeline</button>
+    <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="strategy">Strategy Development</button>
+    <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="performance">Performance &amp; Cross-Game</button>
+    <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="schema">Schema &amp; Provenance</button>
+  </nav>
+
+  <!-- TAB 1: Family Tree & Timeline -->
+  <section id="tab-tree" class="tab-panel active" role="tabpanel">
+    <div class="tree-layout">
+      <div class="stack">
+        <div class="card">
+          <div class="card-hd">
+            <div>
+              <h2 class="card-title">
+                Evolutionary Lineage Tree &amp; Budget Timeline
+                <span id="tree-prov" class="prov-badge prov-saved">Saved Report</span>
+              </h2>
+              <p class="card-desc">X-axis is callback evaluations (1 call = 2 color-swapped matches). <strong>Fork</strong> nodes explicitly show <strong>unknown parentage</strong> because <code>LineageRecord</code> omits <code>parent_id</code>.</p>
+            </div>
+            <span class="prov-badge prov-unknown" title="In incubation.rs, Origin::Fork chooses 50% incumbent champion or 50% hall policy and discards the parent ID">? Fork parent_id not recorded</span>
+          </div>
+
+          <div class="toolbar">
+            <span style="color:var(--text-3);font-weight:600;">Origin:</span>
+            <div class="pill-group" id="origin-filter">
+              <button type="button" class="pill-opt active" data-val="all">All</button>
+              <button type="button" class="pill-opt" data-val="Initial">Initial</button>
+              <button type="button" class="pill-opt" data-val="Fresh">Fresh</button>
+              <button type="button" class="pill-opt" data-val="Fork">Fork (?)</button>
+            </div>
+
+            <span style="color:var(--text-3);font-weight:600;margin-left:6px;">Status:</span>
+            <div class="pill-group" id="status-filter">
+              <button type="button" class="pill-opt active" data-val="all">All</button>
+              <button type="button" class="pill-opt" data-val="surviving">Surviving</button>
+              <button type="button" class="pill-opt" data-val="retired">Retired</button>
+              <button type="button" class="pill-opt" data-val="promoted">Promoted</button>
+            </div>
+
+            <div style="margin-left:auto;display:flex;gap:12px;flex-wrap:wrap;">
+              <label class="chk-label"><input type="checkbox" id="chk-prot" checked> Protection band</label>
+              <label class="chk-label"><input type="checkbox" id="chk-reviews" checked> Review cadence</label>
+              <label class="chk-label"><input type="checkbox" id="chk-pool" checked> Hover fork candidate pool</label>
+            </div>
+          </div>
+
+          <div class="svg-wrap" id="tree-svg-wrap"></div>
+
+          <div class="legend">
+            <span class="leg-item"><span class="leg-solid"></span> Initial root (zero policy)</span>
+            <span class="leg-item"><span class="leg-diamond" style="background:var(--fresh-bg);border:1.5px solid var(--fresh);"></span> Fresh (no parent · random draft)</span>
+            <span class="leg-item"><span class="leg-dash"></span> Fork (<strong>? unknown parent</strong> · 50% champ / 50% hall)</span>
+            <span class="leg-item"><span class="leg-prot"></span> Protected (12 rounds, no outside graft/retire)</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--champ-fill);border:1.5px solid var(--champ);"></span> Final champion</span>
+            <span class="leg-item"><span class="leg-diamond" style="background:var(--extend-bg);border:1.5px solid var(--extend);"></span> Extension</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--retire-behind);"></span> Retired: Behind</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--retire-dup);"></span> Retired: Duplicate</span>
+          </div>
+        </div>
+
+        <!-- Reviews Timeline & Detail -->
+        <div class="card">
+          <div class="card-hd">
+            <div>
+              <h2 class="card-title">
+                Review Gates &amp; Restarts
+                <span id="rev-prov" class="prov-badge prov-saved">Saved Report</span>
+              </h2>
+              <p class="card-desc">Click any review gate to inspect extensions, retirements, restarts, and (when available) full standings &amp; challenge margins.</p>
+            </div>
+          </div>
+          <div class="card-bd">
+            <div id="reviews-strip" class="reviews-strip"></div>
+            <div id="review-detail" class="section-gap"></div>
+          </div>
+        </div>
+
+        <!-- Budget Spending Breakdown -->
+        <div class="card">
+          <div class="card-hd">
+            <div>
+              <h2 class="card-title">
+                Evaluation Budget Allocation
+                <span id="spend-prov" class="prov-badge prov-saved">Saved Report</span>
+              </h2>
+              <p class="card-desc">Exact <code>Spending</code> breakdown across screening, confirmation, review, promotion, and final paired test.</p>
+            </div>
+            <span id="spend-total" class="mono" style="font-weight:700;font-size:12.5px;"></span>
+          </div>
+          <div class="card-bd">
+            <div id="spend-bar-wrap"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sticky Inspector -->
+      <aside class="inspector">
+        <div class="card">
+          <div class="card-hd">
+            <div>
+              <h2 class="card-title">Lineage &amp; Policy Inspector</h2>
+              <p class="card-desc">Click any lineage track in the tree or strategy dot.</p>
+            </div>
+          </div>
+          <div class="card-bd" id="inspector-body"></div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- TAB 2: Strategy Development -->
+  <section id="tab-strategy" class="tab-panel" role="tabpanel">
+    <div class="two-col">
+      <div class="card">
+        <div class="card-hd">
+          <div>
+            <h2 class="card-title">
+              Behavioral Space Explorer
+              <span id="scatter-prov" class="prov-badge prov-saved">Saved Report</span>
+            </h2>
+            <p class="card-desc">Real behavior profiles measured over 600 matches against manual controllers (<code>2024/results/tables.txt</code>). Notice specialists explored diverse niches yet remained behind on margin.</p>
+          </div>
+        </div>
+        <div class="toolbar">
+          <label style="color:var(--text-3);font-weight:600;">X:
+            <select id="axis-x" aria-label="X axis metric"></select>
+          </label>
+          <label style="color:var(--text-3);font-weight:600;">Y:
+            <select id="axis-y" aria-label="Y axis metric"></select>
+          </label>
+          <label style="color:var(--text-3);font-weight:600;">Size:
+            <select id="axis-size" aria-label="Bubble size metric"></select>
+          </label>
+          <div class="pill-group" id="scope-filter" style="margin-left:auto;">
+            <button type="button" class="pill-opt active" data-val="seed">Active seed</button>
+            <button type="button" class="pill-opt" data-val="all">All 5 seeds</button>
+          </div>
+        </div>
+        <div class="svg-wrap" id="scatter-svg-wrap"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd">
+          <div>
+            <h2 class="card-title">
+              Strategy Profile Comparison
+              <span id="cmp-prov" class="prov-badge prov-saved">Saved Report</span>
+            </h2>
+            <p class="card-desc">Selected policy vs active champion (vertical tick) and <code>evolve</code> baseline.</p>
+          </div>
+        </div>
+        <div class="card-bd" id="strategy-compare-body"></div>
+      </div>
+    </div>
+
+    <!-- Operator Funnel Card (Real in loaded JSON, Illustrative in demo, schema placeholder in tables.txt mode) -->
+    <div class="card section-gap">
+      <div class="card-hd">
+        <div>
+          <h2 class="card-title">
+            Mutation Operator Development Funnel
+            <span id="op-prov" class="prov-badge prov-saved">Not in tables.txt</span>
+          </h2>
+          <p class="card-desc">The 9 operators from <code>incubation.rs</code>: <code>tried</code> &rarr; <code>finalist</code> (won screen) &rarr; <code>accepted</code> (passed fresh paired confirmation).</p>
+        </div>
+      </div>
+      <div class="card-bd" id="operator-body"></div>
+    </div>
+
+    <!-- Sortable Table -->
+    <div class="card section-gap">
+      <div class="card-hd">
+        <div>
+          <h2 class="card-title">
+            All Measured Strategy Profiles
+            <span id="prof-tbl-prov" class="prov-badge prov-saved">Saved Report</span>
+          </h2>
+          <p class="card-desc">Click any column header to sort, or click a row to inspect and compare.</p>
+        </div>
+        <input type="search" id="profile-search" placeholder="Filter name or tag (e.g. amp, pass, 11/)..." aria-label="Filter strategy profiles" style="min-width:240px;">
+      </div>
+      <div class="table-wrap" style="max-height:430px;overflow-y:auto;">
+        <table id="profiles-table">
+          <thead>
+            <tr>
+              <th class="sortable" data-sort="name">Policy</th>
+              <th>Status / Tags</th>
+              <th class="sortable num" data-sort="margin">Margin</th>
+              <th class="sortable num" data-sort="speaker">Speaker Pts</th>
+              <th class="sortable num" data-sort="auto_speaker">Auto Spk</th>
+              <th class="sortable num" data-sort="ampNotes">Amp Notes</th>
+              <th class="sortable num" data-sort="passToMate">Pass&rarr;Mate</th>
+              <th class="sortable num" data-sort="t_near">t:Near</th>
+              <th class="sortable num" data-sort="t_far">t:Far</th>
+              <th class="sortable num" data-sort="t_defend">t:Def</th>
+              <th class="sortable num" data-sort="t_climb">t:Climb</th>
+              <th class="sortable num" data-sort="fouls">Fouls</th>
+              <th class="sortable num" data-sort="idle">Idle s</th>
+            </tr>
+          </thead>
+          <tbody id="profiles-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: Performance & Cross-Game -->
+  <section id="tab-performance" class="tab-panel" role="tabpanel">
+    <div class="two-col">
+      <div class="card">
+        <div class="card-hd">
+          <div>
+            <h2 class="card-title">
+              2024 Held-Out Margins (Paired by Seed)
+              <span class="prov-badge prov-saved">Saved Report · eval.json</span>
+            </h2>
+            <p class="card-desc">Final champion only, 200 fresh color-swapped pairs (seeds from 3,000,000,000). Bars show 95% t-intervals over 5 training seeds.</p>
+          </div>
+        </div>
+        <div class="svg-wrap" id="forest-svg-wrap"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd">
+          <div>
+            <h2 class="card-title">
+              5&times;5 Head-to-Head Matrix
+              <span class="prov-badge prov-saved">Saved Report · eval.json</span>
+            </h2>
+            <p class="card-desc"><code>incubate</code> (rows) minus <code>evolve</code> (columns). Outlined diagonal = same training seed (<span class="mono">+0.89 &plusmn; 4.52</span>).</p>
+          </div>
+        </div>
+        <div class="card-bd table-wrap" id="heatmap-wrap"></div>
+      </div>
+    </div>
+
+    <div class="card section-gap">
+      <div class="card-hd">
+        <div>
+          <h2 class="card-title">
+            Cross-Game Completed Summary (16,000 calls per run)
+            <span class="prov-badge prov-saved">Saved Reports · 2024 / 2026 / Dunk</span>
+          </h2>
+          <p class="card-desc">Reduced two-arm protocol (<code>evolve(100,16,8)</code> vs <code>Config::matching(100,16,8)</code>, seeds 11–55). None showed a statistically separated gain against fixed manual controllers.</p>
+        </div>
+      </div>
+      <div class="card-bd">
+        <div class="two-col-eq">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Game</th>
+                  <th class="num">evolve</th>
+                  <th class="num">incubate</th>
+                  <th class="num">Diff (95% CI)</th>
+                  <th>Winner Origins</th>
+                  <th class="num">Final Test Won</th>
+                </tr>
+              </thead>
+              <tbody id="cross-game-tbody"></tbody>
+            </table>
+          </div>
+          <div class="svg-wrap" id="cross-game-svg-wrap"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="callout-grid section-gap" id="findings-grid"></div>
+  </section>
+
+  <!-- TAB 4: Schema & Provenance -->
+  <section id="tab-schema" class="tab-panel" role="tabpanel">
+    <div class="card">
+      <div class="card-hd">
+        <div>
+          <h2 class="card-title">
+            Field Availability &amp; Parentage Audit
+            <span class="prov-badge prov-unknown">Critical: parent_id absent</span>
+          </h2>
+          <p class="card-desc">Exact alignment between <code>simulation-results/discovery/incubation/core/src/discovery/incubation.rs</code> and what is loaded in this static HTML prototype.</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Schema Field / Concept</th>
+              <th>Type</th>
+              <th>In <code>tables.txt</code> / <code>eval.json</code>?</th>
+              <th>Notes / How Handled Here</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="mono">LineageRecord.origin</td>
+              <td class="mono">Initial | Fresh | Fork</td>
+              <td><span class="prov-badge prov-saved">Saved</span></td>
+              <td>Exact origin class for all 33 lineages across 2024 seeds 11–55.</td>
+            </tr>
+            <tr>
+              <td class="mono">Fork parent_id / donor_id</td>
+              <td class="mono">&mdash; (absent)</td>
+              <td><span class="prov-badge prov-unknown">Not in schema</span></td>
+              <td><code>spawn()</code> picks 50% incumbent champion or 50% <code>hall</code> policy, then discards the reference. Drawn with dashed amber <code>?</code> edge and hoverable eligible prior pool.</td>
+            </tr>
+            <tr>
+              <td class="mono">Graft donor_id</td>
+              <td class="mono">&mdash; (absent)</td>
+              <td><span class="prov-badge prov-unknown">Not in schema</span></td>
+              <td>Protected lineages graft only from own <code>trail</code>; mature lineages may graft from peers or <code>hall</code>. Individual grafts are not logged.</td>
+            </tr>
+            <tr>
+              <td class="mono">Spending</td>
+              <td class="mono">{screen,confirm,review,promote,finish}</td>
+              <td><span class="prov-badge prov-saved">Saved</span></td>
+              <td>Exact call counts summing to 16,000 for all five 2024 runs.</td>
+            </tr>
+            <tr>
+              <td class="mono">LineageRecord.born_at / retired_at / retirement</td>
+              <td class="mono">usize / Option&lt;usize&gt; / Option&lt;Retirement&gt;</td>
+              <td><span class="prov-badge prov-saved">Saved</span></td>
+              <td>Exact birth &amp; retirement call timestamps. All 22 retirements in 2024 were <code>Behind</code> (0 <code>Duplicate</code>).</td>
+            </tr>
+            <tr>
+              <td class="mono">Review.extended / retired / born</td>
+              <td class="mono">Vec&lt;usize&gt; / Option&lt;usize&gt;</td>
+              <td><span class="prov-badge prov-saved">Saved</span></td>
+              <td>Exact per-review decisions. Exact <code>Review.at</code> for non-retiring reviews is only in <code>*.report.json</code> (shown as dashed ~6-rd cadence).</td>
+            </tr>
+            <tr>
+              <td class="mono">Review.standings[]</td>
+              <td class="mono">Vec&lt;Standing&gt;</td>
+              <td><span class="prov-badge prov-illus">Report JSON / Demo</span></td>
+              <td>Contains <code>margin</code>, <code>versus_champion</code>, <code>progress</code>, <code>preference_distance</code>. Visible via <em>Illustrative Demo</em> or local file load.</td>
+            </tr>
+            <tr>
+              <td class="mono">Challenge.by_opponent</td>
+              <td class="mono">[f64; 4]</td>
+              <td><span class="prov-badge prov-illus">Report JSON / Demo</span></td>
+              <td>Paired gain vs champion, peers, history, history. Visible via <em>Illustrative Demo</em> or local file load.</td>
+            </tr>
+            <tr>
+              <td class="mono">LineageRecord.operators[]</td>
+              <td class="mono">Vec&lt;OperatorCount&gt;</td>
+              <td><span class="prov-badge prov-illus">Report JSON / Demo</span></td>
+              <td>Counts <code>tried</code>, <code>finalist</code>, <code>accepted</code> for the 9 operators. Visible via <em>Illustrative Demo</em> or local file load.</td>
+            </tr>
+            <tr>
+              <td class="mono">champion_lineage / final_challenge.lineage</td>
+              <td class="mono">Option&lt;usize&gt;</td>
+              <td><span class="prov-badge prov-saved">Saved</span></td>
+              <td><code>None</code> (<code>null</code>) means an earlier champion or non-lineage entrant (e.g., Seed 55 <code>final_challenge.lineage: null</code>).</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card section-gap">
+      <div class="card-hd">
+        <div>
+          <h2 class="card-title">Exact Rust Schema Reference</h2>
+          <p class="card-desc">From <code>simulation-results/discovery/incubation/core/src/discovery/incubation.rs</code>.</p>
+        </div>
+      </div>
+      <div class="card-bd">
+        <div class="schema-grid">
+          <div class="schema-card">
+            <h4>Report <span class="prov-badge prov-saved">Top-level</span></h4>
+            <pre>pub struct Report {
+  pub seed: u32,
+  pub config: Config,
+  pub spending: Spending,
+  pub reviews: Vec&lt;Review&gt;,
+  pub final_challenge: Challenge,
+  pub champion_lineage: Option&lt;usize&gt;,
+  pub lineages: Vec&lt;LineageRecord&gt;,
+}</pre>
+          </div>
+          <div class="schema-card">
+            <h4>LineageRecord <span class="prov-badge prov-unknown">No parent_id</span></h4>
+            <pre>pub struct LineageRecord {
+  pub id: usize,
+  pub origin: Origin, // Initial|Fresh|Fork
+  pub born_at: usize,
+  pub retired_at: Option&lt;usize&gt;,
+  pub retirement: Option&lt;Retirement&gt;,
+  pub rounds: usize,
+  pub accepted: usize,
+  pub extensions_used: usize,
+  pub promotions: usize,
+  pub step_size: f64,
+  pub operators: Vec&lt;OperatorCount&gt;,
+  pub founder: Policy,
+  pub elite: Policy,
+}</pre>
+          </div>
+          <div class="schema-card">
+            <h4>Review &amp; Standing <span class="prov-badge prov-saved">Per ~6 rounds</span></h4>
+            <pre>pub struct Review {
+  pub at: usize,
+  pub standings: Vec&lt;Standing&gt;,
+  pub challenge: Option&lt;Challenge&gt;,
+  pub extended: Vec&lt;usize&gt;,
+  pub retired: Option&lt;usize&gt;,
+  pub born: Option&lt;usize&gt;,
+}
+pub struct Standing {
+  pub lineage: usize, pub rounds: usize,
+  pub protected: bool, pub margin: f64,
+  pub versus_champion: f64,
+  pub versus_champion_se: f64,
+  pub progress: f64, pub progress_se: f64,
+  pub preference_distance: f64,
+}</pre>
+          </div>
+          <div class="schema-card">
+            <h4>Config (matching 100, 16, 8) <span class="prov-badge prov-saved">check.json</span></h4>
+            <pre>{
+  "evaluations": 16000,
+  "lineages": 4,
+  "protected_rounds": 12,
+  "review_every": 6,
+  "extensions": 2,
+  "children": 12,
+  "screen_pairs": 4,
+  "survivors": 4,
+  "confirm_pairs": 12,
+  "review_pairs": 16,
+  "promote_pairs": 32,
+  "confirm_z": 1.0,
+  "promote_z": 1.28
+}</pre>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card section-gap">
+      <div class="card-hd">
+        <div>
+          <h2 class="card-title">Data Provenance Manifest</h2>
+          <p class="card-desc">Only targeted light reads were used. No live foundation directory, no large JSON parsing, no external network calls.</p>
+        </div>
+      </div>
+      <div class="card-bd">
+        <div class="callout-grid">
+          <div class="callout">
+            <h4>Schema &amp; Design</h4>
+            <p class="mono" style="font-size:11px;line-height:1.6;">
+              simulation-results/discovery/incubation/core/src/discovery/incubation.rs<br>
+              simulation-results/discovery/incubation/core/src/discovery.rs<br>
+              simulation-results/discovery/incubation/core/DESIGN.md<br>
+              simulation-results/discovery/incubation/core/README.md
+            </p>
+          </div>
+          <div class="callout">
+            <h4>Completed Small Saved Reports</h4>
+            <p class="mono" style="font-size:11px;line-height:1.6;">
+              .../incubation/2024/results/tables.txt (11.8 KB)<br>
+              .../incubation/2024/results/eval.json (2.7 KB)<br>
+              .../incubation/2024/results/evolve-11.meta.json (114 B)<br>
+              .../incubation/2024/results/incubate-11.meta.json (185 B)<br>
+              .../incubation/dunk/evidence/check.json (314 B)
+            </p>
+          </div>
+          <div class="callout">
+            <h4>Cross-Game Markdown Summaries</h4>
+            <p class="mono" style="font-size:11px;line-height:1.6;">
+              .../incubation/2024/RESULTS.md<br>
+              .../incubation/2026/RESULTS.md<br>
+              .../incubation/dunk/RESULTS.md
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <span>Self-contained static HTML prototype &middot; <code>research/parallel/visualization/index.html</code> &middot; Zero external dependencies</span>
+  <span>Illustrative data is isolated &amp; visibly labeled &middot; Unknown <code>Fork</code> parentage is never inferred</span>
+</footer>
+
+<div id="tooltip" class="tooltip" role="tooltip"></div>
+
+<script>
+(() => {
+  "use strict";
+
+  // ---------------------------------------------------------------------------
+  // 1. REAL SAVED DATA (verbatim from simulation-results/discovery/incubation)
+  // ---------------------------------------------------------------------------
+  const DEFAULT_CONFIG = {
+    evaluations: 16000, lineages: 4, protected_rounds: 12, review_every: 6,
+    extensions: 2, children: 12, screen_pairs: 4, survivors: 4,
+    confirm_pairs: 12, review_pairs: 16, promote_pairs: 32,
+    confirm_z: 1.0, promote_z: 1.28
+  }; // from dunk/evidence/check.json (Config::matching(100, 16, 8))
+
+  const OPERATORS = [
+    "AllRows", "SomeRows", "OneRow", "OneWeight",
+    "Contrast", "Switch", "Column", "Graft", "Momentum"
+  ];
+
+  // From 2024/results/eval.json (200 fresh swapped pairs, test_first_seed: 3000000000)
+  const EVAL_2024 = {
+    pairs: 200,
+    test_first_seed: 3000000000,
+    seeds: [11, 22, 33, 44, 55],
+    primary: {
+      label: "Primary (mean: cycle, relay, guard)",
+      evolve: { mean: -23.701, half95: 7.000, by_seed: [-22.165, -33.032, -18.708, -24.412, -20.190] },
+      incubate: { mean: -19.916, half95: 8.917, by_seed: [-15.521, -12.033, -30.388, -18.208, -23.429] },
+      diff: { mean: 3.786, half95: 15.190, by_seed: [6.644, 20.998, -11.680, 6.204, -3.239] }
+    },
+    cycle: {
+      label: "cycle",
+      evolve: { mean: -32.961, half95: 2.751, by_seed: [-31.780, -36.128, -34.138, -32.335, -30.423] },
+      incubate: { mean: -30.097, half95: 5.794, by_seed: [-31.813, -27.568, -32.900, -23.273, -34.930] },
+      diff: { mean: 2.864, half95: 7.245, by_seed: [-0.033, 8.560, 1.238, 9.063, -4.508] }
+    },
+    relay: {
+      label: "relay",
+      evolve: { mean: -20.317, half95: 19.030, by_seed: [-17.505, -42.658, -1.445, -26.175, -13.803] },
+      incubate: { mean: -14.282, half95: 22.551, by_seed: [1.380, 3.978, -40.610, -21.173, -14.983] },
+      diff: { mean: 6.036, half95: 38.813, by_seed: [18.885, 46.635, -39.165, 5.003, -1.180] }
+    },
+    guard: {
+      label: "guard",
+      evolve: { mean: -17.826, half95: 3.148, by_seed: [-17.210, -20.310, -20.540, -14.725, -16.345] },
+      incubate: { mean: -15.369, half95: 5.042, by_seed: [-16.130, -12.510, -17.653, -10.178, -20.375] },
+      diff: { mean: 2.457, half95: 5.450, by_seed: [1.080, 7.800, 2.888, 4.548, -4.030] }
+    },
+    zero: {
+      label: "zero (untrained)",
+      evolve: { mean: 79.933, half95: 4.584, by_seed: [82.528, 76.865, 76.653, 85.018, 78.603] },
+      incubate: { mean: 78.196, half95: 1.675, by_seed: [78.283, 77.050, 76.893, 80.235, 78.520] },
+      diff: { mean: -1.737, half95: 3.159, by_seed: [-4.245, 0.185, 0.240, -4.783, -0.083] }
+    },
+    head_to_head: {
+      matrix: [
+        [-1.5, 1.82, 1.02, -0.465, -2.63],
+        [2.42, 4.8125, 3.57, 2.85, -0.325],
+        [-2.36, 2.0525, -0.2075, -4.7, -4.245],
+        [5.65, 7.5375, 7.7375, 4.575, 4.8075],
+        [-1.25, 2.17, 0.0075, -1.97, -3.2475]
+      ],
+      by_incubate_seed: [-0.351, 2.6655, -1.892, 6.0615, -0.858],
+      by_evolve_seed: [0.592, 3.6785, 2.4255, 0.058, -1.128],
+      same_seed_mean: 0.8865,
+      same_seed_half95: 4.519
+    }
+  };
+
+  // Cross-game completed reports (2024/RESULTS.md, 2026/RESULTS.md, dunk/RESULTS.md)
+  const CROSS_GAME = [
+    {
+      game: "2024 (Crescendo)", source: "2024/RESULTS.md",
+      evolve: -23.7, evolve_ci: 7.0, incubate: -19.9, incubate_ci: 8.9,
+      diff: 3.8, diff_ci: 15.2,
+      origins: "5 Initial", final_won: "1 / 5",
+      by_seed: [6.6, 21.0, -11.7, 6.2, -3.2]
+    },
+    {
+      game: "2026 (Blind)", source: "2026/RESULTS.md",
+      evolve: -107.5, evolve_ci: 59.5, incubate: -104.6, incubate_ci: 73.4,
+      diff: 3.0, diff_ci: 62.1,
+      origins: "2 Initial, 2 Fresh, 1 Fork", final_won: "2 / 5",
+      by_seed: [32.6, 45.9, -42.7, 38.8, -59.6]
+    },
+    {
+      game: "DunkTank", source: "dunk/RESULTS.md",
+      evolve: -119.6, evolve_ci: null, incubate: -139.8, incubate_ci: null,
+      diff: -20.2, diff_ci: 35.4,
+      origins: "2 Initial, 2 Fork, 1 Fresh", final_won: "1 / 5",
+      by_seed: [-15.7, -64.2, -29.6, 3.9, 4.7]
+    }
+  ];
+
+  // Raw tables.txt profiles (verbatim 33 pipe-separated columns)
+  const RAW_PROFILES = `
+zero||-110.178|0.4|0.1|0.8|16.8|2.2|0.1|6.0|1.7|1.0|5.5|0.6|1.4|0.03|0.04|0.01|0.01|0.10|0.10|0.43|0.05|0.07|0.497|3.518|5.318|0.938|0.785|0.027|0.18|2.14|4.968
+evolve-11||-22.672|0.0|0.0|0.4|35.5|0.9|0.0|6.0|0.0|0.2|65.5|0.0|0.0|0.47|0.00|0.00|0.00|0.01|0.00|0.00|0.12|0.38|0|0|0|0|0.2|0|0|0.278|1.107
+incubate-11||-15.723|0.0|0.0|0.0|37.7|0.8|0.0|6.0|0.0|0.2|62.6|0.0|0.0|0.45|0.00|0.00|0.00|0.00|0.00|0.00|0.14|0.39|0|0|0|0|0|0|0|0.14|2.43
+incubate-11/lineage-0*||-15.723|0.0|0.0|0.0|37.7|0.8|0.0|6.0|0.0|0.2|62.6|0.0|0.0|0.45|0.00|0.00|0.00|0.00|0.00|0.00|0.14|0.39|0|0|0|0|0|0|0|0.14|2.43
+incubate-11/lineage-1|Behind|-60.932|0.0|0.0|0.0|28.1|2.8|1.1|6.0|4.4|0.5|17.7|2.1|0.0|0.17|0.00|0.00|0.00|0.00|0.00|0.70|0.12|0.00|0|0|0|0|0|0|0|0.162|6.753
+incubate-11/lineage-2|Behind|-70.517|1.5|9.6|5.6|8.4|1.3|0.0|6.0|0.0|0.2|32.7|0.0|0.0|0.00|0.32|0.06|0.01|0.00|0.14|0.05|0.09|0.27|0.562|0.832|2.607|1.193|4.238|1.915|1.39|0.26|7.365
+incubate-11/lineage-3|Behind|-88.95|0.2|0.1|0.0|27.5|2.3|0.0|6.0|0.0|1.2|3.5|0.0|0.1|0.06|0.00|0.00|0.01|0.08|0.02|0.01|0.10|0.02|0.76|1.847|3.7|0.747|0.157|0.01|0.045|0.487|28.935
+incubate-11/lineage-4|Behind|-69.827|0.0|0.0|0.0|38.5|1.5|0.0|6.0|0.0|2.8|7.4|0.0|0.0|0.08|0.00|0.00|0.00|0.00|0.00|0.00|0.08|0.00|0|0|0.005|0.005|0|0|0|0.125|11.354
+incubate-11/lineage-5||-23.462|0.0|0.0|0.0|33.5|0.8|0.0|6.0|0.0|0.2|62.8|0.0|0.0|0.38|0.07|0.00|0.00|0.01|0.01|0.00|0.14|0.36|0|0|0|0|0|0|0|0.18|1.505
+incubate-11/lineage-6|Behind|-102.082|0.0|0.0|0.0|0.5|1.7|0.0|5.9|0.0|0.2|45.9|0.0|0.0|0.38|0.00|0.00|0.03|0.00|0.00|0.00|0.00|0.48|0|8.547|9.618|0|0|0|0|0.1|2.345
+evolve-22||-33.623|0.0|0.0|0.0|32.9|1.0|0.0|6.0|0.1|0.3|63.2|0.0|0.0|0.46|0.01|0.00|0.00|0.00|0.00|0.01|0.07|0.42|0.002|0.055|0.332|0.028|0.023|0|0|0.148|4.205
+incubate-22||-12.058|0.0|0.0|0.0|34.0|0.9|0.0|6.0|0.0|0.2|67.2|0.0|0.0|0.48|0.00|0.00|0.00|0.00|0.01|0.00|0.14|0.38|0.002|0|0.002|0|0|0|0|0.24|4.833
+incubate-22/lineage-0||-11.878|0.0|0.0|0.0|33.6|1.1|0.0|6.0|0.0|0.2|67.1|0.0|0.0|0.48|0.00|0.00|0.00|0.00|0.01|0.00|0.13|0.38|0.002|0|0.002|0|0|0|0|0.237|4.41
+incubate-22/lineage-1|Behind|-44.16|0.2|0.8|0.0|36.3|1.5|0.0|6.0|0.0|0.2|51.5|0.0|0.0|0.00|0.46|0.01|0.00|0.00|0.00|0.00|0.06|0.46|0|0|0|0|0.198|0.162|0.08|0.288|3.198
+incubate-22/lineage-2|Behind|-58.342|0.0|0.0|0.0|28.6|1.5|0.0|6.0|0.0|0.2|48.9|0.0|0.0|0.48|0.00|0.00|0.00|0.00|0.00|0.00|0.02|0.47|0|0|0|0|0|0|0|0.173|3.033
+incubate-22/lineage-3|Behind|-141.352|0.0|0.0|0.0|0.0|0.6|0.0|6.0|0.0|0.0|0.0|0.0|0.0|0.00|0.00|0.00|0.00|0.00|0.00|0.00|0.00|0.00|0|0|0|0|0|0|0|0|0
+incubate-22/lineage-4|Behind|-47.485|0.0|0.0|0.0|26.9|0.7|0.0|6.0|0.0|0.2|57.9|0.0|0.0|0.50|0.00|0.00|0.00|0.03|0.00|0.00|0.11|0.35|0|0|0|0|0|0|0|0.257|4.945
+incubate-22/lineage-5||-34.343|0.0|0.0|0.0|37.1|1.2|0.0|6.0|0.0|0.5|47.5|0.0|6.9|0.40|0.00|0.00|0.00|0.00|0.00|0.00|0.10|0.33|0|0|0|0|0|0|0|0.118|1.354
+evolve-33||-19.255|0.0|0.0|0.0|34.5|0.8|0.0|6.0|0.0|0.2|64.0|0.0|0.0|0.45|0.00|0.00|0.00|0.01|0.00|0.01|0.13|0.38|0|0|0|0|0|0|0|0.207|1.392
+incubate-33||-30.765|0.0|0.0|0.0|36.4|1.0|0.0|6.0|0.0|0.2|62.9|0.0|0.0|0.47|0.00|0.00|0.00|0.00|0.00|0.00|0.06|0.45|0|0|0|0|0|0|0|0.145|1.816
+incubate-33/lineage-0||-33.503|0.0|0.0|0.0|35.8|1.3|0.0|6.0|0.0|0.2|61.9|0.0|0.0|0.47|0.00|0.00|0.00|0.00|0.00|0.00|0.05|0.46|0|0|0|0|0|0|0|0.108|2.025
+incubate-33/lineage-1|Behind|-78.368|0.0|0.0|0.0|30.2|1.3|0.0|6.0|0.0|0.0|16.3|0.0|0.0|0.11|0.00|0.00|0.00|0.00|0.00|0.00|0.13|0.00|0|0|0|0|0|0|0|0.122|1.05
+incubate-33/lineage-2|Behind|-43.187|0.0|0.0|0.0|33.7|1.7|0.0|6.0|0.0|0.2|56.2|0.0|0.0|0.45|0.01|0.00|0.00|0.02|0.04|0.00|0.03|0.44|0|0|0|0|0|0|0|0.427|4.19
+incubate-33/lineage-3|Behind|-95.305|0.0|0.0|0.0|35.8|2.9|0.0|6.0|1.9|1.1|0.0|0.9|0.0|0.01|0.04|0.00|0.00|0.35|0.00|0.54|0.04|0.00|0.05|0.055|0.182|0.075|0|0|0|6.952|1.04
+incubate-33/lineage-4||-41.727|1.4|3.1|0.0|30.8|1.4|0.0|6.0|0.0|0.2|56.4|0.0|0.0|0.45|0.01|0.05|0.00|0.00|0.01|0.00|0.04|0.43|0|0|0|0|1.423|0.613|0.458|0.127|4.738
+incubate-33/lineage-5|Behind|-123.105|0.0|0.0|0.0|8.3|1.9|0.0|6.0|0.0|1.0|0.0|0.0|1.9|0.00|0.02|0.00|0.00|0.00|0.03|0.00|0.00|0.07|0|0.475|0.91|0|0|0|0|0.118|54.38
+incubate-33/lineage-6|Behind|-88.578|0.0|0.0|0.0|25.6|1.2|0.0|6.0|0.0|0.4|17.9|0.0|2.7|0.00|0.20|0.00|0.01|0.00|0.33|0.10|0.06|0.19|0.508|2.43|4.583|1.047|0|0|0|0.458|7.459
+evolve-44||-25.003|9.8|18.8|0.1|37.4|0.9|0.0|6.0|0.0|0.5|33.4|0.0|0.0|0.29|0.00|0.18|0.00|0.00|0.00|0.01|0.09|0.40|0.002|0.005|0.018|0.012|9.82|3.753|3.2|0.262|1.232
+incubate-44||-18.637|0.0|0.0|0.0|38.8|1.2|0.0|6.0|0.0|0.3|52.5|0.0|9.6|0.37|0.03|0.00|0.00|0.00|0.01|0.00|0.11|0.33|0|0|0|0|0.015|0.003|0.003|0.17|4.164
+incubate-44/lineage-0*||-18.637|0.0|0.0|0.0|38.8|1.2|0.0|6.0|0.0|0.3|52.5|0.0|9.6|0.37|0.03|0.00|0.00|0.00|0.01|0.00|0.11|0.33|0|0|0|0|0.015|0.003|0.003|0.17|4.164
+incubate-44/lineage-1|Behind|-44.925|0.0|0.0|0.0|35.2|1.5|0.0|6.0|0.0|0.2|52.1|0.0|0.0|0.47|0.00|0.00|0.00|0.00|0.00|0.00|0.04|0.47|0|0|0|0|0|0|0|0.12|5.277
+incubate-44/lineage-2|Behind|-16.68|0.0|0.0|0.0|35.5|0.8|0.0|6.0|0.0|0.2|65.7|0.0|0.0|0.46|0.00|0.00|0.00|0.00|0.00|0.00|0.11|0.40|0|0|0|0|0|0|0|0.207|3.473
+incubate-44/lineage-3|Behind|-74.902|0.0|0.0|0.0|38.9|2.0|0.0|6.0|4.8|0.8|4.9|1.4|0.1|0.00|0.07|0.00|0.00|0.23|0.28|0.33|0.08|0.00|0.02|0.16|0.25|0.07|0|0|0|2.375|0.387
+incubate-44/lineage-4||-23.443|0.0|0.0|0.0|34.6|1.4|0.0|6.0|0.0|0.3|54.7|0.0|9.7|0.41|0.00|0.00|0.00|0.00|0.00|0.00|0.11|0.34|0|0|0|0|0|0|0|0.157|6.01
+evolve-55||-20.658|0.0|0.0|0.0|37.6|1.2|0.0|6.0|0.0|0.3|64.7|0.0|0.0|0.45|0.00|0.00|0.00|0.02|0.01|0.00|0.13|0.37|0|0|0|0|0|0|0|0.512|1.074
+incubate-55||-23.898|0.0|0.0|0.0|34.5|1.3|0.0|6.0|0.0|1.4|64.0|0.0|0.0|0.47|0.00|0.00|0.00|0.00|0.00|0.01|0.12|0.37|0|0|0|0|0|0|0|0.15|5.814
+incubate-55/lineage-0||-28.428|0.0|0.0|0.0|34.5|1.3|0.0|6.0|0.0|1.5|62.8|0.0|0.0|0.47|0.00|0.00|0.00|0.00|0.00|0.01|0.11|0.39|0|0|0|0|0|0|0|0.172|5.647
+incubate-55/lineage-1|Behind|-115.23|0.0|0.0|0.0|14.5|7.1|0.0|6.0|0.0|0.1|0.4|0.0|0.0|0.02|0.00|0.00|0.00|0.52|0.00|0.00|0.01|0.00|0|0|0|0|0|0|0|5.508|3.952
+incubate-55/lineage-2|Behind|-26.012|0.0|0.0|0.0|33.8|0.8|0.0|6.0|0.0|0.2|63.4|0.0|0.0|0.48|0.00|0.00|0.00|0.00|0.00|0.00|0.11|0.40|0|0|0|0|0|0|0|0.122|2.873
+incubate-55/lineage-3|Behind|-34.255|0.0|0.7|0.7|32.3|0.9|0.0|6.0|0.0|0.2|58.0|0.0|0.0|0.26|0.22|0.00|0.01|0.00|0.00|0.00|0.11|0.39|0.485|0.22|1.638|0.518|0.365|0.13|0.13|0.17|2.314
+incubate-55/lineage-4|Behind|-39.333|0.0|0.0|0.0|34.3|1.6|0.0|6.0|0.0|0.3|57.9|0.0|0.0|0.47|0.00|0.00|0.00|0.00|0.00|0.00|0.03|0.44|0.015|0.035|0.05|0|0|0|0|0.125|5.381
+incubate-55/lineage-5|Behind|-79.897|23.4|9.6|8.4|5.3|1.0|0.0|6.0|0.0|0.2|3.0|0.0|0.0|0.10|0.00|0.37|0.00|0.00|0.07|0.01|0.06|0.36|0.238|0.422|1.133|0.457|27.608|1.92|7.455|0.307|3.801
+incubate-55/lineage-6||-27.097|0.0|0.0|0.0|33.4|0.6|0.0|6.0|0.0|0.2|62.9|0.0|0.0|0.46|0.01|0.00|0.00|0.01|0.00|0.00|0.09|0.41|0|0.002|0.003|0.002|0|0|0|0.328|4.536
+`.trim();
+
+  const PROFILES = RAW_PROFILES.split("\n").map(line => {
+    const c = line.split("|");
+    const n = i => parseFloat(c[i]);
+    const name = c[0];
+    const seedMatch = name.match(/(?:evolve|incubate)-(\d+)/);
+    const linMatch = name.match(/lineage-(\d+)/);
+    return {
+      name,
+      retired: c[1] || null,
+      seed: seedMatch ? parseInt(seedMatch[1], 10) : null,
+      lineage: linMatch ? parseInt(linMatch[1], 10) : null,
+      isChampion: name.startsWith("incubate-") && !linMatch,
+      isEvolve: name.startsWith("evolve-"),
+      isZero: name === "zero",
+      isEliteChamp: name.endsWith("*"),
+      margin: n(2), amp: n(3), amplified: n(4), auto_amp: n(5), auto_speaker: n(6),
+      fouls_won: n(7), harmony: n(8), leave: n(9), onstage: n(10), park: n(11),
+      speaker: n(12), spotlit: n(13), trap: n(14),
+      t_near: n(15), t_far: n(16), t_amp: n(17), t_pass: n(18), t_defend: n(19),
+      t_block: n(20), t_climb: n(21), t_pick: n(22), t_source: n(23),
+      passSelf: n(24), passToOpp: n(25), passThrown: n(26), passToMate: n(27),
+      ampNotes: n(28), ampScored: n(29), windows: n(30), fouls: n(31), idle: n(32)
+    };
+  });
+
+  const PROFILE_MAP = new Map(PROFILES.map(p => [p.name.replace(/\*$/, ""), p]));
+
+  function getLineageProfile(seed, id) {
+    return PROFILE_MAP.get(`incubate-${seed}/lineage-${id}`) || null;
+  }
+
+  // Completed 2024 runs from 2024/results/tables.txt
+  const RUNS = {
+    "2024-11": {
+      provenance: "saved",
+      label: "2024 · Seed 11",
+      sourceLabel: "2024/results/tables.txt + eval.json",
+      seed: 11,
+      config: DEFAULT_CONFIG,
+      spending: { screen: 10624, confirm: 3984, review: 912, promote: 256, finish: 224 },
+      challenges: 4, challenges_won: 2,
+      final_challenge: { lineage: 0, gain: 2.2, se: 1.0, by_opponent: null, accepted: true },
+      champion_lineage: 0,
+      eval_primary: { evolve: -22.165, incubate: -15.521, diff: 6.644 },
+      evolve_accepted: 18,
+      reviews: [
+        { idx: 1, at: null, extended: [], retired: null, born: null },
+        { idx: 2, at: 4640, extended: [1, 3], retired: 2, born: 4 },
+        { idx: 3, at: 6864, extended: [1], retired: 3, born: 5 },
+        { idx: 4, at: 9104, extended: [], retired: 4, born: 6 },
+        { idx: 5, at: 11328, extended: [5], retired: 1, born: null },
+        { idx: 6, at: 13024, extended: [5], retired: 6, born: null },
+        { idx: 7, at: null, extended: [], retired: null, born: null },
+        { idx: 8, at: null, extended: [], retired: null, born: null }
+      ],
+      lineages: [
+        { id: 0, origin: "Initial", born_at: 0, retired_at: null, retirement: null, rounds: 50, accepted: 11, extensions_used: 0, promotions: 2 },
+        { id: 1, origin: "Fresh", born_at: 0, retired_at: 11328, retirement: "Behind", rounds: 30, accepted: 14, extensions_used: 2, promotions: 0 },
+        { id: 2, origin: "Fork", born_at: 0, retired_at: 4640, retirement: "Behind", rounds: 12, accepted: 6, extensions_used: 0, promotions: 1 },
+        { id: 3, origin: "Fresh", born_at: 0, retired_at: 6864, retirement: "Behind", rounds: 18, accepted: 6, extensions_used: 1, promotions: 0 },
+        { id: 4, origin: "Fork", born_at: 4640, retired_at: 9104, retirement: "Behind", rounds: 12, accepted: 6, extensions_used: 0, promotions: 0 },
+        { id: 5, origin: "Fresh", born_at: 6864, retired_at: null, retirement: null, rounds: 32, accepted: 13, extensions_used: 2, promotions: 0 },
+        { id: 6, origin: "Fork", born_at: 9104, retired_at: 13024, retirement: "Behind", rounds: 12, accepted: 1, extensions_used: 0, promotions: 0 }
+      ]
+    },
+    "2024-22": {
+      provenance: "saved",
+      label: "2024 · Seed 22",
+      sourceLabel: "2024/results/tables.txt + eval.json",
+      seed: 22,
+      config: DEFAULT_CONFIG,
+      spending: { screen: 10496, confirm: 3936, review: 928, promote: 384, finish: 256 },
+      challenges: 6, challenges_won: 3,
+      final_challenge: { lineage: 0, gain: -0.6, se: 0.7, by_opponent: null, accepted: false },
+      champion_lineage: 0,
+      eval_primary: { evolve: -33.032, incubate: -12.033, diff: 20.998 },
+      reviews: [
+        { idx: 1, at: null, extended: [], retired: null, born: null },
+        { idx: 2, at: 4640, extended: [1, 2], retired: 3, born: 4 },
+        { idx: 3, at: null, extended: [1, 2], retired: null, born: null },
+        { idx: 4, at: 9248, extended: [4], retired: 2, born: 5 },
+        { idx: 5, at: 11552, extended: [], retired: 4, born: null },
+        { idx: 6, at: 13248, extended: [5], retired: 1, born: null },
+        { idx: 7, at: null, extended: [], retired: null, born: null },
+        { idx: 8, at: null, extended: [], retired: null, born: null }
+      ],
+      lineages: [
+        { id: 0, origin: "Initial", born_at: 0, retired_at: null, retirement: null, rounds: 49, accepted: 10, extensions_used: 0, promotions: 3 },
+        { id: 1, origin: "Fresh", born_at: 0, retired_at: 13248, retirement: "Behind", rounds: 36, accepted: 13, extensions_used: 2, promotions: 0 },
+        { id: 2, origin: "Fork", born_at: 0, retired_at: 9248, retirement: "Behind", rounds: 24, accepted: 10, extensions_used: 2, promotions: 0 },
+        { id: 3, origin: "Fresh", born_at: 0, retired_at: 4640, retirement: "Behind", rounds: 12, accepted: 7, extensions_used: 0, promotions: 0 },
+        { id: 4, origin: "Fork", born_at: 4640, retired_at: 11552, retirement: "Behind", rounds: 18, accepted: 5, extensions_used: 1, promotions: 0 },
+        { id: 5, origin: "Fresh", born_at: 9248, retired_at: null, retirement: null, rounds: 25, accepted: 10, extensions_used: 1, promotions: 0 }
+      ]
+    },
+    "2024-33": {
+      provenance: "saved",
+      label: "2024 · Seed 33",
+      sourceLabel: "2024/results/tables.txt + eval.json",
+      seed: 33,
+      config: DEFAULT_CONFIG,
+      spending: { screen: 10624, confirm: 3984, review: 928, promote: 256, finish: 208 },
+      challenges: 4, challenges_won: 3,
+      final_challenge: { lineage: 0, gain: 0.2, se: 0.9, by_opponent: null, accepted: false },
+      champion_lineage: 0,
+      eval_primary: { evolve: -18.708, incubate: -30.388, diff: -11.680 },
+      reviews: [
+        { idx: 1, at: null, extended: [], retired: null, born: null },
+        { idx: 2, at: 4624, extended: [2, 3], retired: 1, born: 4 },
+        { idx: 3, at: 6928, extended: [2], retired: 3, born: 5 },
+        { idx: 4, at: 9248, extended: [4], retired: 2, born: 6 },
+        { idx: 5, at: 11504, extended: [], retired: 5, born: null },
+        { idx: 6, at: 13200, extended: [4], retired: 6, born: null },
+        { idx: 7, at: null, extended: [], retired: null, born: null },
+        { idx: 8, at: null, extended: [], retired: null, born: null }
+      ],
+      lineages: [
+        { id: 0, origin: "Initial", born_at: 0, retired_at: null, retirement: null, rounds: 50, accepted: 10, extensions_used: 0, promotions: 3 },
+        { id: 1, origin: "Fresh", born_at: 0, retired_at: 4624, retirement: "Behind", rounds: 12, accepted: 6, extensions_used: 0, promotions: 0 },
+        { id: 2, origin: "Fork", born_at: 0, retired_at: 9248, retirement: "Behind", rounds: 24, accepted: 11, extensions_used: 2, promotions: 0 },
+        { id: 3, origin: "Fresh", born_at: 0, retired_at: 6928, retirement: "Behind", rounds: 18, accepted: 4, extensions_used: 1, promotions: 0 },
+        { id: 4, origin: "Fork", born_at: 4624, retired_at: null, retirement: null, rounds: 38, accepted: 13, extensions_used: 2, promotions: 0 },
+        { id: 5, origin: "Fresh", born_at: 6928, retired_at: 11504, retirement: "Behind", rounds: 12, accepted: 4, extensions_used: 0, promotions: 0 },
+        { id: 6, origin: "Fork", born_at: 9248, retired_at: 13200, retirement: "Behind", rounds: 12, accepted: 5, extensions_used: 0, promotions: 0 }
+      ]
+    },
+    "2024-44": {
+      provenance: "saved",
+      label: "2024 · Seed 44",
+      sourceLabel: "2024/results/tables.txt + eval.json",
+      seed: 44,
+      config: DEFAULT_CONFIG,
+      spending: { screen: 10368, confirm: 3888, review: 928, promote: 512, finish: 304 },
+      challenges: 8, challenges_won: 5,
+      final_challenge: { lineage: 4, gain: -2.0, se: 0.7, by_opponent: null, accepted: false },
+      champion_lineage: 0,
+      eval_primary: { evolve: -24.412, incubate: -18.208, diff: 6.204 },
+      reviews: [
+        { idx: 1, at: null, extended: [], retired: null, born: null },
+        { idx: 2, at: null, extended: [1, 2, 3], retired: null, born: null },
+        { idx: 3, at: null, extended: [1, 3], retired: null, born: null },
+        { idx: 4, at: 9248, extended: [], retired: 3, born: 4 },
+        { idx: 5, at: 11568, extended: [], retired: 1, born: null },
+        { idx: 6, at: 13328, extended: [], retired: 2, born: null },
+        { idx: 7, at: null, extended: [], retired: null, born: null },
+        { idx: 8, at: null, extended: [], retired: null, born: null }
+      ],
+      lineages: [
+        { id: 0, origin: "Initial", born_at: 0, retired_at: null, retirement: null, rounds: 48, accepted: 12, extensions_used: 0, promotions: 5 },
+        { id: 1, origin: "Fresh", born_at: 0, retired_at: 11568, retirement: "Behind", rounds: 30, accepted: 16, extensions_used: 2, promotions: 0 },
+        { id: 2, origin: "Fork", born_at: 0, retired_at: 13328, retirement: "Behind", rounds: 36, accepted: 13, extensions_used: 1, promotions: 0 },
+        { id: 3, origin: "Fresh", born_at: 0, retired_at: 9248, retirement: "Behind", rounds: 24, accepted: 7, extensions_used: 2, promotions: 0 },
+        { id: 4, origin: "Fork", born_at: 9248, retired_at: null, retirement: null, rounds: 24, accepted: 2, extensions_used: 0, promotions: 0 }
+      ]
+    },
+    "2024-55": {
+      provenance: "saved",
+      label: "2024 · Seed 55",
+      sourceLabel: "2024/results/tables.txt + eval.json",
+      seed: 55,
+      config: DEFAULT_CONFIG,
+      spending: { screen: 10624, confirm: 3984, review: 880, promote: 320, finish: 192 },
+      challenges: 5, challenges_won: 4,
+      final_challenge: { lineage: null, gain: -0.1, se: 0.7, by_opponent: null, accepted: false },
+      champion_lineage: 0,
+      eval_primary: { evolve: -20.190, incubate: -23.429, diff: -3.239 },
+      reviews: [
+        { idx: 1, at: null, extended: [], retired: null, born: null },
+        { idx: 2, at: 4640, extended: [2, 3], retired: 1, born: 4 },
+        { idx: 3, at: 6880, extended: [3], retired: 2, born: 5 },
+        { idx: 4, at: 9184, extended: [], retired: 4, born: 6 },
+        { idx: 5, at: 11488, extended: [5], retired: 3, born: null },
+        { idx: 6, at: null, extended: [5, 6], retired: null, born: null },
+        { idx: 7, at: 14928, extended: [6], retired: 5, born: null }
+      ],
+      lineages: [
+        { id: 0, origin: "Initial", born_at: 0, retired_at: null, retirement: null, rounds: 47, accepted: 9, extensions_used: 0, promotions: 4 },
+        { id: 1, origin: "Fresh", born_at: 0, retired_at: 4640, retirement: "Behind", rounds: 12, accepted: 3, extensions_used: 0, promotions: 0 },
+        { id: 2, origin: "Fork", born_at: 0, retired_at: 6880, retirement: "Behind", rounds: 18, accepted: 4, extensions_used: 1, promotions: 0 },
+        { id: 3, origin: "Fresh", born_at: 0, retired_at: 11488, retirement: "Behind", rounds: 30, accepted: 12, extensions_used: 2, promotions: 0 },
+        { id: 4, origin: "Fork", born_at: 4640, retired_at: 9184, retirement: "Behind", rounds: 12, accepted: 1, extensions_used: 0, promotions: 0 },
+        { id: 5, origin: "Fresh", born_at: 6880, retired_at: 14928, retirement: "Behind", rounds: 24, accepted: 13, extensions_used: 2, promotions: 0 },
+        { id: 6, origin: "Fork", born_at: 9184, retired_at: null, retirement: null, rounds: 23, accepted: 7, extensions_used: 2, promotions: 0 }
+      ]
+    },
+    // Synthetic illustrative demo ONLY — strictly isolated & visibly badged everywhere
+    "illustrative-demo": {
+      provenance: "illustrative",
+      label: "Illustrative · Full Report Schema Demo",
+      sourceLabel: "SYNTHETIC ILLUSTRATIVE DATA (not from a run)",
+      seed: 999,
+      config: DEFAULT_CONFIG,
+      spending: { screen: 10368, confirm: 3888, review: 960, promote: 448, finish: 336 },
+      challenges: 7, challenges_won: 4,
+      final_challenge: {
+        lineage: 4, gain: 3.4, se: 1.1,
+        by_opponent: [3.9, 2.8, 4.1, 2.9], accepted: true
+      },
+      champion_lineage: 4,
+      eval_primary: null,
+      reviews: [
+        {
+          idx: 1, at: 2112, extended: [], retired: null, born: null,
+          challenge: { lineage: 0, gain: 1.4, se: 0.9, by_opponent: [1.8, 0.9, 1.5, 1.3], accepted: true },
+          standings: [
+            { lineage: 0, rounds: 6, protected: true, margin: 4.2, versus_champion: 1.9, versus_champion_se: 1.1, progress: 4.2, progress_se: 1.4, preference_distance: 0.14 },
+            { lineage: 1, rounds: 6, protected: true, margin: -12.4, versus_champion: -14.7, versus_champion_se: 2.3, progress: 8.6, progress_se: 2.5, preference_distance: 0.62 },
+            { lineage: 2, rounds: 6, protected: true, margin: -5.8, versus_champion: -8.1, versus_champion_se: 1.8, progress: 5.1, progress_se: 1.9, preference_distance: 0.39 },
+            { lineage: 3, rounds: 6, protected: true, margin: -18.2, versus_champion: -20.5, versus_champion_se: 2.9, progress: 3.0, progress_se: 2.4, preference_distance: 0.71 }
+          ]
+        },
+        {
+          idx: 2, at: 4520, extended: [1], retired: 3, born: 4,
+          challenge: { lineage: 2, gain: 0.9, se: 1.1, by_opponent: [1.2, 0.4, 2.1, -0.1], accepted: false },
+          standings: [
+            { lineage: 0, rounds: 12, protected: false, margin: 7.4, versus_champion: 0.8, versus_champion_se: 0.9, progress: 3.1, progress_se: 1.2, preference_distance: 0.19 },
+            { lineage: 1, rounds: 12, protected: false, margin: -4.2, versus_champion: -10.8, versus_champion_se: 2.0, progress: 6.4, progress_se: 2.2, preference_distance: 0.58 },
+            { lineage: 2, rounds: 12, protected: false, margin: 8.1, versus_champion: 1.5, versus_champion_se: 1.2, progress: 11.2, progress_se: 2.0, preference_distance: 0.42 },
+            { lineage: 3, rounds: 12, protected: false, margin: -16.5, versus_champion: -23.1, versus_champion_se: 2.7, progress: 0.9, progress_se: 2.1, preference_distance: 0.69 }
+          ]
+        },
+        {
+          idx: 3, at: 6912, extended: [4], retired: 2, born: 5,
+          challenge: { lineage: 4, gain: 2.6, se: 1.0, by_opponent: [3.1, 1.9, 2.8, 2.5], accepted: true },
+          standings: [
+            { lineage: 0, rounds: 18, protected: false, margin: 9.2, versus_champion: 0.2, versus_champion_se: 0.8, progress: 1.1, progress_se: 1.3, preference_distance: 0.21 },
+            { lineage: 1, rounds: 18, protected: false, margin: 1.4, versus_champion: -7.6, versus_champion_se: 1.9, progress: 4.5, progress_se: 1.8, preference_distance: 0.53 },
+            { lineage: 2, rounds: 18, protected: false, margin: 9.1, versus_champion: 0.1, versus_champion_se: 0.7, progress: 0.3, progress_se: 0.9, preference_distance: 0.008 },
+            { lineage: 4, rounds: 6, protected: true, margin: 12.1, versus_champion: 3.1, versus_champion_se: 1.5, progress: 12.1, progress_se: 2.2, preference_distance: 0.47 }
+          ]
+        },
+        {
+          idx: 4, at: 9280, extended: [], retired: 1, born: null,
+          challenge: { lineage: 4, gain: 1.9, se: 0.8, by_opponent: [2.4, 1.2, 2.2, 1.8], accepted: true },
+          standings: [
+            { lineage: 0, rounds: 24, protected: false, margin: 9.5, versus_champion: -2.4, versus_champion_se: 1.1, progress: 0.4, progress_se: 1.0, preference_distance: 0.31 },
+            { lineage: 1, rounds: 24, protected: false, margin: -1.8, versus_champion: -13.7, versus_champion_se: 2.1, progress: -1.9, progress_se: 1.7, preference_distance: 0.49 },
+            { lineage: 4, rounds: 12, protected: false, margin: 14.3, versus_champion: 2.4, versus_champion_se: 1.0, progress: 2.9, progress_se: 1.4, preference_distance: 0.44 },
+            { lineage: 5, rounds: 6, protected: true, margin: -3.2, versus_champion: -15.1, versus_champion_se: 2.4, progress: 6.1, progress_se: 2.3, preference_distance: 0.66 }
+          ]
+        },
+        {
+          idx: 5, at: 11840, extended: [5], retired: 0, born: null,
+          challenge: { lineage: 4, gain: 0.4, se: 0.8, by_opponent: [0.6, -0.3, 1.2, 0.1], accepted: false },
+          standings: [
+            { lineage: 0, rounds: 30, protected: false, margin: 8.6, versus_champion: -5.8, versus_champion_se: 1.3, progress: -0.7, progress_se: 1.1, preference_distance: 0.35 },
+            { lineage: 4, rounds: 18, protected: false, margin: 14.9, versus_champion: 0.5, versus_champion_se: 0.7, progress: 1.1, progress_se: 1.0, preference_distance: 0.46 },
+            { lineage: 5, rounds: 12, protected: false, margin: 4.5, versus_champion: -9.9, versus_champion_se: 1.8, progress: 7.4, progress_se: 2.1, preference_distance: 0.61 }
+          ]
+        },
+        {
+          idx: 6, at: 13920, extended: [], retired: null, born: null,
+          challenge: null,
+          standings: [
+            { lineage: 4, rounds: 24, protected: false, margin: 15.6, versus_champion: 0.7, versus_champion_se: 0.9, progress: 1.2, progress_se: 0.9, preference_distance: 0.45 },
+            { lineage: 5, rounds: 18, protected: false, margin: 7.2, versus_champion: -7.7, versus_champion_se: 1.6, progress: 2.1, progress_se: 1.5, preference_distance: 0.59 }
+          ]
+        }
+      ],
+      lineages: [
+        {
+          id: 0, origin: "Initial", born_at: 0, retired_at: 11840, retirement: "Behind",
+          rounds: 30, accepted: 9, extensions_used: 0, promotions: 1, step_size: 0.72,
+          operators: [
+            { operator: "AllRows", tried: 40, finalist: 4, accepted: 1 },
+            { operator: "SomeRows", tried: 40, finalist: 5, accepted: 1 },
+            { operator: "OneRow", tried: 40, finalist: 4, accepted: 2 },
+            { operator: "OneWeight", tried: 40, finalist: 3, accepted: 1 },
+            { operator: "Contrast", tried: 42, finalist: 5, accepted: 2 },
+            { operator: "Switch", tried: 41, finalist: 4, accepted: 1 },
+            { operator: "Column", tried: 39, finalist: 2, accepted: 0 },
+            { operator: "Graft", tried: 38, finalist: 1, accepted: 0 },
+            { operator: "Momentum", tried: 40, finalist: 2, accepted: 1 }
+          ]
+        },
+        {
+          id: 1, origin: "Fresh", born_at: 0, retired_at: 9280, retirement: "Behind",
+          rounds: 24, accepted: 7, extensions_used: 1, promotions: 0, step_size: 0.51,
+          operators: [
+            { operator: "AllRows", tried: 32, finalist: 2, accepted: 0 },
+            { operator: "SomeRows", tried: 32, finalist: 3, accepted: 1 },
+            { operator: "OneRow", tried: 32, finalist: 3, accepted: 1 },
+            { operator: "OneWeight", tried: 32, finalist: 2, accepted: 0 },
+            { operator: "Contrast", tried: 33, finalist: 4, accepted: 2 },
+            { operator: "Switch", tried: 32, finalist: 4, accepted: 2 },
+            { operator: "Column", tried: 32, finalist: 2, accepted: 0 },
+            { operator: "Graft", tried: 31, finalist: 2, accepted: 1 },
+            { operator: "Momentum", tried: 32, finalist: 2, accepted: 0 }
+          ]
+        },
+        {
+          id: 2, origin: "Fork", born_at: 0, retired_at: 6912, retirement: "Duplicate",
+          rounds: 18, accepted: 5, extensions_used: 0, promotions: 0, step_size: 0.64,
+          operators: [
+            { operator: "AllRows", tried: 24, finalist: 2, accepted: 0 },
+            { operator: "SomeRows", tried: 24, finalist: 2, accepted: 1 },
+            { operator: "OneRow", tried: 24, finalist: 3, accepted: 1 },
+            { operator: "OneWeight", tried: 24, finalist: 1, accepted: 0 },
+            { operator: "Contrast", tried: 25, finalist: 3, accepted: 1 },
+            { operator: "Switch", tried: 24, finalist: 3, accepted: 1 },
+            { operator: "Column", tried: 24, finalist: 1, accepted: 0 },
+            { operator: "Graft", tried: 23, finalist: 1, accepted: 0 },
+            { operator: "Momentum", tried: 24, finalist: 2, accepted: 1 }
+          ]
+        },
+        {
+          id: 3, origin: "Fresh", born_at: 0, retired_at: 4520, retirement: "Behind",
+          rounds: 12, accepted: 1, extensions_used: 0, promotions: 0, step_size: 0.43,
+          operators: [
+            { operator: "AllRows", tried: 16, finalist: 1, accepted: 0 },
+            { operator: "SomeRows", tried: 16, finalist: 2, accepted: 0 },
+            { operator: "OneRow", tried: 16, finalist: 2, accepted: 0 },
+            { operator: "OneWeight", tried: 16, finalist: 1, accepted: 0 },
+            { operator: "Contrast", tried: 16, finalist: 2, accepted: 1 },
+            { operator: "Switch", tried: 16, finalist: 2, accepted: 0 },
+            { operator: "Column", tried: 16, finalist: 1, accepted: 0 },
+            { operator: "Graft", tried: 16, finalist: 0, accepted: 0 },
+            { operator: "Momentum", tried: 16, finalist: 1, accepted: 0 }
+          ]
+        },
+        {
+          id: 4, origin: "Fork", born_at: 4520, retired_at: null, retirement: null,
+          rounds: 34, accepted: 15, extensions_used: 1, promotions: 3, step_size: 1.48,
+          operators: [
+            { operator: "AllRows", tried: 45, finalist: 4, accepted: 1 },
+            { operator: "SomeRows", tried: 45, finalist: 5, accepted: 2 },
+            { operator: "OneRow", tried: 45, finalist: 4, accepted: 2 },
+            { operator: "OneWeight", tried: 45, finalist: 3, accepted: 1 },
+            { operator: "Contrast", tried: 48, finalist: 6, accepted: 3 },
+            { operator: "Switch", tried: 46, finalist: 6, accepted: 3 },
+            { operator: "Column", tried: 45, finalist: 2, accepted: 1 },
+            { operator: "Graft", tried: 43, finalist: 2, accepted: 1 },
+            { operator: "Momentum", tried: 46, finalist: 2, accepted: 1 }
+          ]
+        },
+        {
+          id: 5, origin: "Fresh", born_at: 6912, retired_at: null, retirement: null,
+          rounds: 24, accepted: 8, extensions_used: 1, promotions: 0, step_size: 0.96,
+          operators: [
+            { operator: "AllRows", tried: 32, finalist: 2, accepted: 0 },
+            { operator: "SomeRows", tried: 32, finalist: 3, accepted: 1 },
+            { operator: "OneRow", tried: 32, finalist: 3, accepted: 1 },
+            { operator: "OneWeight", tried: 32, finalist: 2, accepted: 1 },
+            { operator: "Contrast", tried: 33, finalist: 4, accepted: 2 },
+            { operator: "Switch", tried: 32, finalist: 3, accepted: 1 },
+            { operator: "Column", tried: 32, finalist: 2, accepted: 1 },
+            { operator: "Graft", tried: 31, finalist: 2, accepted: 0 },
+            { operator: "Momentum", tried: 32, finalist: 3, accepted: 1 }
+          ]
+        }
+      ]
+    }
+  };
+
+  // Axis metric metadata for behavioral scatter
+  const METRICS = [
+    { key: "margin", label: "Margin vs controllers" },
+    { key: "speaker", label: "Speaker points" },
+    { key: "auto_speaker", label: "Auto speaker points" },
+    { key: "ampNotes", label: "Amp notes / match" },
+    { key: "amplified", label: "Amplified points" },
+    { key: "windows", label: "Amp windows / match" },
+    { key: "passToMate", label: "Passes to teammate" },
+    { key: "passToOpp", label: "Passes to opponent" },
+    { key: "onstage", label: "Onstage points" },
+    { key: "trap", label: "Trap points" },
+    { key: "fouls_won", label: "Fouls won pts" },
+    { key: "t_near", label: "Time share: near" },
+    { key: "t_far", label: "Time share: far" },
+    { key: "t_amp", label: "Time share: amp" },
+    { key: "t_pass", label: "Time share: pass" },
+    { key: "t_defend", label: "Time share: defend" },
+    { key: "t_block", label: "Time share: block" },
+    { key: "t_climb", label: "Time share: climb" },
+    { key: "t_pick", label: "Time share: pick" },
+    { key: "t_source", label: "Time share: source" },
+    { key: "fouls", label: "Fouls committed" },
+    { key: "idle", label: "Idle seconds" }
+  ];
+
+  // ---------------------------------------------------------------------------
+  // 2. STATE
+  // ---------------------------------------------------------------------------
+  const state = {
+    datasetKey: "2024-11",
+    activeTab: "tree",
+    selectedLineageId: 0,
+    selectedReviewIdx: null,
+    selectedProfileName: "incubate-11/lineage-0*",
+    originFilter: "all",
+    statusFilter: "all",
+    showProt: true,
+    showReviews: true,
+    showPool: true,
+    hoverForkId: null,
+    scatterX: "t_near",
+    scatterY: "margin",
+    scatterSize: "ampNotes",
+    scatterScope: "seed",
+    sortCol: "margin",
+    sortDir: "desc",
+    search: ""
+  };
+
+  function currentRun() { return RUNS[state.datasetKey]; }
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[c]);
+  }
+  function fmt(v, d = 1) {
+    return (v == null || Number.isNaN(v)) ? "—" : Number(v).toFixed(d);
+  }
+  function fmtSigned(v, d = 1) {
+    if (v == null || Number.isNaN(v)) return "—";
+    const s = Number(v).toFixed(d);
+    return v > 0 ? `+${s}` : s;
+  }
+  function fmtInt(v) {
+    return v == null ? "—" : Number(v).toLocaleString("en-US");
+  }
+  function roundCost(cfg) {
+    return (cfg.children + cfg.survivors) * cfg.screen_pairs + 2 * cfg.confirm_pairs;
+  }
+  function provBadgeHtml(prov, customText) {
+    if (prov === "illustrative") return `<span class="prov-badge prov-illus">&#9888; ${escapeHtml(customText || "Illustrative")}</span>`;
+    if (prov === "loaded") return `<span class="prov-badge prov-loaded">&#10003; ${escapeHtml(customText || "Loaded JSON")}</span>`;
+    return `<span class="prov-badge prov-saved">&#10003; ${escapeHtml(customText || "Saved Report")}</span>`;
+  }
+
+  function strategyTags(p) {
+    if (!p) return [];
+    const tags = [];
+    if (p.ampNotes >= 2 || p.t_amp >= 0.05) tags.push({ label: "Amp", cls: "spec-amp" });
+    if (p.passToMate >= 0.35 || p.passToOpp >= 1.5) tags.push({ label: "Passing", cls: "spec-pass" });
+    if (p.t_defend >= 0.2 || p.t_block >= 0.2) tags.push({ label: "Defense", cls: "spec-def" });
+    if (p.t_climb >= 0.3 || p.onstage >= 1.5) tags.push({ label: "Climb", cls: "spec-climb" });
+    if (p.trap >= 2.0) tags.push({ label: "Trap", cls: "spec-trap" });
+    if (p.idle >= 10) tags.push({ label: "Idle-heavy", cls: "spec-idle" });
+    if (p.speaker < 1 && p.auto_speaker < 1 && p.idle === 0 && p.margin < -120) tags.push({ label: "Inactive", cls: "spec-idle" });
+    return tags;
+  }
+
+  // Tooltip helpers
+  const tooltipEl = document.getElementById("tooltip");
+  function showTooltip(evt, html) {
+    tooltipEl.innerHTML = html;
+    tooltipEl.style.display = "block";
+    moveTooltip(evt);
+  }
+  function moveTooltip(evt) {
+    const pad = 12;
+    let x = evt.clientX + pad;
+    let y = evt.clientY + pad;
+    const w = tooltipEl.offsetWidth || 240;
+    const h = tooltipEl.offsetHeight || 80;
+    if (x + w > window.innerWidth - 8) x = evt.clientX - w - pad;
+    if (y + h > window.innerHeight - 8) y = evt.clientY - h - pad;
+    tooltipEl.style.left = `${Math.max(8, x)}px`;
+    tooltipEl.style.top = `${Math.max(8, y)}px`;
+  }
+  function hideTooltip() { tooltipEl.style.display = "none"; }
+
+  // ---------------------------------------------------------------------------
+  // 3. HEADER / PROVENANCE / KPI STRIP
+  // ---------------------------------------------------------------------------
+  function renderHeader() {
+    const run = currentRun();
+    const gp = document.getElementById("global-prov");
+    const banner = document.getElementById("illus-banner");
+    if (run.provenance === "illustrative") {
+      gp.className = "prov-badge prov-illus";
+      gp.textContent = "Illustrative Data";
+      banner.classList.add("show");
+    } else if (run.provenance === "loaded") {
+      gp.className = "prov-badge prov-loaded";
+      gp.textContent = "Loaded report.json";
+      banner.classList.remove("show");
+    } else {
+      gp.className = "prov-badge prov-saved";
+      gp.textContent = "Saved Report · 2024";
+      banner.classList.remove("show");
+    }
+    ["tree-prov", "rev-prov", "spend-prov"].forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.outerHTML = provBadgeHtml(run.provenance, run.provenance === "illustrative" ? "Illustrative" : run.provenance === "loaded" ? "Loaded JSON" : "Saved Report").replace("<span ", `<span id="${id}" `);
+    });
+  }
+
+  function renderKpis() {
+    const run = currentRun();
+    const sp = run.spending;
+    const total = sp.screen + sp.confirm + sp.review + sp.promote + sp.finish;
+    const born = run.lineages.length;
+    const retired = run.lineages.filter(l => l.retired_at != null).length;
+    const surviving = born - retired;
+    const dups = run.lineages.filter(l => l.retirement === "Duplicate").length;
+    const forks = run.lineages.filter(l => l.origin === "Fork").length;
+    // Check seed 55 R6 had no retirement; also note low-acceptance & Fork notes cleanly in KPI
+    const lowAcc = run.lineages.filter(l => l.accepted <= 2);
+    const champLin = run.champion_lineage != null ? run.lineages.find(l => l.id === run.champion_lineage) : null;
+    const fc = run.final_challenge;
+
+    const spendBar = `
+      <div class="mini-spend" title="Screen ${Math.round(sp.screen/total*100)}% · Confirm ${Math.round(sp.confirm/total*100)}% · Review ${Math.round(sp.review/total*100)}% · Promote ${Math.round(sp.promote/total*100)}% · Finish ${Math.round(sp.finish/total*100)}%">
+        <span style="width:${sp.screen/total*100}%;background:#0f766e"></span>
+        <span style="width:${sp.confirm/total*100}%;background:#0284c7"></span>
+        <span style="width:${sp.review/total*100}%;background:#6366f1"></span>
+        <span style="width:${sp.promote/total*100}%;background:#d97706"></span>
+        <span style="width:${sp.finish/total*100}%;background:#64748b"></span>
+      </div>`;
+
+    const primaryHtml = run.eval_primary
+      ? `<div class="kpi-val mono ${run.eval_primary.diff >= 0 ? 'pos' : 'neg'}">${fmtSigned(run.eval_primary.diff, 1)}</div>
+         <div class="kpi-sub mono">inc ${fmt(run.eval_primary.incubate, 1)} vs evo ${fmt(run.eval_primary.evolve, 1)}</div>`
+      : run.provenance === "illustrative"
+        ? `<div class="kpi-val mono" style="color:var(--illus)">+15.6</div>
+           <div class="kpi-sub">Synthetic demo review margin (not held-out)</div>`
+        : `<div class="kpi-val mono">—</div>
+           <div class="kpi-sub">External eval not bundled with loaded file</div>`;
+
+    const champText = champLin ? `L${champLin.id} · ${champLin.origin}` : (run.champion_lineage == null ? "Restored (null)" : `L${run.champion_lineage}`);
+    const fcText = `Final test: ${fc.accepted ? "WON" : "LOST"} (${fmtSigned(fc.gain, 1)} &plusmn; ${fmt(fc.se, 1)}${fc.lineage == null ? ", lineage: null" : `, L${fc.lineage}`})`;
+
+    const warnSub = lowAcc.length
+      ? `<span style="color:var(--fork);font-weight:600;">&#9888; ${lowAcc.map(l => `L${l.id} (${l.accepted} acc)`).join(", ")}</span>`
+      : `All lineages accepted &ge; 3 steps`;
+
+    document.getElementById("kpi-strip").innerHTML = `
+      <div class="kpi">
+        <div class="kpi-top"><span class="kpi-label">Evaluation Budget</span>${provBadgeHtml(run.provenance, run.provenance === "illustrative" ? "Demo" : "Saved")}</div>
+        <div class="kpi-val mono">${fmtInt(total)}</div>
+        <div class="kpi-sub mono">${fmtInt(total * 2)} matches &middot; ${run.config.lineages} concurrent slots</div>
+        ${spendBar}
+      </div>
+      <div class="kpi">
+        <div class="kpi-top"><span class="kpi-label">Primary Margin vs Evo</span>${run.provenance === "illustrative" ? provBadgeHtml("illustrative", "Demo") : run.provenance === "loaded" ? provBadgeHtml("loaded", "Not bundled") : provBadgeHtml("saved", "eval.json")}</div>
+        ${primaryHtml}
+      </div>
+      <div class="kpi">
+        <div class="kpi-top"><span class="kpi-label">Lineages &amp; Parentage</span><span class="prov-badge prov-unknown">? ${forks} Fork</span></div>
+        <div class="kpi-val mono">${born} born</div>
+        <div class="kpi-sub">${surviving} surviving &middot; ${retired} retired (${dups} Dup, ${retired - dups} Behind)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-top"><span class="kpi-label">Final Champion</span>${run.challenges != null ? `<span class="mono" style="font-size:10.5px;color:var(--text-3)">${run.challenges_won}/${run.challenges} won</span>` : ""}</div>
+        <div class="kpi-val mono" style="font-size:18px;">${escapeHtml(champText)}</div>
+        <div class="kpi-sub">${fcText}</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-top"><span class="kpi-label">Protection &amp; Warnings</span><span class="mono" style="font-size:10.5px;color:var(--text-3)">${run.config.protected_rounds} rds</span></div>
+        <div class="kpi-val mono">${lowAcc.length} <span style="font-size:13px;font-weight:500;color:var(--text-3)">low-acc</span></div>
+        <div class="kpi-sub">${warnSub}</div>
+      </div>
+    `;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4. TAB 1: EVOLUTIONARY FAMILY TREE SVG + REVIEWS + SPENDING + INSPECTOR
+  // ---------------------------------------------------------------------------
+  function buildReviewPositions(run) {
+    const maxEval = run.config.evaluations;
+    const revCount = run.reviews.length || 1;
+    return run.reviews.map((r, idx) => {
+      if (r.at != null) return { ...r, plotAt: r.at, approx: false };
+      // Estimate cadence for non-retiring reviews ONLY as visual guide (dashed)
+      const est = Math.round(((idx + 1) / (revCount + 0.7)) * maxEval * 0.98);
+      return { ...r, plotAt: est, approx: true };
+    });
+  }
+
+  function matchesFilters(l, run) {
+    if (state.originFilter !== "all" && l.origin !== state.originFilter) return false;
+    const isSurv = l.retired_at == null;
+    if (state.statusFilter === "surviving" && !isSurv) return false;
+    if (state.statusFilter === "retired" && isSurv) return false;
+    if (state.statusFilter === "promoted" && !(l.promotions > 0 || l.id === run.champion_lineage)) return false;
+    return true;
+  }
+
+  function isEligibleForkCandidate(candidate, forkLin) {
+    if (!forkLin || forkLin.origin !== "Fork") return false;
+    if (candidate.id === forkLin.id) return false;
+    if (forkLin.born_at === 0) return candidate.origin === "Initial";
+    return candidate.born_at < forkLin.born_at;
+  }
+
+  function renderTree() {
+    const run = currentRun();
+    const wrap = document.getElementById("tree-svg-wrap");
+    const maxEval = run.config.evaluations;
+    const lineages = run.lineages;
+    const n = lineages.length;
+
+    const marginL = 166;
+    const marginR = 54;
+    const marginT = 56;
+    const marginB = 34;
+    const rowH = 54;
+    const width = 940;
+    const plotW = width - marginL - marginR;
+    const height = marginT + n * rowH + marginB;
+    const xOf = v => marginL + Math.max(0, Math.min(1, v / maxEval)) * plotW;
+    const yOf = idx => marginT + idx * rowH + rowH / 2;
+
+    const rc = roundCost(run.config);
+    const activeSlots = run.config.lineages;
+    const protSpanApprox = run.config.protected_rounds * activeSlots * rc * 1.03;
+
+    const revPositions = buildReviewPositions(run);
+    const hoveredFork = state.showPool && state.hoverForkId != null
+      ? lineages.find(l => l.id === state.hoverForkId && l.origin === "Fork")
+      : null;
+
+    const parts = [];
+    parts.push(`<svg viewBox="0 0 ${width} ${height}" width="100%" style="min-width:740px;display:block;" role="img" aria-label="Evolutionary lineage tree and evaluation timeline">`);
+    parts.push(`<defs>
+      <pattern id="protHatch" width="6" height="6" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+        <rect width="6" height="6" fill="var(--initial-bg)" opacity="0.55"/>
+        <line x1="0" y1="0" x2="0" y2="6" stroke="var(--initial-ring)" stroke-width="2" opacity="0.75"/>
+      </pattern>
+      <pattern id="illusBand" width="8" height="8" patternTransform="rotate(-45 0 0)" patternUnits="userSpaceOnUse">
+        <rect width="8" height="8" fill="var(--illus-bg)" opacity="0.3"/>
+        <line x1="0" y1="0" x2="0" y2="8" stroke="var(--illus-border)" stroke-width="1.5" opacity="0.25"/>
+      </pattern>
+    </defs>`);
+
+    if (run.provenance === "illustrative") {
+      parts.push(`<rect x="${marginL}" y="${marginT - 8}" width="${plotW}" height="${n * rowH + 8}" fill="url(#illusBand)" rx="4"/>`);
+    }
+
+    // X-axis grid ticks
+    const tickStep = maxEval <= 20000 ? 4000 : Math.ceil(maxEval / 4 / 1000) * 1000;
+    for (let t = 0; t <= maxEval; t += tickStep) {
+      const x = xOf(t);
+      parts.push(`<line x1="${x}" y1="${marginT - 6}" x2="${x}" y2="${height - marginB}" stroke="var(--border)" stroke-width="1"/>`);
+      parts.push(`<text x="${x}" y="${height - marginB + 16}" text-anchor="middle" font-size="10.5" fill="var(--text-3)" class="mono-svg">${t === 0 ? "0" : (t / 1000) + "k"}</text>`);
+    }
+    if (maxEval % tickStep !== 0) {
+      const x = xOf(maxEval);
+      parts.push(`<text x="${x}" y="${height - marginB + 16}" text-anchor="middle" font-size="10.5" fill="var(--text-3)" class="mono-svg">${fmtInt(maxEval)}</text>`);
+    }
+    parts.push(`<text x="${marginL + plotW / 2}" y="${height - 4}" text-anchor="middle" font-size="10.5" fill="var(--text-3)">Callback Evaluations (1 call = 2 color-swapped matches)</text>`);
+
+    // Root column label
+    parts.push(`<text x="14" y="24" font-size="11" font-weight="700" fill="var(--text-3)">LINEAGE &amp; PARENTAGE</text>`);
+    parts.push(`<line x1="${xOf(0)}" y1="${marginT - 10}" x2="${xOf(0)}" y2="${height - marginB}" stroke="var(--border-strong)" stroke-width="1.5"/>`);
+
+    // Review vertical lines
+    if (state.showReviews) {
+      revPositions.forEach(r => {
+        const x = xOf(r.plotAt);
+        const isSel = state.selectedReviewIdx === r.idx;
+        const stroke = isSel ? "var(--accent)" : (r.approx ? "var(--border)" : "var(--border-strong)");
+        const dash = r.approx ? "2 3" : "4 3";
+        parts.push(`<line x1="${x}" y1="${marginT - 18}" x2="${x}" y2="${height - marginB}" stroke="${stroke}" stroke-width="${isSel ? 2 : 1}" stroke-dasharray="${dash}"/>`);
+        const lbl = r.approx ? `~R${r.idx}` : `R${r.idx}`;
+        parts.push(`<g class="rev-hit" data-rev="${r.idx}" style="cursor:pointer;">
+          <rect x="${x - 14}" y="${marginT - 34}" width="28" height="17" rx="4" fill="${isSel ? 'var(--accent)' : 'var(--surface-2)'}" stroke="${isSel ? 'var(--accent)' : 'var(--border)'}"/>
+          <text x="${x}" y="${marginT - 22}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${isSel ? '#fff' : (r.approx ? 'var(--text-3)' : 'var(--text-2)')}" class="mono-svg">${lbl}</text>
+        </g>`);
+      });
+    }
+
+    // Finish line marker
+    const xFin = xOf(maxEval - run.spending.finish);
+    parts.push(`<rect x="${xFin}" y="${marginT - 4}" width="${xOf(maxEval) - xFin}" height="${n * rowH + 4}" fill="var(--bg-subtle)" opacity="0.6"/>`);
+    parts.push(`<text x="${(xFin + xOf(maxEval)) / 2}" y="${marginT - 22}" text-anchor="middle" font-size="9" font-weight="700" fill="var(--text-3)">FIN</text>`);
+
+    // Root `zero` policy anchor badge at top-left of timeline
+    const initLin = lineages.find(l => l.origin === "Initial");
+    if (initLin) {
+      const yInit = yOf(lineages.indexOf(initLin));
+      parts.push(`<circle cx="${xOf(0) - 8}" cy="${yInit}" r="4.5" fill="var(--initial)" stroke="var(--surface)" stroke-width="1.5"/>`);
+    }
+
+    // Draw Lineage rows
+    lineages.forEach((l, idx) => {
+      const y = yOf(idx);
+      const isSelected = state.selectedLineageId === l.id;
+      const passes = matchesFilters(l, run);
+      const inPool = hoveredFork ? isEligibleForkCandidate(l, hoveredFork) : false;
+      const rowDim = !passes || (hoveredFork && l.id !== hoveredFork.id && !inPool);
+
+      const x0 = xOf(l.born_at);
+      const xEnd = xOf(l.retired_at != null ? l.retired_at : maxEval - run.spending.finish);
+      const barW = Math.max(8, xEnd - x0);
+      const isChamp = run.champion_lineage === l.id;
+
+      const colorVar = l.origin === "Initial" ? "var(--initial)" : (l.origin === "Fresh" ? "var(--fresh)" : "var(--fork)");
+      const bgVar = l.origin === "Initial" ? "var(--initial-bg)" : (l.origin === "Fresh" ? "var(--fresh-bg)" : "var(--fork-bg)");
+      const ringVar = l.origin === "Initial" ? "var(--initial-ring)" : (l.origin === "Fresh" ? "var(--fresh-ring)" : "var(--fork-ring)");
+
+      const rowCls = `lineage-row-hit${rowDim ? " dimmed" : ""}${inPool ? " pool-highlight" : ""}`;
+      parts.push(`<g class="${rowCls}" data-lineage="${l.id}">`);
+
+      // Row hover / selection background
+      parts.push(`<rect class="row-hover-bg" x="6" y="${y - rowH / 2 + 3}" width="${width - 12}" height="${rowH - 6}" rx="6" fill="var(--bg-subtle)" style="${isSelected ? 'opacity:1;fill:var(--accent-soft);stroke:var(--accent);stroke-width:1;' : ''}"/>`);
+      if (inPool) {
+        parts.push(`<rect x="${x0 - 2}" y="${y - 16}" width="${Math.max(12, Math.min(xEnd, xOf(hoveredFork.born_at || 1)) - x0 + 4)}" height="32" rx="6" fill="var(--fork-bg)" opacity="0.55" stroke="var(--fork)" stroke-width="1" stroke-dasharray="3 2"/>`);
+        parts.push(`<text x="${marginL - 14}" y="${y + 18}" text-anchor="end" font-size="8.5" font-weight="700" fill="var(--fork)">CANDIDATE</text>`);
+      }
+
+      // Left label cell
+      const p = run.provenance === "saved" ? getLineageProfile(run.seed, l.id) : null;
+      const originLabel = l.origin === "Initial" ? "Initial · root" : (l.origin === "Fresh" ? "Fresh · no parent" : "Fork · ? unknown");
+      parts.push(`<text x="16" y="${y - 4}" font-size="12" font-weight="700" fill="var(--text)" class="mono-svg">L${l.id}${isChamp ? " ★" : ""}</text>`);
+      parts.push(`<text x="48" y="${y - 4}" font-size="10.5" font-weight="600" fill="${colorVar}">${originLabel}</text>`);
+      const subText = `${l.rounds} rds · ${l.accepted} acc${p ? ` · ${fmt(p.margin, 0)}m` : ""}`;
+      parts.push(`<text x="16" y="${y + 12}" font-size="10" fill="var(--text-3)" class="mono-svg">${subText}</text>`);
+
+      // Parentage connector (explicitly honest!)
+      if (l.origin === "Initial") {
+        // Solid anchor from left root label
+        parts.push(`<line x1="${xOf(0) - 22}" y1="${y}" x2="${x0}" y2="${y}" stroke="var(--initial)" stroke-width="2.5"/>`);
+      } else if (l.origin === "Fork") {
+        // Dashed amber curve from an explicit hollow `?` unknown-parent node
+        const qx = Math.max(marginL + 10, x0 - 26);
+        const qy = y - 14;
+        if (l.born_at === 0) {
+          parts.push(`<path d="M ${xOf(0) - 18} ${y - 14} L ${x0} ${y}" stroke="var(--fork)" stroke-width="1.8" stroke-dasharray="3.5 2.5" fill="none"/>`);
+          parts.push(`<circle cx="${xOf(0) - 18}" cy="${y - 14}" r="7.5" fill="var(--fork-bg)" stroke="var(--fork)" stroke-width="1.5" stroke-dasharray="2 1.5"/>`);
+          parts.push(`<text x="${xOf(0) - 18}" y="${y - 10.5}" text-anchor="middle" font-size="9.5" font-weight="800" fill="var(--fork)">?</text>`);
+        } else {
+          // Dotted bracket toward candidate pool band + `?` badge
+          parts.push(`<path d="M ${qx} ${qy} Q ${qx + 14} ${qy} ${x0} ${y}" stroke="var(--fork)" stroke-width="1.8" stroke-dasharray="3.5 2.5" fill="none"/>`);
+          parts.push(`<line x1="${x0}" y1="${marginT - 4}" x2="${x0}" y2="${y}" stroke="var(--fork)" stroke-width="1" stroke-dasharray="2 3" opacity="0.5"/>`);
+          parts.push(`<circle cx="${qx}" cy="${qy}" r="7.5" fill="var(--fork-bg)" stroke="var(--fork)" stroke-width="1.5" stroke-dasharray="2 1.5"/>`);
+          parts.push(`<text x="${qx}" y="${qy + 3.5}" text-anchor="middle" font-size="9.5" font-weight="800" fill="var(--fork)">?</text>`);
+        }
+      } else if (l.origin === "Fresh") {
+        // Deliberately NO parent edge! Diamond birth marker
+        parts.push(`<polygon points="${x0},${y - 7} ${x0 + 7},${y} ${x0},${y + 7} ${x0 - 7},${y}" fill="var(--fresh-bg)" stroke="var(--fresh)" stroke-width="1.8"/>`);
+      }
+
+      // Protection band overlay
+      if (state.showProt) {
+        const protEndEval = Math.min(l.retired_at != null ? l.retired_at : maxEval - run.spending.finish, l.born_at + protSpanApprox);
+        const protW = Math.max(0, xOf(protEndEval) - x0);
+        if (protW > 2) {
+          parts.push(`<rect x="${x0}" y="${y - 11}" width="${protW}" height="22" rx="4" fill="url(#protHatch)" stroke="var(--initial-ring)" stroke-width="0.7" opacity="0.9"/>`);
+        }
+      }
+
+      // Main lifespan track
+      parts.push(`<rect x="${x0}" y="${y - 4.5}" width="${barW}" height="9" rx="4.5" fill="${bgVar}" stroke="${colorVar}" stroke-width="${isChamp ? 2 : 1.4}"/>`);
+      // Accepted-step density progress bar inner fill (fraction of rounds that accepted a step)
+      const accFrac = Math.max(0.03, Math.min(1, l.accepted / Math.max(1, l.rounds)));
+      parts.push(`<rect x="${x0 + 1}" y="${y - 3}" width="${Math.max(4, (barW - 2) * accFrac)}" height="6" rx="3" fill="${colorVar}" opacity="0.82"/>`);
+
+      // Birth dot (for Initial & Fork; Fresh already has hollow diamond)
+      if (l.origin !== "Fresh") {
+        parts.push(`<circle cx="${x0}" cy="${y}" r="5.5" fill="${colorVar}" stroke="var(--surface)" stroke-width="1.5"/>`);
+      }
+
+      // Extension diamonds placed at matching review events
+      const extRevs = revPositions.filter(r => (r.extended || []).includes(l.id));
+      extRevs.forEach(r => {
+        const ex = Math.max(x0 + 10, Math.min(xEnd - 6, xOf(r.plotAt)));
+        parts.push(`<polygon points="${ex},${y - 15} ${ex + 4.5},${y - 10.5} ${ex},${y - 6} ${ex - 4.5},${y - 10.5}" fill="var(--extend-bg)" stroke="var(--extend)" stroke-width="1.4"/>`);
+      });
+
+      // Promotion crown badge(s) count near end of track
+      if (l.promotions > 0) {
+        const px = x0 + Math.min(barW * 0.62, Math.max(24, barW - 26));
+        parts.push(`<rect x="${px - 15}" y="${y + 7}" width="30" height="14" rx="7" fill="var(--champ-bg)" stroke="var(--champ-fill)" stroke-width="1"/>`);
+        parts.push(`<text x="${px}" y="${y + 17}" text-anchor="middle" font-size="9" font-weight="700" fill="var(--champ)" class="mono-svg">★${l.promotions}</text>`);
+      }
+
+      // Low-acceptance warning badge (from README.md warning sign)
+      if (l.accepted <= 2) {
+        parts.push(`<text x="${x0 + Math.min(barW / 2, 34)}" y="${y - 14}" text-anchor="middle" font-size="9" font-weight="700" fill="var(--fork)">⚠ ${l.accepted} acc</text>`);
+      }
+
+      // End node: retired or surviving/champion
+      if (l.retired_at != null) {
+        const isDup = l.retirement === "Duplicate";
+        const rcColor = isDup ? "var(--retire-dup)" : "var(--retire-behind)";
+        const rcBg = isDup ? "var(--retire-dup-bg)" : "var(--retire-behind-bg)";
+        parts.push(`<circle cx="${xEnd}" cy="${y}" r="7" fill="${rcBg}" stroke="${rcColor}" stroke-width="1.8"/>`);
+        if (isDup) {
+          parts.push(`<rect x="${xEnd - 3.2}" y="${y - 3.2}" width="4.4" height="4.4" fill="none" stroke="${rcColor}" stroke-width="1.2"/>`);
+          parts.push(`<rect x="${xEnd - 1.2}" y="${y - 1.2}" width="4.4" height="4.4" fill="${rcBg}" stroke="${rcColor}" stroke-width="1.2"/>`);
+        } else {
+          parts.push(`<path d="M ${xEnd - 3} ${y - 3} L ${xEnd + 3} ${y + 3} M ${xEnd + 3} ${y - 3} L ${xEnd - 3} ${y + 3}" stroke="${rcColor}" stroke-width="1.6" stroke-linecap="round"/>`);
+        }
+      } else {
+        parts.push(`<circle cx="${xEnd}" cy="${y}" r="${isChamp ? 8 : 6.5}" fill="${isChamp ? 'var(--champ-fill)' : 'var(--saved)'}" stroke="var(--surface)" stroke-width="2"/>`);
+        if (isChamp) {
+          parts.push(`<text x="${xEnd + 13}" y="${y + 3.5}" font-size="9.5" font-weight="800" fill="var(--champ)">CHAMP</text>`);
+        } else {
+          parts.push(`<text x="${xEnd + 11}" y="${y + 3.5}" font-size="9.5" font-weight="600" fill="var(--text-3)">LIVE</text>`);
+        }
+      }
+
+      parts.push(`</g>`);
+    });
+
+    parts.push(`</svg>`);
+    wrap.innerHTML = parts.join("");
+
+    // Attach SVG listeners
+    wrap.querySelectorAll("[data-lineage]").forEach(g => {
+      const id = parseInt(g.getAttribute("data-lineage"), 10);
+      const l = lineages.find(x => x.id === id);
+      g.addEventListener("click", () => {
+        state.selectedLineageId = id;
+        const p = run.provenance === "saved" ? getLineageProfile(run.seed, id) : null;
+        if (p) state.selectedProfileName = p.name;
+        renderTree();
+        renderInspector();
+      });
+      g.addEventListener("mouseenter", evt => {
+        const parentNote = l.origin === "Initial"
+          ? "Root: supplied initial zero policy"
+          : l.origin === "Fresh"
+            ? "No parent (random draft, max novelty of 32)"
+            : "<strong>Unknown parent</strong> — not recorded in schema (50% champion / 50% hall)";
+        showTooltip(evt, `
+          <strong>Lineage L${l.id} (${l.origin})</strong><br>
+          Born: <span class="mono">${fmtInt(l.born_at)}</span> &middot; End: <span class="mono">${l.retired_at != null ? fmtInt(l.retired_at) + " (" + l.retirement + ")" : "Surviving"}</span><br>
+          Rounds: <span class="mono">${l.rounds}</span> &middot; Accepted: <span class="mono">${l.accepted}</span> &middot; Ext: <span class="mono">${l.extensions_used}</span> &middot; Prom: <span class="mono">${l.promotions}</span><br>
+          <span style="opacity:.85">${parentNote}</span>
+        `);
+        if (state.showPool && l.origin === "Fork" && state.hoverForkId !== id) {
+          state.hoverForkId = id;
+          wrap.querySelectorAll("[data-lineage]").forEach(other => {
+            const oid = parseInt(other.getAttribute("data-lineage"), 10);
+            const ol = lineages.find(x => x.id === oid);
+            if (!ol || oid === id) return;
+            if (!isEligibleForkCandidate(ol, l)) other.classList.add("dimmed");
+            else other.classList.add("pool-highlight");
+          });
+        }
+      });
+      g.addEventListener("mousemove", moveTooltip);
+      g.addEventListener("mouseleave", () => {
+        hideTooltip();
+        if (state.hoverForkId !== null) {
+          state.hoverForkId = null;
+          wrap.querySelectorAll("[data-lineage]").forEach(other => {
+            const oid = parseInt(other.getAttribute("data-lineage"), 10);
+            const ol = lineages.find(x => x.id === oid);
+            other.classList.remove("pool-highlight");
+            if (ol && matchesFilters(ol, run)) other.classList.remove("dimmed");
+          });
+        }
+      });
+    });
+
+    wrap.querySelectorAll("[data-rev]").forEach(g => {
+      g.addEventListener("click", () => {
+        const idx = parseInt(g.getAttribute("data-rev"), 10);
+        state.selectedReviewIdx = state.selectedReviewIdx === idx ? null : idx;
+        renderTree();
+        renderReviews();
+      });
+    });
+  }
+
+  function renderInspector() {
+    const run = currentRun();
+    const el = document.getElementById("inspector-body");
+    const l = run.lineages.find(x => x.id === state.selectedLineageId) || run.lineages[0];
+    if (!l) { el.innerHTML = `<div class="muted-note">No lineage selected.</div>`; return; }
+
+    const isChamp = run.champion_lineage === l.id;
+    const statusCls = isChamp ? "status-Champ" : (l.retired_at == null ? "status-Active" : (l.retirement === "Duplicate" ? "status-Duplicate" : "status-Behind"));
+    const statusText = isChamp ? "Final Champion" : (l.retired_at == null ? "Surviving" : `Retired: ${l.retirement}`);
+    const accRate = l.rounds ? Math.round((l.accepted / l.rounds) * 100) : 0;
+
+    let parentBox = "";
+    if (l.origin === "Initial") {
+      parentBox = `<div class="parentage-box parentage-root"><strong>Parentage: Root policy</strong><br>Seeded directly from the supplied initial <code>zero</code> policy passed to <code>incubate()</code>.</div>`;
+    } else if (l.origin === "Fresh") {
+      parentBox = `<div class="parentage-box parentage-none"><strong>Parentage: None (Fresh restart)</strong><br>Constructed from random weights (most unusual of 32 drafts by probe action ordering). No parent lineage.</div>`;
+    } else {
+      const eligible = run.lineages.filter(x => isEligibleForkCandidate(x, l)).map(x => `L${x.id}`).join(", ");
+      parentBox = `<div class="parentage-box parentage-unknown"><strong>? Parentage: Unknown (not recorded)</strong><br><code>incubation.rs</code> picks <strong>50% incumbent champion</strong> or <strong>50% hall</strong> (past champions &amp; retired elites), then discards the parent ID.<br><span style="color:var(--text-3);font-size:11px;">Eligible prior pool at birth: <strong>${eligible || "Initial policy"}</strong></span></div>`;
+    }
+
+    const p = run.provenance === "saved" ? getLineageProfile(run.seed, l.id) : null;
+    let profHtml = "";
+    if (p) {
+      const tags = strategyTags(p).map(t => `<span class="spec-tag ${t.cls}">${t.label}</span>`).join("");
+      profHtml = `
+        <div style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <strong style="font-size:12px;">Behavior Profile</strong>
+            ${provBadgeHtml("saved", "tables.txt")}
+          </div>
+          <div style="margin-bottom:6px;">${tags || `<span class="spec-tag">Near-speaker cycle</span>`}</div>
+          <div class="bar-row"><span>Speaker pts</span><div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, p.speaker / 70 * 100)}%;background:var(--initial)"></div></div><span class="mono" style="text-align:right">${fmt(p.speaker, 1)}</span></div>
+          <div class="bar-row"><span>Auto spk</span><div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, p.auto_speaker / 45 * 100)}%;background:var(--extend)"></div></div><span class="mono" style="text-align:right">${fmt(p.auto_speaker, 1)}</span></div>
+          <div class="bar-row"><span>t:Near / Far</span><div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, (p.t_near + p.t_far) * 100)}%;background:var(--fresh)"></div></div><span class="mono" style="text-align:right">${Math.round(p.t_near * 100)}/${Math.round(p.t_far * 100)}%</span></div>
+          <div class="bar-row"><span>t:Source</span><div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, p.t_source * 100)}%;background:#0284c7"></div></div><span class="mono" style="text-align:right">${Math.round(p.t_source * 100)}%</span></div>
+          <div class="bar-row"><span>t:Def / Clb</span><div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, (p.t_defend + p.t_climb) * 100)}%;background:var(--retire-dup)"></div></div><span class="mono" style="text-align:right">${Math.round(p.t_defend * 100)}/${Math.round(p.t_climb * 100)}%</span></div>
+          <div style="font-size:11px;color:var(--text-3);margin-top:6px;" class="mono">Margin: ${fmt(p.margin, 1)} &middot; Amp: ${fmt(p.ampNotes, 1)} &middot; Pass&rarr;Mate: ${fmt(p.passToMate, 2)} &middot; Idle: ${fmt(p.idle, 1)}s</div>
+        </div>`;
+    } else if (l.operators) {
+      const totalTried = l.operators.reduce((a, o) => a + o.tried, 0);
+      const totalFin = l.operators.reduce((a, o) => a + o.finalist, 0);
+      const topOps = [...l.operators].sort((a, b) => b.accepted - a.accepted).slice(0, 4);
+      profHtml = `
+        <div style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <strong style="font-size:12px;">Top Operators (step ${fmt(l.step_size, 2)})</strong>
+            ${provBadgeHtml(run.provenance)}
+          </div>
+          <div style="font-size:11px;color:var(--text-3);margin-bottom:6px;" class="mono">${totalTried} tried &rarr; ${totalFin} finalist &rarr; ${l.accepted} accepted</div>
+          ${topOps.map(o => `<div class="bar-row"><span class="mono">${o.operator}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, o.accepted / Math.max(1, l.accepted) * 100)}%;background:var(--accent)"></div></div><span class="mono" style="text-align:right">${o.accepted}/${o.tried}</span></div>`).join("")}
+        </div>`;
+    } else {
+      profHtml = `<div class="muted-note" style="margin-top:10px;">Per-operator counts, <code>step_size</code>, and raw policy weight vectors live inside <code>incubate-${run.seed}.report.json</code>. Switch to <em>Illustrative</em> or use <em>Load report.json</em> to inspect them.</div>`;
+    }
+
+    el.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span class="mono" style="font-size:19px;font-weight:800;">L${l.id}</span>
+          <span class="origin-tag origin-${l.origin}">${l.origin}${l.origin === "Fork" ? " (?)" : ""}</span>
+        </div>
+        <span class="origin-tag ${statusCls}">${statusText}</span>
+      </div>
+
+      ${parentBox}
+
+      <div class="kv-grid">
+        <div class="kv"><div class="k">born_at</div><div class="v mono">${fmtInt(l.born_at)}</div></div>
+        <div class="kv"><div class="k">retired_at</div><div class="v mono">${l.retired_at != null ? fmtInt(l.retired_at) : "null (live)"}</div></div>
+        <div class="kv"><div class="k">rounds</div><div class="v mono">${l.rounds}</div></div>
+        <div class="kv"><div class="k">accepted</div><div class="v mono" style="${l.accepted <= 2 ? 'color:var(--fork)' : ''}">${l.accepted} (${accRate}%)</div></div>
+        <div class="kv"><div class="k">extensions_used</div><div class="v mono">${l.extensions_used} / ${run.config.extensions}</div></div>
+        <div class="kv"><div class="k">promotions</div><div class="v mono">${l.promotions}</div></div>
+      </div>
+
+      ${l.accepted <= 2 ? `<div class="callout warn" style="margin-top:8px;"><p><strong>README warning sign:</strong> Only ${l.accepted} accepted step${l.accepted === 1 ? "" : "s"} in ${l.rounds} rounds.</p></div>` : ""}
+      ${profHtml}
+    `;
+  }
+
+  function renderReviews() {
+    const run = currentRun();
+    const strip = document.getElementById("reviews-strip");
+    const detail = document.getElementById("review-detail");
+
+    strip.innerHTML = run.reviews.map(r => {
+      const chips = [];
+      if (r.extended && r.extended.length) chips.push(`<span class="rev-chip" style="background:var(--extend-bg);color:var(--extend)">ext ${r.extended.map(x => "L" + x).join(",")}</span>`);
+      if (r.retired != null) chips.push(`<span class="rev-chip" style="background:var(--retire-behind-bg);color:var(--retire-behind)">ret L${r.retired}</span>`);
+      if (r.born != null) chips.push(`<span class="rev-chip" style="background:var(--fork-bg);color:var(--fork)">born L${r.born}</span>`);
+      if (!chips.length) chips.push(`<span style="color:var(--text-3);font-size:10.5px;">No roster change</span>`);
+      if (r.challenge) chips.push(`<span class="rev-chip" style="background:var(--champ-bg);color:var(--champ)">${r.challenge.accepted ? "★ promoted" : "✕ held"}</span>`);
+      return `
+        <button type="button" class="rev-card${state.selectedReviewIdx === r.idx ? " active" : ""}" data-rev-card="${r.idx}">
+          <div class="rev-head">
+            <span class="mono">R${r.idx}</span>
+            <span class="mono" style="color:var(--text-3);font-size:10.5px;">${r.at != null ? fmtInt(r.at) : "~cadence"}</span>
+          </div>
+          <div class="rev-events">${chips.join("")}</div>
+        </button>`;
+    }).join("");
+
+    strip.querySelectorAll("[data-rev-card]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const idx = parseInt(btn.getAttribute("data-rev-card"), 10);
+        state.selectedReviewIdx = state.selectedReviewIdx === idx ? null : idx;
+        renderTree();
+        renderReviews();
+      });
+    });
+
+    const sel = run.reviews.find(r => r.idx === state.selectedReviewIdx);
+    if (!sel) {
+      detail.innerHTML = `<div class="muted-note">Final challenge: <strong class="mono">${run.final_challenge.accepted ? "ACCEPTED" : "REJECTED"}</strong> (${fmtSigned(run.final_challenge.gain, 1)} &plusmn; ${fmt(run.final_challenge.se, 1)} SE, challenger lineage: <span class="mono">${run.final_challenge.lineage == null ? "null (earlier champion / incumbent)" : "L" + run.final_challenge.lineage}</span>). Select a review card above to inspect details.</div>`;
+      return;
+    }
+
+    if (sel.standings && sel.standings.length) {
+      const oppLabels = ["Champion", "Peers", "History", "History (2)"];
+      const chalHtml = sel.challenge ? `
+        <div class="callout" style="margin-top:10px;">
+          <h4>Challenge: ${sel.challenge.lineage != null ? `L${sel.challenge.lineage}` : "null"} &rarr; ${sel.challenge.accepted ? "PROMOTED" : "REJECTED"} (${fmtSigned(sel.challenge.gain, 2)} &plusmn; ${fmt(sel.challenge.se, 2)} SE)</h4>
+          ${sel.challenge.by_opponent ? `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:6px;">
+            ${sel.challenge.by_opponent.map((v, i) => `<div class="kv"><div class="k">${oppLabels[i]}</div><div class="v mono ${v >= 0 ? 'pos' : 'neg'}">${fmtSigned(v, 2)}</div></div>`).join("")}
+          </div>` : ""}
+        </div>` : "";
+
+      detail.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <strong class="mono">Review R${sel.idx} @ ${sel.at != null ? fmtInt(sel.at) : "—"}</strong>
+          ${provBadgeHtml(run.provenance)}
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Lineage</th><th class="num">Rounds</th><th>Protected</th><th class="num">Margin</th><th class="num">vs Champ (&plusmn;SE)</th><th class="num">Progress (&plusmn;SE)</th><th class="num">Pref Dist</th></tr></thead>
+            <tbody>
+              ${sel.standings.map(s => `<tr>
+                <td class="mono" style="font-weight:700;">L${s.lineage}</td>
+                <td class="num">${s.rounds}</td>
+                <td>${s.protected ? `<span class="origin-tag origin-Initial">protected</span>` : "mature"}</td>
+                <td class="num">${fmt(s.margin, 1)}</td>
+                <td class="num ${s.versus_champion >= 0 ? 'pos' : 'neg'}">${fmtSigned(s.versus_champion, 1)} &plusmn; ${fmt(s.versus_champion_se, 1)}</td>
+                <td class="num ${s.progress >= 0 ? 'pos' : 'neg'}">${fmtSigned(s.progress, 1)} &plusmn; ${fmt(s.progress_se, 1)}</td>
+                <td class="num">${fmt(s.preference_distance, 3)}</td>
+              </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+        ${chalHtml}`;
+    } else {
+      detail.innerHTML = `<div class="muted-note"><strong>Review R${sel.idx}</strong> (${sel.at != null ? `event recorded @ ${fmtInt(sel.at)} calls` : "exact timestamp not in tables.txt"}) &middot; Extended: <span class="mono">${sel.extended.length ? sel.extended.map(x => "L" + x).join(", ") : "none"}</span> &middot; Retired: <span class="mono">${sel.retired != null ? "L" + sel.retired : "none"}</span> &middot; Born: <span class="mono">${sel.born != null ? "L" + sel.born : "none"}</span>.<br>Full <code>standings[]</code> and <code>challenge.by_opponent[4]</code> live inside <code>incubate-${run.seed}.report.json</code> (load the file or switch to <em>Illustrative Demo</em>).</div>`;
+    }
+  }
+
+  function renderSpending() {
+    const run = currentRun();
+    const sp = run.spending;
+    const total = sp.screen + sp.confirm + sp.review + sp.promote + sp.finish;
+    document.getElementById("spend-total").textContent = `${fmtInt(total)} calls (${fmtInt(total * 2)} matches)`;
+
+    const segs = [
+      { key: "screen", label: "Screen", val: sp.screen, color: "#0f766e" },
+      { key: "confirm", label: "Confirm", val: sp.confirm, color: "#0284c7" },
+      { key: "review", label: "Review", val: sp.review, color: "#6366f1" },
+      { key: "promote", label: "Promote", val: sp.promote, color: "#d97706" },
+      { key: "finish", label: "Finish", val: sp.finish, color: "#64748b" }
+    ];
+    document.getElementById("spend-bar-wrap").innerHTML = `
+      <div class="spend-bar">
+        ${segs.map(s => {
+          const pct = (s.val / total) * 100;
+          return `<div class="spend-seg" style="width:${pct}%;background:${s.color}" title="${s.label}: ${fmtInt(s.val)} (${pct.toFixed(1)}%)">${pct >= 9 ? `${pct.toFixed(0)}%` : ""}</div>`;
+        }).join("")}
+      </div>
+      <div class="spend-legend">
+        ${segs.map(s => `<span class="leg-item"><span class="leg-dot" style="background:${s.color}"></span><strong>${s.label}</strong>: <span class="mono">${fmtInt(s.val)}</span> (${(s.val / total * 100).toFixed(1)}%)</span>`).join("")}
+      </div>`;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5. TAB 2: STRATEGY DEVELOPMENT (SCATTER + COMPARE + OPERATORS + TABLE)
+  // ---------------------------------------------------------------------------
+  function populateAxisSelectors() {
+    const opts = METRICS.map(m => `<option value="${m.key}">${m.label}</option>`).join("");
+    ["axis-x", "axis-y", "axis-size"].forEach(id => {
+      document.getElementById(id).innerHTML = opts;
+    });
+    document.getElementById("axis-x").value = state.scatterX;
+    document.getElementById("axis-y").value = state.scatterY;
+    document.getElementById("axis-size").value = state.scatterSize;
+  }
+
+  function scopedProfiles() {
+    const run = currentRun();
+    if (run.provenance !== "saved" || state.scatterScope === "all") return PROFILES;
+    return PROFILES.filter(p => p.seed === run.seed || p.isZero);
+  }
+
+  function renderScatter() {
+    const wrap = document.getElementById("scatter-svg-wrap");
+    const run = currentRun();
+    const list = scopedProfiles();
+    const xKey = state.scatterX;
+    const yKey = state.scatterY;
+    const sKey = state.scatterSize;
+    const xLabel = (METRICS.find(m => m.key === xKey) || {}).label || xKey;
+    const yLabel = (METRICS.find(m => m.key === yKey) || {}).label || yKey;
+
+    const w = 640, h = 380, ml = 58, mr = 24, mt = 20, mb = 46;
+    const pw = w - ml - mr, ph = h - mt - mb;
+
+    const xs = list.map(p => p[xKey] || 0);
+    const ys = list.map(p => p[yKey] || 0);
+    const ss = list.map(p => Math.abs(p[sKey] || 0));
+    let xMin = Math.min(...xs), xMax = Math.max(...xs);
+    let yMin = Math.min(...ys), yMax = Math.max(...ys);
+    if (xMin === xMax) { xMin -= 1; xMax += 1; }
+    if (yMin === yMax) { yMin -= 1; yMax += 1; }
+    const xPad = (xMax - xMin) * 0.08, yPad = (yMax - yMin) * 0.1;
+    xMin -= xPad; xMax += xPad; yMin -= yPad; yMax += yPad;
+    const sMax = Math.max(...ss, 0.001);
+
+    const xOf = v => ml + ((v - xMin) / (xMax - xMin)) * pw;
+    const yOf = v => mt + ph - ((v - yMin) / (yMax - yMin)) * ph;
+
+    const parts = [];
+    parts.push(`<svg viewBox="0 0 ${w} ${h}" width="100%" style="min-width:480px;display:block;" role="img" aria-label="Behavioral scatter plot">`);
+    for (let i = 0; i <= 4; i++) {
+      const gx = xMin + (i / 4) * (xMax - xMin);
+      const gy = yMin + (i / 4) * (yMax - yMin);
+      parts.push(`<line x1="${xOf(gx)}" y1="${mt}" x2="${xOf(gx)}" y2="${mt + ph}" stroke="var(--border)" stroke-width="1"/>`);
+      parts.push(`<line x1="${ml}" y1="${yOf(gy)}" x2="${ml + pw}" y2="${yOf(gy)}" stroke="var(--border)" stroke-width="1"/>`);
+      parts.push(`<text x="${xOf(gx)}" y="${mt + ph + 16}" text-anchor="middle" font-size="10" fill="var(--text-3)" class="mono-svg">${fmt(gx, Math.abs(xMax - xMin) < 2 ? 2 : 0)}</text>`);
+      parts.push(`<text x="${ml - 8}" y="${yOf(gy) + 3.5}" text-anchor="end" font-size="10" fill="var(--text-3)" class="mono-svg">${fmt(gy, Math.abs(yMax - yMin) < 2 ? 2 : 0)}</text>`);
+    }
+    parts.push(`<text x="${ml + pw / 2}" y="${h - 8}" text-anchor="middle" font-size="11" font-weight="600" fill="var(--text-2)">${escapeHtml(xLabel)}</text>`);
+    parts.push(`<text transform="translate(15 ${mt + ph / 2}) rotate(-90)" text-anchor="middle" font-size="11" font-weight="600" fill="var(--text-2)">${escapeHtml(yLabel)}</text>`);
+
+    list.forEach(p => {
+      const cx = xOf(p[xKey] || 0);
+      const cy = yOf(p[yKey] || 0);
+      const r = 5 + Math.sqrt(Math.abs(p[sKey] || 0) / sMax) * 11;
+      const isSel = state.selectedProfileName === p.name;
+      let fill = "var(--fresh)", stroke = "var(--surface)";
+      if (p.isChampion || p.isEliteChamp) { fill = "var(--champ-fill)"; stroke = "var(--champ)"; }
+      else if (p.isEvolve) { fill = "var(--extend)"; }
+      else if (p.isZero) { fill = "var(--text-3)"; }
+      else if (p.retired === "Behind") { fill = "var(--retire-behind)"; }
+      else if (p.lineage != null && p.retired == null) { fill = "var(--initial)"; }
+      if (isSel) stroke = "var(--text)";
+
+      parts.push(`<circle class="scat-dot" data-pname="${escapeHtml(p.name)}" cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" fill-opacity="${isSel ? 0.95 : 0.72}" stroke="${stroke}" stroke-width="${isSel ? 2.5 : 1.4}" style="cursor:pointer;"/>`);
+      if (p.isChampion || p.isEvolve || p.isZero || isSel || p.ampNotes >= 4 || p.passToMate >= 0.7 || p.t_climb >= 0.5) {
+        const short = p.name.replace("incubate-", "i").replace("evolve-", "e").replace("/lineage-", "/L");
+        parts.push(`<text x="${cx + r + 3}" y="${cy + 3}" font-size="9.5" font-weight="${isSel ? 700 : 500}" fill="var(--text-2)" class="mono-svg">${escapeHtml(short)}</text>`);
+      }
+    });
+    parts.push(`</svg>`);
+    if (run.provenance !== "saved") {
+      parts.push(`<div class="muted-note" style="margin:6px 8px 4px;">Showing real 2024 <code>tables.txt</code> profiles for reference (no synthetic strategy telemetry is generated for illustrative demo).</div>`);
+    }
+    wrap.innerHTML = parts.join("");
+
+    wrap.querySelectorAll(".scat-dot").forEach(dot => {
+      const pname = dot.getAttribute("data-pname");
+      const p = PROFILES.find(x => x.name === pname);
+      dot.addEventListener("click", () => {
+        state.selectedProfileName = pname;
+        renderScatter();
+        renderStrategyCompare();
+        renderProfilesTable();
+      });
+      dot.addEventListener("mouseenter", evt => {
+        showTooltip(evt, `
+          <strong>${escapeHtml(p.name)}</strong> ${p.retired ? `(${p.retired})` : ""}<br>
+          ${xLabel}: <span class="mono">${fmt(p[xKey], 2)}</span><br>
+          ${yLabel}: <span class="mono">${fmt(p[yKey], 2)}</span><br>
+          Margin: <span class="mono">${fmt(p.margin, 1)}</span> &middot; Amp: <span class="mono">${fmt(p.ampNotes, 1)}</span> &middot; Pass&rarr;Mate: <span class="mono">${fmt(p.passToMate, 2)}</span>
+        `);
+      });
+      dot.addEventListener("mousemove", moveTooltip);
+      dot.addEventListener("mouseleave", hideTooltip);
+    });
+  }
+
+  function renderStrategyCompare() {
+    const el = document.getElementById("strategy-compare-body");
+    const p = PROFILES.find(x => x.name === state.selectedProfileName) || PROFILES.find(x => x.name === "incubate-11/lineage-2") || PROFILES[1];
+    const seed = p.seed || 11;
+    const champ = PROFILES.find(x => x.name === `incubate-${seed}`) || PROFILES[2];
+    const evo = PROFILES.find(x => x.name === `evolve-${seed}`) || PROFILES[1];
+    const tags = strategyTags(p).map(t => `<span class="spec-tag ${t.cls}">${t.label}</span>`).join("");
+
+    const ptsRows = [
+      { lbl: "Speaker", key: "speaker", max: 70, color: "var(--initial)" },
+      { lbl: "Auto spk", key: "auto_speaker", max: 45, color: "var(--extend)" },
+      { lbl: "Amp pts", key: "amp", max: 25, color: "var(--fork)" },
+      { lbl: "Amplified", key: "amplified", max: 20, color: "#d97706" },
+      { lbl: "Trap", key: "trap", max: 12, color: "var(--champ-fill)" },
+      { lbl: "Onstage", key: "onstage", max: 6, color: "var(--retire-dup)" },
+      { lbl: "Fouls won", key: "fouls_won", max: 8, color: "#64748b" }
+    ];
+    const timeRows = [
+      { lbl: "t:near", key: "t_near", max: 0.6, color: "var(--initial)" },
+      { lbl: "t:far", key: "t_far", max: 0.6, color: "#0284c7" },
+      { lbl: "t:source", key: "t_source", max: 0.6, color: "var(--fresh)" },
+      { lbl: "t:amp", key: "t_amp", max: 0.5, color: "var(--fork)" },
+      { lbl: "t:defend", key: "t_defend", max: 0.6, color: "var(--retire-dup)" },
+      { lbl: "t:block", key: "t_block", max: 0.4, color: "var(--retire-behind)" },
+      { lbl: "t:climb", key: "t_climb", max: 0.8, color: "#0f766e" }
+    ];
+
+    const renderGroup = (title, rows) => `
+      <div style="margin-top:10px;">
+        <div style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.03em;margin-bottom:6px;">${title}</div>
+        ${rows.map(r => {
+          const w = Math.min(100, (p[r.key] / r.max) * 100);
+          const cw = Math.min(99, (champ[r.key] / r.max) * 100);
+          return `<div class="bar-row">
+            <span>${r.lbl}</span>
+            <div class="bar-track">
+              <div class="bar-fill" style="width:${w}%;background:${r.color}"></div>
+              <div class="bar-fill-cmp" style="left:${cw}%" title="incubate-${seed} champion: ${fmt(champ[r.key], 2)}"></div>
+            </div>
+            <span class="mono" style="text-align:right">${fmt(p[r.key], r.max <= 1 ? 2 : 1)}</span>
+          </div>`;
+        }).join("")}
+      </div>`;
+
+    el.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+        <div>
+          <div class="mono" style="font-size:14px;font-weight:800;">${escapeHtml(p.name)}</div>
+          <div style="margin-top:3px;">${tags || `<span class="spec-tag">Near-speaker cycle</span>`}</div>
+        </div>
+        <div style="text-align:right;" class="mono">
+          <div style="font-size:16px;font-weight:800;" class="${p.margin >= champ.margin ? 'pos' : 'neg'}">${fmt(p.margin, 1)}</div>
+          <div style="font-size:10.5px;color:var(--text-3);">vs ${champ.name}: ${fmtSigned(p.margin - champ.margin, 1)}</div>
+        </div>
+      </div>
+      <div class="kv-grid" style="grid-template-columns:repeat(3,1fr);">
+        <div class="kv"><div class="k">pass&rarr;mate</div><div class="v mono">${fmt(p.passToMate, 2)}</div></div>
+        <div class="kv"><div class="k">amp notes</div><div class="v mono">${fmt(p.ampNotes, 1)}</div></div>
+        <div class="kv"><div class="k">idle (s)</div><div class="v mono">${fmt(p.idle, 1)}</div></div>
+      </div>
+      ${renderGroup("Points per match (tick = incubate-" + seed + ")", ptsRows)}
+      ${renderGroup("Time shares (tick = incubate-" + seed + ")", timeRows)}
+      <div class="muted-note" style="margin-top:10px;">
+        <strong>evolve-${seed} reference:</strong> margin <span class="mono">${fmt(evo.margin, 1)}</span>, speaker <span class="mono">${fmt(evo.speaker, 1)}</span>, ampNotes <span class="mono">${fmt(evo.ampNotes, 1)}</span>, pass&rarr;mate <span class="mono">${fmt(evo.passToMate, 2)}</span>.
+      </div>
+    `;
+  }
+
+  function renderOperators() {
+    const run = currentRun();
+    const provEl = document.getElementById("op-prov");
+    const body = document.getElementById("operator-body");
+
+    const hasOps = run.lineages.some(l => Array.isArray(l.operators) && l.operators.length > 0);
+    if (!hasOps) {
+      provEl.outerHTML = provBadgeHtml("saved", "Schema Preview · Not in tables.txt").replace("<span ", `<span id="op-prov" `);
+      body.innerHTML = `<div class="muted-note">Exact per-operator counts (<code>OperatorCount { operator, tried, finalist, accepted }</code>) are stored inside <code>incubate-${run.seed}.report.json</code> and are not tabulated in <code>tables.txt</code>. Switch to <strong>Illustrative · Full Report Schema Demo</strong> or load a local <code>report.json</code> file to inspect the 9-operator funnel.</div>`;
+      return;
+    }
+
+    provEl.outerHTML = provBadgeHtml(run.provenance, run.provenance === "illustrative" ? "Illustrative Data" : "Loaded JSON").replace("<span ", `<span id="op-prov" `);
+
+    const agg = OPERATORS.map(op => ({ operator: op, tried: 0, finalist: 0, accepted: 0 }));
+    run.lineages.forEach(l => {
+      (l.operators || []).forEach(o => {
+        const row = agg.find(a => a.operator === o.operator);
+        if (row) { row.tried += o.tried; row.finalist += o.finalist; row.accepted += o.accepted; }
+      });
+    });
+    const maxTried = Math.max(...agg.map(a => a.tried), 1);
+
+    body.innerHTML = `
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;">
+        ${agg.map(a => {
+          const finRate = a.tried ? (a.finalist / a.tried * 100).toFixed(1) : "0.0";
+          const accRate = a.tried ? (a.accepted / a.tried * 100).toFixed(1) : "0.0";
+          return `<div class="schema-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+              <strong class="mono" style="font-size:12px;">${a.operator}</strong>
+              <span class="mono" style="font-size:11px;color:var(--text-3);">${accRate}% acc</span>
+            </div>
+            <div class="bar-track" style="height:10px;background:var(--bg-subtle);position:relative;">
+              <div style="position:absolute;left:0;top:0;height:100%;width:${a.tried / maxTried * 100}%;background:var(--border-strong);border-radius:999px;"></div>
+              <div style="position:absolute;left:0;top:0;height:100%;width:${a.finalist / maxTried * 100}%;background:var(--extend);border-radius:999px;"></div>
+              <div style="position:absolute;left:0;top:0;height:100%;width:${a.accepted / maxTried * 100}%;background:var(--initial);border-radius:999px;"></div>
+            </div>
+            <div class="mono" style="font-size:10.5px;color:var(--text-2);margin-top:5px;">
+              tried ${a.tried} &rarr; finalist ${a.finalist} (${finRate}%) &rarr; accepted ${a.accepted}
+            </div>
+          </div>`;
+        }).join("")}
+      </div>`;
+  }
+
+  function renderProfilesTable() {
+    const q = state.search.trim().toLowerCase();
+    let rows = [...PROFILES];
+    if (q) {
+      rows = rows.filter(p => {
+        const tagStr = strategyTags(p).map(t => t.label).join(" ").toLowerCase();
+        return p.name.toLowerCase().includes(q) || tagStr.includes(q) || (p.retired || "").toLowerCase().includes(q);
+      });
+    }
+    const col = state.sortCol;
+    const mul = state.sortDir === "asc" ? 1 : -1;
+    rows.sort((a, b) => {
+      if (col === "name") return a.name.localeCompare(b.name) * mul;
+      return ((a[col] || 0) - (b[col] || 0)) * mul;
+    });
+
+    const tbody = document.getElementById("profiles-tbody");
+    tbody.innerHTML = rows.map(p => {
+      const tags = strategyTags(p).map(t => `<span class="spec-tag ${t.cls}">${t.label}</span>`).join("");
+      const st = p.retired ? `<span class="origin-tag status-Behind" style="font-size:9.5px;padding:1px 5px;">${p.retired}</span>` : (p.isChampion || p.isEliteChamp ? `<span class="origin-tag status-Champ" style="font-size:9.5px;padding:1px 5px;">champ</span>` : (p.isEvolve ? `<span class="spec-tag">evolve</span>` : (p.isZero ? `<span class="spec-tag">zero</span>` : `<span class="origin-tag status-Active" style="font-size:9.5px;padding:1px 5px;">live</span>`)));
+      return `<tr data-prow="${escapeHtml(p.name)}" class="${state.selectedProfileName === p.name ? 'selected-row' : ''}" style="cursor:pointer;">
+        <td class="mono" style="font-weight:600;white-space:nowrap;">${escapeHtml(p.name)}</td>
+        <td>${st} ${tags}</td>
+        <td class="num">${fmt(p.margin, 1)}</td>
+        <td class="num">${fmt(p.speaker, 1)}</td>
+        <td class="num">${fmt(p.auto_speaker, 1)}</td>
+        <td class="num">${fmt(p.ampNotes, 1)}</td>
+        <td class="num">${fmt(p.passToMate, 2)}</td>
+        <td class="num">${fmt(p.t_near, 2)}</td>
+        <td class="num">${fmt(p.t_far, 2)}</td>
+        <td class="num">${fmt(p.t_defend, 2)}</td>
+        <td class="num">${fmt(p.t_climb, 2)}</td>
+        <td class="num">${fmt(p.fouls, 2)}</td>
+        <td class="num">${fmt(p.idle, 1)}</td>
+      </tr>`;
+    }).join("");
+
+    tbody.querySelectorAll("[data-prow]").forEach(tr => {
+      tr.addEventListener("click", () => {
+        state.selectedProfileName = tr.getAttribute("data-prow");
+        renderScatter();
+        renderStrategyCompare();
+        renderProfilesTable();
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 6. TAB 3: PERFORMANCE & CROSS-GAME
+  // ---------------------------------------------------------------------------
+  function renderPerformance() {
+    // Forest plot for 2024 paired differences (incubate - evolve)
+    const items = [EVAL_2024.primary, EVAL_2024.cycle, EVAL_2024.relay, EVAL_2024.guard, EVAL_2024.zero];
+    const w = 620, h = 290, ml = 196, mr = 30, mt = 24, mb = 44;
+    const pw = w - ml - mr;
+    const rowH = (h - mt - mb) / items.length;
+    const lo = -46, hi = 52;
+    const xOf = v => ml + ((v - lo) / (hi - lo)) * pw;
+
+    const svg = [`<svg viewBox="0 0 ${w} ${h}" width="100%" style="min-width:480px;display:block;" role="img" aria-label="2024 paired differences with 95 percent intervals">`];
+    [-40, -20, 0, 20, 40].forEach(t => {
+      const x = xOf(t);
+      svg.push(`<line x1="${x}" y1="${mt}" x2="${x}" y2="${h - mb}" stroke="${t === 0 ? 'var(--text-2)' : 'var(--border)'}" stroke-width="${t === 0 ? 1.5 : 1}" stroke-dasharray="${t === 0 ? '3 3' : ''}"/>`);
+      svg.push(`<text x="${x}" y="${h - mb + 16}" text-anchor="middle" font-size="10" fill="var(--text-3)" class="mono-svg">${t > 0 ? '+' + t : t}</text>`);
+    });
+    svg.push(`<text x="${ml + pw / 2}" y="${h - 8}" text-anchor="middle" font-size="10.5" fill="var(--text-2)">Paired difference: incubate &minus; evolve (points / match, 95% t-interval, n=5 seeds)</text>`);
+
+    items.forEach((it, idx) => {
+      const y = mt + idx * rowH + rowH / 2;
+      const d = it.diff;
+      const xL = xOf(d.mean - d.half95), xR = xOf(d.mean + d.half95), xM = xOf(d.mean);
+      const isPrimary = idx === 0;
+      svg.push(`<text x="${ml - 10}" y="${y - 2}" text-anchor="end" font-size="11" font-weight="${isPrimary ? 700 : 500}" fill="var(--text)">${escapeHtml(it.label)}</text>`);
+      svg.push(`<text x="${ml - 10}" y="${y + 11}" text-anchor="end" font-size="9.5" fill="var(--text-3)" class="mono-svg">${fmtSigned(d.mean, 1)} &plusmn; ${fmt(d.half95, 1)}</text>`);
+      svg.push(`<line x1="${xL}" y1="${y}" x2="${xR}" y2="${y}" stroke="${isPrimary ? 'var(--initial)' : 'var(--text-2)'}" stroke-width="${isPrimary ? 3 : 2}"/>`);
+      svg.push(`<line x1="${xL}" y1="${y - 5}" x2="${xL}" y2="${y + 5}" stroke="${isPrimary ? 'var(--initial)' : 'var(--text-2)'}" stroke-width="1.5"/>`);
+      svg.push(`<line x1="${xR}" y1="${y - 5}" x2="${xR}" y2="${y + 5}" stroke="${isPrimary ? 'var(--initial)' : 'var(--text-2)'}" stroke-width="1.5"/>`);
+      d.by_seed.forEach((sv, si) => {
+        const sx = xOf(sv);
+        const sy = y + ((si - 2) * 2.4);
+        svg.push(`<circle cx="${sx}" cy="${sy}" r="3" fill="${sv >= 0 ? 'var(--initial)' : 'var(--neg)'}" opacity="0.72"><title>${it.label} seed ${EVAL_2024.seeds[si]}: ${fmtSigned(sv, 2)}</title></circle>`);
+      });
+      svg.push(`<circle cx="${xM}" cy="${y}" r="5.5" fill="${isPrimary ? 'var(--initial)' : 'var(--surface)'}" stroke="${isPrimary ? 'var(--initial)' : 'var(--text)'}" stroke-width="2"/>`);
+    });
+    svg.push(`</svg>`);
+    document.getElementById("forest-svg-wrap").innerHTML = svg.join("");
+
+    // 5x5 Head-to-Head Heatmap
+    const hm = EVAL_2024.head_to_head;
+    const cellBg = v => {
+      const t = Math.min(1, Math.abs(v) / 8.5);
+      if (v >= 0) return `rgba(15, 118, 110, ${0.1 + t * 0.52})`;
+      return `rgba(180, 35, 59, ${0.1 + t * 0.48})`;
+    };
+    document.getElementById("heatmap-wrap").innerHTML = `
+      <table class="heatmap-table">
+        <thead>
+          <tr>
+            <th>inc \\ evo</th>
+            ${EVAL_2024.seeds.map(s => `<th class="num">evo-${s}</th>`).join("")}
+            <th class="num">Row mean</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${hm.matrix.map((row, r) => `<tr>
+            <th class="mono" style="background:var(--surface-2);">inc-${EVAL_2024.seeds[r]}</th>
+            ${row.map((v, c) => `<td class="hm-cell${r === c ? ' hm-diag' : ''}" style="background:${cellBg(v)}" title="incubate-${EVAL_2024.seeds[r]} vs evolve-${EVAL_2024.seeds[c]}: ${fmtSigned(v, 2)}">${fmtSigned(v, 1)}</td>`).join("")}
+            <td class="num ${hm.by_incubate_seed[r] >= 0 ? 'pos' : 'neg'}">${fmtSigned(hm.by_incubate_seed[r], 1)}</td>
+          </tr>`).join("")}
+          <tr>
+            <th>Col mean</th>
+            ${hm.by_evolve_seed.map(v => `<td class="num ${v >= 0 ? 'pos' : 'neg'}">${fmtSigned(v, 1)}</td>`).join("")}
+            <td class="num pos" style="font-weight:800;">+1.1</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="muted-note" style="margin-top:8px;">Overall across all 25 pairings: <strong class="mono">+1.13</strong> (&plusmn;4.02 over incubate seeds, &plusmn;2.38 over evolve seeds). Same-seed diagonal: <strong class="mono">+0.89 &plusmn; 4.52</strong>.</div>
+    `;
+
+    // Cross-game table & SVG
+    document.getElementById("cross-game-tbody").innerHTML = CROSS_GAME.map(g => `<tr>
+      <td><strong>${escapeHtml(g.game)}</strong><br><span class="mono" style="font-size:10px;color:var(--text-3);">${g.source}</span></td>
+      <td class="num">${fmt(g.evolve, 1)}${g.evolve_ci != null ? ` &plusmn; ${fmt(g.evolve_ci, 1)}` : ""}</td>
+      <td class="num">${fmt(g.incubate, 1)}${g.incubate_ci != null ? ` &plusmn; ${fmt(g.incubate_ci, 1)}` : ""}</td>
+      <td class="num ${g.diff >= 0 ? 'pos' : 'neg'}">${fmtSigned(g.diff, 1)} &plusmn; ${fmt(g.diff_ci, 1)}</td>
+      <td style="font-size:11.5px;">${escapeHtml(g.origins)}</td>
+      <td class="num">${escapeHtml(g.final_won)}</td>
+    </tr>`).join("");
+
+    const cw = 540, ch = 178, cml = 128, cmr = 24, cmt = 18, cmb = 38;
+    const cpw = cw - cml - cmr;
+    const clo = -75, chi = 75;
+    const cx = v => cml + ((v - clo) / (chi - clo)) * cpw;
+    const crh = (ch - cmt - cmb) / CROSS_GAME.length;
+    const csvg = [`<svg viewBox="0 0 ${cw} ${ch}" width="100%" style="min-width:380px;display:block;" role="img" aria-label="Cross-game paired difference">`];
+    [-60, -30, 0, 30, 60].forEach(t => {
+      csvg.push(`<line x1="${cx(t)}" y1="${cmt}" x2="${cx(t)}" y2="${ch - cmb}" stroke="${t === 0 ? 'var(--text-2)' : 'var(--border)'}" stroke-width="${t === 0 ? 1.5 : 1}" stroke-dasharray="${t === 0 ? '3 3' : ''}"/>`);
+      csvg.push(`<text x="${cx(t)}" y="${ch - cmb + 15}" text-anchor="middle" font-size="10" fill="var(--text-3)" class="mono-svg">${t > 0 ? '+' + t : t}</text>`);
+    });
+    csvg.push(`<text x="${cml + cpw / 2}" y="${ch - 6}" text-anchor="middle" font-size="10" fill="var(--text-3)">Primary paired diff: incubate &minus; evolve (95% CI, n=5 seeds)</text>`);
+    CROSS_GAME.forEach((g, idx) => {
+      const y = cmt + idx * crh + crh / 2;
+      csvg.push(`<text x="${cml - 10}" y="${y + 3.5}" text-anchor="end" font-size="11" font-weight="600" fill="var(--text)">${escapeHtml(g.game)}</text>`);
+      csvg.push(`<line x1="${cx(g.diff - g.diff_ci)}" y1="${y}" x2="${cx(g.diff + g.diff_ci)}" y2="${y}" stroke="var(--text-2)" stroke-width="2.2"/>`);
+      csvg.push(`<circle cx="${cx(g.diff)}" cy="${y}" r="5" fill="${g.diff >= 0 ? 'var(--initial)' : 'var(--neg)'}" stroke="var(--surface)" stroke-width="1.5"/>`);
+      g.by_seed.forEach((v, si) => {
+        csvg.push(`<circle cx="${cx(Math.max(clo, Math.min(chi, v)))}" cy="${y + (si - 2) * 2.2}" r="2.4" fill="var(--extend)" opacity="0.65"/>`);
+      });
+    });
+    csvg.push(`</svg>`);
+    document.getElementById("cross-game-svg-wrap").innerHTML = csvg.join("");
+
+    // Key findings callouts
+    document.getElementById("findings-grid").innerHTML = `
+      <div class="callout warn">
+        <h4>Unknown Parentage in <code>Origin::Fork</code></h4>
+        <p>Every <code>Fork</code> lineage records only <code>origin: "Fork"</code> and <code>born_at</code>. It samples 50% incumbent champion or 50% hall policy without persisting <code>parent_id</code>. Graphs must show <strong>?</strong>, never an inferred edge.</p>
+      </div>
+      <div class="callout neg-c">
+        <h4>2024 Low-Acceptance Warnings</h4>
+        <p>Per <code>incubation/core/README.md</code>, almost no accepted steps is a warning sign. In 2024: <strong>L11/6</strong> accepted 1, <strong>L55/4</strong> accepted 1, and <strong>L44/4</strong> accepted 2.</p>
+      </div>
+      <div class="callout">
+        <h4>Zero Duplicate Retirements</h4>
+        <p>Across all completed 16,000-call studies (2024, 2026, DunkTank), every retirement was <code>Behind</code> — none were caught as <code>Duplicate</code> by the <code>0.01</code> preference-distance threshold.</p>
+      </div>
+      <div class="callout">
+        <h4>Champion Origins Differ by Game</h4>
+        <p>In 2024, all 5 final champions came from <code>Initial</code> (start policy). In 2026 and DunkTank, 3 of 5 champions came from <code>Fresh</code> or <code>Fork</code> lineages.</p>
+      </div>
+    `;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 7. LOCAL FILE LOADER (optional client-side report.json inspection)
+  // ---------------------------------------------------------------------------
+  function handleReportFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        if (!parsed || !Array.isArray(parsed.lineages) || !parsed.config || !parsed.spending) {
+          alert("This JSON does not look like an incubation Report (expected config, spending, lineages, reviews, final_challenge).");
+          return;
+        }
+        const key = "loaded-file";
+        RUNS[key] = {
+          provenance: "loaded",
+          label: `Loaded: ${file.name}`,
+          sourceLabel: file.name,
+          seed: parsed.seed,
+          config: parsed.config,
+          spending: parsed.spending,
+          challenges: (parsed.reviews || []).filter(r => r.challenge).length,
+          challenges_won: (parsed.reviews || []).filter(r => r.challenge && r.challenge.accepted).length,
+          final_challenge: parsed.final_challenge || { lineage: null, gain: 0, se: 0, by_opponent: null, accepted: false },
+          champion_lineage: parsed.champion_lineage != null ? parsed.champion_lineage : null,
+          eval_primary: null,
+          reviews: (parsed.reviews || []).map((r, i) => ({ idx: i + 1, ...r })),
+          lineages: parsed.lineages
+        };
+        const sel = document.getElementById("dataset-select");
+        let opt = sel.querySelector('option[value="loaded-file"]');
+        if (!opt) {
+          opt = document.createElement("option");
+          opt.value = key;
+          sel.appendChild(opt);
+        }
+        opt.textContent = `Loaded · ${file.name} (seed ${parsed.seed})`;
+        sel.value = key;
+        state.datasetKey = key;
+        state.selectedLineageId = parsed.lineages[0] ? parsed.lineages[0].id : 0;
+        state.selectedReviewIdx = null;
+        renderAll();
+      } catch (err) {
+        alert("Failed to parse JSON: " + (err && err.message ? err.message : String(err)));
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 8. EVENT WIRING & INITIAL RENDER
+  // ---------------------------------------------------------------------------
+  function renderAll() {
+    renderHeader();
+    renderKpis();
+    renderTree();
+    renderInspector();
+    renderReviews();
+    renderSpending();
+    renderScatter();
+    renderStrategyCompare();
+    renderOperators();
+    renderProfilesTable();
+    renderPerformance();
+  }
+
+  document.getElementById("dataset-select").addEventListener("change", e => {
+    state.datasetKey = e.target.value;
+    const run = currentRun();
+    state.selectedLineageId = run.champion_lineage != null ? run.champion_lineage : (run.lineages[0] ? run.lineages[0].id : 0);
+    state.selectedReviewIdx = null;
+    if (run.provenance === "saved") {
+      const cp = getLineageProfile(run.seed, state.selectedLineageId);
+      if (cp) state.selectedProfileName = cp.name;
+    }
+    renderAll();
+  });
+
+  document.querySelectorAll(".tab-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.activeTab = btn.dataset.tab;
+      document.querySelectorAll(".tab-btn").forEach(b => {
+        const active = b.dataset.tab === state.activeTab;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      document.querySelectorAll(".tab-panel").forEach(p => {
+        p.classList.toggle("active", p.id === `tab-${state.activeTab}`);
+      });
+    });
+  });
+
+  function bindPillGroup(containerId, stateKey, onChange) {
+    document.querySelectorAll(`#${containerId} .pill-opt`).forEach(btn => {
+      btn.addEventListener("click", () => {
+        state[stateKey] = btn.dataset.val;
+        document.querySelectorAll(`#${containerId} .pill-opt`).forEach(b => b.classList.toggle("active", b === btn));
+        onChange();
+      });
+    });
+  }
+  bindPillGroup("origin-filter", "originFilter", renderTree);
+  bindPillGroup("status-filter", "statusFilter", renderTree);
+  bindPillGroup("scope-filter", "scatterScope", renderScatter);
+
+  document.getElementById("chk-prot").addEventListener("change", e => { state.showProt = e.target.checked; renderTree(); });
+  document.getElementById("chk-reviews").addEventListener("change", e => { state.showReviews = e.target.checked; renderTree(); });
+  document.getElementById("chk-pool").addEventListener("change", e => { state.showPool = e.target.checked; renderTree(); });
+
+  document.getElementById("axis-x").addEventListener("change", e => { state.scatterX = e.target.value; renderScatter(); });
+  document.getElementById("axis-y").addEventListener("change", e => { state.scatterY = e.target.value; renderScatter(); });
+  document.getElementById("axis-size").addEventListener("change", e => { state.scatterSize = e.target.value; renderScatter(); });
+
+  document.getElementById("profile-search").addEventListener("input", e => { state.search = e.target.value; renderProfilesTable(); });
+  document.querySelectorAll("#profiles-table th.sortable").forEach(th => {
+    th.addEventListener("click", () => {
+      const col = th.dataset.sort;
+      if (state.sortCol === col) state.sortDir = state.sortDir === "asc" ? "desc" : "asc";
+      else { state.sortCol = col; state.sortDir = col === "name" ? "asc" : "desc"; }
+      renderProfilesTable();
+    });
+  });
+
+  document.getElementById("load-file-btn").addEventListener("click", () => document.getElementById("report-file-input").click());
+  document.getElementById("report-file-input").addEventListener("change", e => {
+    if (e.target.files && e.target.files[0]) handleReportFile(e.target.files[0]);
+  });
+
+  document.getElementById("theme-btn").addEventListener("click", () => {
+    const html = document.documentElement;
+    const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    html.setAttribute("data-theme", next);
+    document.getElementById("theme-label").textContent = next === "dark" ? "Light" : "Dark";
+  });
+
+  populateAxisSelectors();
+  renderAll();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,54 @@
+{
+  "note": "Illustrative, made-up values. Not from any run. Stored form is one event per line (JSONL); this is an excerpt, so seq has gaps and lists are shortened.",
+  "events": [
+    {
+      "v": 1, "run": "example-11", "seq": 0, "type": "run_start", "at": 0,
+      "seed": 11, "config": { "evaluations": 16000, "lineages": 4, "protected_rounds": 12, "review_every": 6 },
+      "game": { "actions": 12, "features": 20, "engine_sha256": "<hex>" },
+      "seed_blocks": { "diagnostics": [3489660928, 3758096383] }
+    },
+    {
+      "v": 1, "run": "example-11", "seq": 3, "type": "lineage_born", "at": 0,
+      "lineage": 2, "origin": "Fork", "parent": "p:start", "founder": "p:f2", "novelty": 0.31
+    },
+    {
+      "v": 1, "run": "example-11", "seq": 41, "type": "round", "at": 2464,
+      "lineage": 2, "round": 8, "protected": true, "step_size": [0.90, 0.86],
+      "candidates": [
+        { "index": 0, "op_requested": "Momentum", "op_applied": "Switch", "size": 0.36, "screen1": -12.0, "screen2": null },
+        { "index": 4, "op_requested": "Contrast", "op_applied": "Contrast", "size": 0.81, "screen1": 44.0, "screen2": 30.0, "policy": "p:c4" }
+      ],
+      "finalist": 4,
+      "confirm": { "gain": 3.1, "se": 4.0, "n": 12, "z_required": 1.0, "mde80": 7.4, "accepted": false }
+    },
+    {
+      "v": 1, "run": "example-11", "seq": 118, "type": "review", "at": 7600,
+      "population": 4, "restart_possible": true,
+      "challenge": { "lineage": 0, "gain": 9.4, "se": 4.1, "n": 32, "z_required": 1.28, "mde80": 8.7, "accepted": true },
+      "verdicts": [
+        { "lineage": 0, "code": "champion_lineage", "margin": 21.0 },
+        { "lineage": 1, "code": "within_noise", "margin": 17.5, "gap_to_leader": 3.5, "gap_se": 5.2 },
+        { "lineage": 2, "code": "retired_behind", "margin": -40.2, "gap_to_leader": 61.2, "gap_se": 7.9, "progress": 2.0, "progress_se": 5.5, "extensions_used": 0 },
+        { "lineage": 3, "code": "extended", "margin": -18.0, "gap_to_leader": 39.0, "gap_se": 8.1, "progress": 14.0, "progress_se": 6.0, "extensions_used": 1 }
+      ]
+    },
+    {
+      "v": 1, "run": "example-11", "seq": 119, "type": "lineage_retired", "at": 7792,
+      "lineage": 2, "reason": "Behind", "elite": "p:e2", "review_seq": 118
+    },
+    {
+      "v": 1, "run": "example-11", "seq": 402, "type": "profile", "at": 16000,
+      "policy": "p:e2", "lineage": 2, "opponent": "p:champion", "n_pairs": 50, "calls": 50, "seed_start": 3489660928,
+      "actions": [
+        { "action": 7, "name": null, "offered": 8200, "chosen": 1150, "starts": 90, "ticks": 1150 }
+      ]
+    },
+    {
+      "v": 1, "run": "example-11", "seq": 431, "type": "probe", "at": 16000,
+      "kind": "row_transplant", "base": "p:champion", "donor": "p:e2", "action": 7,
+      "screen": { "gain": 6.0, "se": 3.0, "n_pairs": 100, "seed_start": 3489661928 },
+      "confirm": { "gain": 1.2, "se": 2.2, "n_pairs": 200, "seed_start": 3489662928 },
+      "probes_tried": 10, "grade": "lead"
+    }
+  ]
+}

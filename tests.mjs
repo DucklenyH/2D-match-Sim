@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {defaults,simulate,phase} from './engine.ts'
+import {newPolicy,policyActions,policyFeatures} from './policy.js'
 import {batch,summarize} from './lab.ts'
 const project=()=>structuredClone(defaults)
 test('game catalog exposes installed FRC years and returns isolated setups',async()=>{
@@ -700,12 +701,159 @@ test('fixed shooters align their chassis before firing on both colors',()=>{
 })
 
 test('a defended turret fires while pushed above its normal moving-shot limit',()=>{
+ // Whether a hard shove lands during a burst depends on the seed, so look at several.
+ let shoved=0
+ for(let seed=40;seed<46;seed++){
+  const p=structuredClone(season);p.seed=seed
+  for(const r of p.robots)Object.assign(r,{auto:false,failure:0,level:0,preload:0,role:'Defense'})
+  Object.assign(p.robots[0],{turret:true,movingShotSpeed:1.3,throughput:30,capacity:8,preload:8,role:'Rapid',orders:[{t:230,x:2.85,y:2.3}]})
+  Object.assign(p.robots[3],{orders:[{t:230,x:2.35,y:2.3}],speed:5,acceleration:10})
+  const m=simulateSeason(p)
+  // Cargo can rise in the same tick, so count launches instead of a falling load.
+  shoved+=new Set(hubShots(m,0).filter(s=>s.i===0&&s.after.defended&&s.after.v>1.3).map(s=>s.t)).size
+ }
+ assert.ok(shoved>10,'ticks fired while shoved: '+shoved)
+})
+
+// Red shoots while three fast defenders chase it for the whole match.
+function defendedMatches(shooter,count=4){
+ return Array.from({length:count},(_,seed)=>{
+  const p=structuredClone(season);p.seed=seed
+  p.robots.forEach((r,i)=>Object.assign(r,{failure:0,level:0},i<3?{throughput:10,accuracy:1,...shooter}:
+   {policy:Array(4).fill('Defense'),speed:5,acceleration:8}))
+  return {p,m:simulateSeason(p)}
+ })
+}
+// Smallest bumper gap between a red robot and any defender.
+const defenderGap=(p,frame,i)=>Math.min(...[3,4,5].map(j=>
+ Math.hypot(frame.bots[i].x-frame.bots[j].x,frame.bots[i].y-frame.bots[j].y)-(p.robots[i].size+p.robots[j].size)/2))
+
+for(const [name,shooter] of [['fixed',{turret:false}],['turret',{turret:true,movingShotSpeed:1.2}],['short-range',{turret:false,shotRange:3}]])
+ test('contact never slows or displaces a loaded '+name+' shooter',()=>{
+  let touching=0,launched=0,slide=0
+  for(const {p,m} of defendedMatches(shooter))for(let t=332;t<1629;t++)for(let i=0;i<3;i++){
+   const before=m.frames[t-1].bots[i],b=m.frames[t].bots[i],after=m.frames[t+1].bots[i]
+   // Stay inside one unloading run, past its first 0.1 s alignment. An empty robot may leave.
+   if(m.frames[t-2].bots[i].action!=='Scoring'||before.action!=='Scoring'||before.load<1||defenderGap(p,m.frames[t-1],i)>.003)continue
+   const range=Math.hypot(before.x-(zone+1.19/2),before.y-p.game.height/2)
+   if(before.x>zone||shooter.shotRange&&range>shooter.shotRange||m.frames[t-1].phase!==m.frames[t-2].phase)continue
+   assert.equal(b.action,'Scoring','a pushed shooter keeps firing instead of leaving')
+   touching++;launched+=before.load-b.load
+   slide+=Math.hypot(after.x-b.x,after.y-b.y)
+  }
+  assert.ok(touching>300,'defenders must reach the shooter: '+touching)
+  assert.equal(launched,touching,'10 FUEL/s is one piece every tick')
+  assert.ok(slide/touching<.06,'locked wheels resist the push: '+slide/touching)
+ })
+
+for(const [name,shooter] of [['fixed',{turret:false}],['moving turret',{turret:true,movingShotSpeed:1.2}]])
+ test('enemy contact multiplies accuracy by 0.85 and shots pass over the defender: '+name,()=>{
+ const tally={touched:[0,0,0],free:[0,0,0]};let over=0
+ for(const {p,m} of defendedMatches(shooter,8))for(let t=231;t<1600;t++){
+  const start=m.frames[t],earlier=new Set(start.flight.map(f=>f[1]))
+  // Window -1 shots cannot score, so check only while the HUB is active.
+  if(!start.active[0]||start.phase!==m.frames[t+1].phase)continue
+  const missed=new Set(m.frames[t+6].flight.map(f=>f[1]))
+  for(const [i,id] of m.frames[t+1].flight){
+   if(i<0||i>2||earlier.has(id))continue
+   const b=start.bots[i],gap=defenderGap(p,start,i)
+   if(gap>.003&&gap<.1)continue // Too close to tell from rounded passes.
+   const dx=zone+1.19/2-b.x,dy=p.game.height/2-b.y,d=Math.hypot(dx,dy)
+   const row=tally[gap<=.003?'touched':'free'],hit=!missed.has(id)
+   row[0]++;row[1]+=hit;row[2]+=1-Math.min(.28,Math.max(0,d*3.28084-8)*.008)
+   // A defender whose bumper crosses the straight line to the HUB does not block it.
+   if(hit&&start.bots.slice(3).some(o=>{
+    const along=((o.x-b.x)*dx+(o.y-b.y)*dy)/d
+    return along>0&&along<d&&Math.abs((o.x-b.x)*dy-(o.y-b.y)*dx)/d<.2
+   }))over++
+  }
+ }
+ const [n,hits,base]=tally.touched
+ assert.ok(n>1000&&tally.free[0]>1000,JSON.stringify(tally))
+ assert.ok(Math.abs(hits/base-.85)<.04,'contact multiplier '+hits/base)
+ assert.ok(Math.abs(tally.free[1]/tally.free[2]-1)<.02,'free shots keep full accuracy')
+ assert.ok(over>50,'scored over a defender '+over)
+})
+
+// A learned policy that prefers one action whenever it is available, else collects at home.
+function preferring(action){
+ const policy=newPolicy()
+ policy.weights[policyActions.indexOf(action)*policyFeatures.length]=6
+ policy.weights[policyActions.indexOf('Collect home')*policyFeatures.length]+=3
+ return policy
+}
+// Every HUB shot by one alliance: the tick, the robot and its state when it fired.
+function hubShots(m,side){
+ const shots=[]
+ for(let t=231;t<m.frames.length;t++){
+  const before=m.frames[t-1],after=m.frames[t],earlier=new Set(before.flight.map(f=>f[1]))
+  for(const [i,id] of after.flight)if(i>=0&&Number(i>=3)===side&&!earlier.has(id)&&after.bots[i].action==='Scoring')
+   shots.push({t,i,b:before.bots[i],after:after.bots[i],active:before.active[side],changed:before.phase!==after.phase})
+ }
+ return shots
+}
+for(const [name,setup] of [
+ ['manual',{role:'Cycle'}],['playbook',{policy:['Rapid','Cycle','Stockpile','Raid']}],['short-range',{shotRange:3}],
+ ['learned Shoot',{learnedPolicy:preferring('Shoot')}],['learned Collect home',{learnedPolicy:preferring('Collect home')}]])
+ test('a moving turret shoots while intaking within every limit: '+name,()=>{
+  for(const side of [0,1]){
+   const p=structuredClone(season),limit=1.2
+   p.robots.forEach((r,i)=>Object.assign(r,{failure:0,level:0},Number(i>=3)===side?
+    {turret:true,movingShotSpeed:limit,throughput:30,...structuredClone(setup)}:{}))
+   const m=simulateSeason(p),shots=hubShots(m,side),perTick=new Map()
+   const both=shots.filter(({b,after})=>b.v>.4&&after.v>.4&&after.collected>b.collected)
+   assert.ok(both.length>15,'shots while driving and collecting: '+both.length)
+   for(const {t,i,b,after,active,changed} of shots){
+    const key=i+':'+t;perTick.set(key,(perTick.get(key)||0)+1)
+    const dx=wallX(side,zone+1.19/2)-b.x,dy=p.game.height/2-b.y,heading=Math.atan2(dy,dx)
+    assert.ok(wallX(side,b.x)<=zone,'legal zone')
+    if(setup.shotRange)assert.ok(Math.hypot(dx,dy)<=setup.shotRange,'hardware range')
+    // Contact snaps a turret onto target and may shove a robot past its limit.
+    if(m.frames[t].bots[i].defended)continue
+    assert.ok(Math.abs(Math.atan2(Math.sin(heading-b.turretAngle),Math.cos(heading-b.turretAngle)))<=.25,'aimed')
+    const pushed=m.frames[t-1].bots.some((o,j)=>j!==i&&Math.hypot(o.x-b.x,o.y-b.y)<(p.robots[i].size+p.robots[j].size)/2+.1)
+    if(!pushed&&m.frames[t-2].bots[i].action==='Scoring')assert.ok(b.v<=limit+1e-6,'moving-shot limit '+b.v)
+    if(after.intent==='Learned · Collect home'&&!changed)assert.ok(active,'collecting never fires at a closed HUB')
+   }
+   // 12 FUEL/s over any second of one robot, and no shot on the first tick of a run.
+   for(const key of perTick.keys()){
+    const [i,t]=key.split(':').map(Number);let sum=0
+    for(let k=0;k<10;k++)sum+=perTick.get(i+':'+(t+k))||0
+    assert.ok(sum<=12,'launcher throughput '+sum)
+    assert.equal(m.frames[t-1].bots[i].action,'Scoring','0.1 s alignment comes first')
+   }
+   for(let t=230;t<m.frames.length;t+=50){
+    const f=m.frames[t],bytes=Buffer.from(f.fuel,'base64');let loose=0
+    for(let k=0;k<bytes.length;k+=4)loose+=Number(bytes.readUInt32LE(k)!==0)
+    assert.equal(loose+f.flight.length+f.chutes[0]+f.chutes[1]+f.bots.reduce((n,b)=>n+b.load,0),504)
+   }
+   assert.ok(m.frames.every(f=>f.bots.every((b,i)=>b.load>=0&&b.load<=p.robots[i].capacity)))
+   assert.equal(m.remaining+m.bots.reduce((n,b)=>n+b.load,0),504)
+  }
+ })
+
+test('an unobstructed moving turret keeps its full fire rate while it collects',()=>{
  const p=structuredClone(season)
- for(const r of p.robots)Object.assign(r,{auto:false,failure:0,level:0,preload:0,role:'Defense'})
- Object.assign(p.robots[0],{turret:true,movingShotSpeed:1.3,throughput:30,capacity:8,preload:8,role:'Rapid',orders:[{t:230,x:2.85,y:2.3}]})
- Object.assign(p.robots[3],{orders:[{t:230,x:2.35,y:2.3}],speed:5,acceleration:10})
- const m=simulateSeason(p)
- assert.ok(m.frames.some((f,i)=>i>230&&f.bots[0].defended&&f.bots[0].v>1.3&&f.bots[0].load<m.frames[i-1].bots[0].load))
+ p.robots.forEach((r,i)=>Object.assign(r,{failure:0,level:0,auto:false},i?{policy:Array(4).fill('Stockpile')}:{turret:true,movingShotSpeed:1.2,throughput:10}))
+ const m=simulateSeason(p),fired=new Set(hubShots(m,0).filter(s=>s.i===0).map(s=>s.t))
+ let ticks=0,moving=0
+ for(let t=232;t<1629;t++){
+  const [older,before,b]=[t-2,t-1,t].map(k=>m.frames[k].bots[0])
+  if([older,before,b].some(x=>x.action!=='Scoring')||before.load<1)continue
+  ticks++;moving+=Number(before.v>.4)
+  assert.ok(fired.has(t),'10 FUEL/s is one piece every tick, missed at '+t)
+ }
+ assert.ok(ticks>100&&moving>50,ticks+' '+moving)
+})
+
+test('fixed shooters and turrets without a moving-shot limit never shoot while intaking',()=>{
+ for(const setup of [{turret:false},{turret:true,movingShotSpeed:0},{turret:false,movingShotSpeed:1.2}]){
+  const p=structuredClone(season)
+  p.robots.forEach((r,i)=>Object.assign(r,{failure:0},i<3?setup:{}))
+  const m=simulateSeason(p)
+  assert.ok(hubShots(m,0).length>100)
+  assert.ok(hubShots(m,0).every(({b,after})=>after.collected===b.collected))
+ }
 })
 
 test('learned TELEOP priorities survive saving and lineup assignment',()=>{
