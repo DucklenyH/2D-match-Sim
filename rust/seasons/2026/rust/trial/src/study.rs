@@ -114,6 +114,7 @@ fn behaviour(list: &[&(Stats, Deeds)]) -> Value {
         "climb_successes": ([0, 1, 2].map(|k| f(&|x| x.1.climb_successes[k] as f64))),
         "climb_slips": f(&|x| x.1.climb_slips as f64),
         "final_levels": ([0, 1, 2].map(|k| f(&|x| x.1.final_levels[k] as f64))),
+        "zone_seconds": f(&|x| x.1.zone_seconds),
         "defence_seconds": f(&|x| x.0.time[MARK as usize] + x.0.time[BLOCK as usize]),
     })
 }

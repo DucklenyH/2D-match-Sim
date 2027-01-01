@@ -244,6 +244,19 @@ pub(crate) fn add_joint_blocks(w: &World, i: usize, out: &mut Vec<Cand>) {
     }
 }
 
+/// Holding the rival zone, for joint coaches with the rows for it. The quantity is the fullest rival's load.
+pub(crate) fn zone_cand(w: &World, i: usize) -> Cand {
+    let (hw, me) = (w.hw[i], &w.bots[i]);
+    let c = Choice { action: MARK, target: ZONE };
+    let down = if matches!(me.tower, Tower::Off) { 0. } else { 2. };
+    let travel = down + route(me.b.p, w.place(i, c), hw.speed, hw.tall, &w.busy[i]).0;
+    let foe = (1 - i / 3) * 3;
+    let most = w.bots[foe..foe + 3].iter().map(|o| o.load.len()).max().unwrap();
+    let mut out = Vec::with_capacity(1);
+    put(w, i, &view(w, i), c, most as f64, travel, 3., &mut out);
+    out[0]
+}
+
 /// The person at the outpost. Uses the view of the alliance through its middle robot.
 pub fn human_candidates(w: &World, side: usize) -> Vec<Cand> {
     let i = side * 3 + 1;
