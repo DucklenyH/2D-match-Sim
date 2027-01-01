@@ -103,7 +103,8 @@ enum Start {
 }
 fn physics_name(p: &Physics) -> String {
     let (Value::Object(now), Value::Object(usual)) = (json!(p), json!(Physics::NORMAL)) else { unreachable!() };
-    let other: Vec<String> = now.iter().filter(|(k, v)| usual[*k] != **v).map(|(k, v)| format!("{k}={v}")).collect();
+    // Options that are off are left out of the normal ones.
+    let other: Vec<String> = now.iter().filter(|(k, v)| usual.get(*k) != Some(*v)).map(|(k, v)| format!("{k}={v}")).collect();
     if other.is_empty() { "normal".into() } else { other.join(" ") }
 }
 fn origin(path: &str, crowd: bool) -> Start {

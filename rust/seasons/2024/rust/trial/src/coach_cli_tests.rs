@@ -204,6 +204,17 @@ fn the_walk_of_fixed_weights_stays_outside() {
     assert_ne!(r.champions[0].weights()[k], r.champions[12].weights()[k]);
     assert_ne!(r.report.generations.last().unwrap().size, s.report.generations.last().unwrap().size)
 }
+/// Every command prints the physics, and files keep them.
+#[test]
+fn physics_have_names() {
+    let amps = Physics { all_amp: true, ..Physics::NORMAL };
+    assert_eq!(physics_name(&Physics::NORMAL), "normal");
+    assert_eq!(physics_name(&amps), "all_amp=true");
+    assert_eq!(physics_name(&Physics { speed: 0.9, ..amps }), "all_amp=true speed=0.9");
+    for p in [Physics::NORMAL, amps] { assert_eq!(serde_json::from_value::<Physics>(json!(p)).unwrap(), p) }
+    // Files from before the option say nothing about it.
+    assert!(json!(Physics::NORMAL).get("all_amp").is_none());
+}
 #[test]
 fn starts_that_make_no_sense_are_refused() {
     let none = |f: fn()| assert!(std::panic::catch_unwind(f).is_err());
