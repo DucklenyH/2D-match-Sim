@@ -1,6 +1,8 @@
 # Crescendo Test 2: teach an amp coach to pass
 
-**Status: amended 2027-01-01 after an independent review, before any full run.** The review found that stage one had no passing to learn
+**Status: finished 2027-01-01. The teaching schedule did not help. Ordinary practice found passing by itself in 3 of 8 runs.**
+
+The plan was amended before any full run, after an independent review. The review found that stage one had no passing to learn
 from: the sources and 32 random trial policies never threw a pass. The arms below replace the first plan.
 The nudge, commands and frozen program were added at 00:45, again before any full run.
 
@@ -74,3 +76,55 @@ N  trial coach learn joint N1 61 20000 +from=$S +physics=changed +pass=5 +far=3
 C  trial coach learn joint C 61 60000 +from=$S +physics=changed
    trial coach report OUT.json 973000 400 A:B ...
 ```
+
+## Result
+Panel 973000-973399 was played once, after all twelve runs were finished. Margins with 95% intervals over the 400 fixtures.
+
+| Pair | T against C | T against N | N against C |
+| --- | ---: | ---: | ---: |
+| 61 | -0.2 ± 0.7 | -0.5 ± 0.7 | +0.1 ± 0.6 |
+| 62 | +1.0 ± 0.6 | -7.2 ± 0.7 | +9.8 ± 0.7 |
+| 63 | **-24.6 ± 1.0** | -20.8 ± 0.9 | -9.6 ± 0.9 |
+| 64 | +0.6 ± 0.7 | +0.7 ± 0.6 | +0.2 ± 0.6 |
+| Mean over pairs | -5.8 ± 20.0 | -6.9 ± 15.7 | +0.1 ± 12.6 |
+
+| Coach | Against `cycle` | Against its source | Against itself without passes | Passes, completed relays, stolen |
+| --- | ---: | ---: | ---: | --- |
+| C63 | **+42.8 ± 0.9** | +24.5 ± 1.1 | +18.2 ± 1.0 | 68.6, 63.8, 2.9 |
+| N63 | +33.9 ± 0.9 | +20.9 ± 0.9 | +14.7 ± 0.8 | 38.9, 33.1, 4.1 |
+| N62 | +27.4 ± 0.7 | +9.5 ± 0.7 | +3.9 ± 0.6 | 6.6, 5.7, 0.6 |
+| The other nine, range | +18.5 to +20.3 | -0.5 to +1.9 | -0.2 to 0 | none |
+
+- **The passing-only stage did not teach passing.** None of the four T coaches passes. With everything else fixed, no teammate learns to
+  collect the pass, so the stage unlearns it. The mean over pairs is not settled, because a single run decides it.
+- **Passing was discovered by ordinary practice** in one of four C runs and two of four N runs. Each of the three beats every coach that
+  does not pass. The average of a few runs says little here. What matters is how often a run finds passing.
+- C63 improved in steps: +18 against `cycle` after 20,000 calls, +32 after 35,000 and +39 after 40,000, then flat.
+  N63 and N62 were still rising at the end.
+- In C63 the slow or feeding robot throws from the source to midfield. A second robot throws on into the wing. The third shoots or uses
+  the amp. It is a chain and not juggling.
+- Amplified speaker notes per match: 21.2 for C63, 19.7 for N63, 16.7 for N62 and about 15.6 for the rest. S5 and T7 score 1.5 to 2.6 amp notes.
+
+## Is it believable?
+Development fixtures 648500-648999, `simulation-results/studies/dev/passers/`. C63 and N63 against C61, a coach of the same source that never passes.
+
+| Physics | C63 | N63 |
+| --- | ---: | ---: |
+| Normal | +17.9 ± 2.5 | +17.8 ± 2.9 |
+| Roll and bounce 0.5 m | +15.1 ± 2.8 | +14.3 ± 2.6 |
+| Scatter doubled | +12.0 ± 2.4 | +10.5 ± 2.3 |
+| Defender and traffic, centre | +20.4 ± 2.6 | +16.8 ± 2.3 |
+| Defender, traffic, roll and bounce | +12.3 ± 2.7 | +10.0 ± 2.8 |
+| **One more second for every pass** | **-4.1 ± 2.2** | **0.0 ± 2.1** |
+| Two more seconds | -24.8 ± 1.9 | -12.3 ± 1.7 |
+
+**The gain depends on tempo and little else.** The feeder gets and throws a note about every 2.7 s, 40 per match. The most long passes counted for
+a real alliance in 250 alliance-matches is 28. With one more second for each pass the hand-made feeding plan throws 29 and its gain over the same coach without it falls from
++11.9 to +2.7. So neither +42.8 nor the earlier feeding gains should be read as what a real alliance would get.
+
+Simulated cyclers are also too fast: C61 scores 33 TELEOP notes against 20 to 29 for real alliances. [Test 3](crescendo-3-defender.md) therefore
+has a setting in which both run at a real pace.
+
+## Artifacts
+`simulation-results/studies/crescendo-2-amp-pass/`: `panel-973000.json` (SHA-256 `8c431afcc71d8f77a4257564bbda31a773995fe6b50a51135e1ad1f6b54138d8`),
+`tables.txt`, `coaches.sha256`, `score.py`, all journals. One match of C63 event by event: `../dev/passers/c63-trace.txt`.

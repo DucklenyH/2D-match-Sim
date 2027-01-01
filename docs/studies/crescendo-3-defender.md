@@ -40,7 +40,31 @@ From `simulation-results/studies/dev/realism/calibration-targets.md`, with its c
 - "Delayed" is measured by comparing each trip with the same robot's free driving time.
 - If the first two cannot be met together, say so and keep the closest setting. Do not stretch a range.
 
-## Arms after the model is accepted
+## Final plan, 2027-01-01, before the panel was opened
+Test 2 was finished and development fixtures 648500-649999 had been played with its coaches. Panel 974000 had not. What changed against the plan below:
+
+- **Who plays.** No coach of the teaching arm passes. The passers are the three coaches that learned it alone: C63 and N63 from source s41, N62 from s42.
+  Controls that never pass: C61 (s41) and C62 (s42). Also the hand-made feeding plan on C61 and on C62, `cycle` and `relay`.
+  The passers were picked for passing on the Test 2 panel, so this test says what learned passing is worth. It does not say how often it is learned.
+- **Program:** `TRIAL_THROW` adds seconds to every pass. With 0 nothing changes. SHA-256 `54b7c8e9e964c6a6...`.
+- **Settings**, all with `TRIAL_ALL_AMP=1`:
+
+| Name | Pressure | Drive speed | Extra time per pass |
+| --- | --- | ---: | ---: |
+| normal | off | 1 | 0 |
+| low, centre, high | low, centre, high | 1 | 0 |
+| centre+1s | centre | 1 | 1 s |
+| **matched** | centre | 0.7 | 1 s |
+| matched+1s | centre | 0.7 | 2 s |
+
+- **Why "matched".** On development fixtures `cycle` then scores 24.5 TELEOP notes (real 20 to 29, centre 23.5) and the feeding plan throws 26.6 passes (the real
+  alliances that passed most: 20 to 28). It was the only one of 12 cells looked at that is near the middle of the first range and inside the second with the pass time of at least 1 s. The
+  margins of those cells had been seen: in matched, the three passing sides were 5 to 17 points ahead. So matched is not a blind choice and matched+1s is given beside it.
+- **Primary, as before:** passer minus control, both against `dedicated`, at centre. **Equal weight now: the same at matched.**
+- Then the same against plain `cycle`, direct play against the control, and each passer against itself without passes.
+- 400 colour-swapped fixtures, intervals over fixtures, each passer reported alone. Script: `simulation-results/studies/crescendo-3-defender/score.py`.
+
+## First plan for the arms
 Panel 974000-974399, in normal physics and with the pressure model at its low, centre and high setting. Passing coach and control come
 from [Test 2](crescendo-2-amp-pass.md), plus `cycle`, `relay` and the source coaches. Opponents are `cycle` with one dedicated defender and plain `cycle`.
 Coaches trained without pressure may be badly adapted to it, so retraining under pressure is a second step with an equal-budget control.

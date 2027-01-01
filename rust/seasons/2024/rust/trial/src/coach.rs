@@ -45,7 +45,8 @@ pub(crate) fn handling(act: usize, s: &Spec) -> f64 {
     match act {
         PICK => s.floor.0,
         SOURCE => s.source,
-        NEAR_ | FAR_ | PASS => s.aim,
+        NEAR_ | FAR_ => s.aim,
+        PASS => s.aim + physics().throw,
         AMP_ => s.amp.0,
         CLIMB => s.climb.0,
         TRAP => s.climb.0 + 3.,

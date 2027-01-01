@@ -30,6 +30,9 @@ pub struct Physics {
     /// Mean distance in metres that a passed note bounces off a robot it lands on or rolls into.
     #[serde(skip_serializing_if = "zero")]
     pub bounce: f64,
+    /// Seconds a passer needs on top of its aiming time, for every pass.
+    #[serde(skip_serializing_if = "zero")]
+    pub throw: f64,
     /// Defender, opposing traffic and touchable passes (`pressure.rs`).
     #[serde(skip_serializing_if = "Pressure::off")]
     pub pressure: Pressure,
@@ -41,9 +44,9 @@ impl Default for Physics {
     fn default() -> Self { Self::NORMAL }
 }
 impl Physics {
-    pub const NORMAL: Physics = Physics { feed: FEED, scatter: 1., range: 0., aim: 1., speed: 1., mid_slow: 1., all_amp: false, roll: 0., bounce: 0., pressure: Pressure::OFF };
+    pub const NORMAL: Physics = Physics { feed: FEED, scatter: 1., range: 0., aim: 1., speed: 1., mid_slow: 1., all_amp: false, roll: 0., bounce: 0., throw: 0., pressure: Pressure::OFF };
 }
-const OPTIONS: [&str; 15] = ["TRIAL_FEED", "TRIAL_SCATTER", "TRIAL_RANGE", "TRIAL_AIM", "TRIAL_SPEED", "TRIAL_MID_SLOW", "TRIAL_ALL_AMP", "TRIAL_ROLL", "TRIAL_BOUNCE",
+const OPTIONS: [&str; 16] = ["TRIAL_FEED", "TRIAL_SCATTER", "TRIAL_RANGE", "TRIAL_AIM", "TRIAL_SPEED", "TRIAL_MID_SLOW", "TRIAL_ALL_AMP", "TRIAL_ROLL", "TRIAL_BOUNCE", "TRIAL_THROW",
     "TRIAL_PRESSURE", "TRIAL_PRESSURE_REACT", "TRIAL_PRESSURE_HOLD", "TRIAL_PRESSURE_STAY", "TRIAL_PRESSURE_SLIP", "TRIAL_PRESSURE_BLOCK"];
 /// The name back if it looks like a physics option and would not be read as one.
 pub(crate) fn unknown_option(name: &str) -> Option<&str> {
@@ -70,9 +73,11 @@ pub fn physics() -> &'static Physics {
             all_amp: match get("TRIAL_ALL_AMP", 0.) { 0. => false, 1. => true, _ => panic!("TRIAL_ALL_AMP is 0 or 1") },
             roll: get("TRIAL_ROLL", 0.),
             bounce: get("TRIAL_BOUNCE", 0.),
+            throw: get("TRIAL_THROW", 0.),
             pressure: Pressure::read(),
         };
         assert!((0. ..=3.).contains(&p.roll) && (0. ..=3.).contains(&p.bounce), "TRIAL_ROLL and TRIAL_BOUNCE run from 0 to 3 m");
+        assert!((0. ..=15.).contains(&p.throw), "TRIAL_THROW runs from 0 to 15 s");
         assert!(p.mid_slow > 0. && p.mid_slow <= 1., "TRIAL_MID_SLOW runs from above 0 to 1");
         p
     })
@@ -575,7 +580,7 @@ impl<'a> World<'a> {
                 from = fit(map, from);
                 if from.dist(to) > 1.5 && from.dist(to) <= PASS_MAX + 0.3
                     && (l.x >= WING || self.may_enter_wing(side, from)) {
-                    add(PASS, k, from, to, 1., s.aim)
+                    add(PASS, k, from, to, 1., s.aim + physics().throw)
                 }
             }
         } else {
@@ -715,7 +720,8 @@ impl<'a> World<'a> {
         let left = match k.act {
             PICK => s.floor.0,
             SOURCE => s.source,
-            NEAR_ | FAR_ | PASS => s.aim,
+            NEAR_ | FAR_ => s.aim,
+            PASS => s.aim + physics().throw,
             AMP_ => s.amp.0,
             CLIMB => if self.bots[i].stage.is_some() { 0. } else { s.climb.0 },
             TRAP => s.climb.0 + 3.,
