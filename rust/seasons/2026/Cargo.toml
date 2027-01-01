@@ -1,0 +1,29 @@
+[workspace]
+members = ["rust/sim-core", "rust/trial"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = {version="1", features=["float_roundtrip"]}
+rayon = "1"
+sim-core = { path = "rust/sim-core" }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+
+# Fast rebuilds while developing: cargo build --profile quick
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+
+# Tests play whole matches, so they need an optimized build too.
+[profile.dev]
+opt-level = 2
+debug = "line-tables-only"

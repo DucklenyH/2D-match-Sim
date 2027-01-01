@@ -1,0 +1,8 @@
+[build]
+jobs = 4
+rustflags = ["-C", "target-cpu=native"]
+
+# Keep `cargo test` to four threads.
+[env]
+RUST_TEST_THREADS = "2"
+RAYON_NUM_THREADS = "3"

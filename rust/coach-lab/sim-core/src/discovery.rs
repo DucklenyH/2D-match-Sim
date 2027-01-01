@@ -204,5 +204,6 @@ where
 // Everything above is the original file, byte for byte. The upgrade is additive.
 mod incubation;
 pub use incubation::*;
+#[path = "../../../shared/es.rs"]
 mod es;
 pub use es::*;

@@ -1,0 +1,108 @@
+//! Paired matches between two controllers.
+use crate::decide::Brain;
+use crate::roster::{Robot, roster, trios};
+use crate::world::*;
+use rayon::prelude::*;
+use serde_json::{Value, json};
+use sim_core::Random;
+use std::sync::LazyLock;
+
+pub static ROSTER: LazyLock<Vec<Robot>> = LazyLock::new(roster);
+
+pub fn lineup(seed: u32) -> [&'static Robot; 6] {
+    trios(seed).map(|k| &ROSTER[k])
+}
+/// Two matches with the same robots and seed. Each controller plays both colours and both trios.
+pub fn pair(a: &Brain, b: &Brain, seed: u32, physics: &Physics) -> [World<'static>; 2] {
+    let hw = lineup(seed);
+    [play(hw, seed, [a, b], physics, false), play(hw, seed, [b, a], physics, false)]
+}
+pub fn margin(a: &Brain, b: &Brain, seed: u32, physics: &Physics) -> f64 {
+    let [x, y] = pair(a, b, seed, physics);
+    ((x.score[0] - x.score[1]) as f64 + (y.score[1] - y.score[0]) as f64) / 2.
+}
+/// Independent match seeds of a named panel.
+pub fn seeds(panel: u32, n: usize) -> Vec<u32> {
+    let mut r = Random(panel);
+    (0..n)
+        .map(|_| {
+            r.draw();
+            r.0 ^ 0x2026_0000
+        })
+        .collect()
+}
+pub fn mean_ci(v: &[f64]) -> (f64, f64) {
+    let n = v.len() as f64;
+    let m = v.iter().sum::<f64>() / n;
+    let sd = (v.iter().map(|x| (x - m).powi(2)).sum::<f64>() / (n - 1.)).sqrt();
+    (m, 1.96 * sd / n.sqrt())
+}
+fn round(x: f64) -> f64 {
+    (x * 100.).round() / 100.
+}
+fn totals(list: &[Stats]) -> Value {
+    let n = list.len() as f64;
+    let f = |g: &dyn Fn(&Stats) -> f64| round(list.iter().map(g).sum::<f64>() / n);
+    let by = |g: &dyn Fn(&Stats, usize) -> f64| -> Value {
+        (0..ACTIONS).map(|k| (NAMES[k].to_string(), json!(f(&|s| g(s, k))))).collect::<serde_json::Map<_, _>>().into()
+    };
+    let opening = |k: usize| {
+        let v: Vec<f64> = list.iter().filter_map(|s| s.reserve_at_opening.get(k).map(|&x| x as f64)).collect();
+        round(v.iter().sum::<f64>() / v.len().max(1) as f64)
+    };
+    json!({
+        "auto_fuel": f(&|s| s.fuel_auto as f64), "auto_tower": f(&|s| s.tower_auto as f64),
+        "transition": f(&|s| s.fuel_transition as f64), "shifts": f(&|s| s.fuel_shifts as f64),
+        "endgame": f(&|s| s.fuel_endgame as f64), "tower": f(&|s| s.tower as f64),
+        "fouls_drawn": f(&|s| s.fouls_drawn as f64), "human_fuel": f(&|s| s.fuel_human as f64),
+        "dead_fuel": f(&|s| s.fuel_dead as f64), "shots": f(&|s| s.shots as f64),
+        "turret_moving_shots": f(&|s| s.turret_moving_shots as f64),
+        "turret_intake_shots": f(&|s| s.turret_intake_shots as f64),
+        "turret_collect_shots": f(&|s| s.turret_collect_shots as f64), "hits": f(&|s| s.hits as f64),
+        "passes": f(&|s| s.passes as f64), "passes_scored": f(&|s| s.passes_scored as f64),
+        "got": {"own": f(&|s| s.got_own as f64), "neutral": f(&|s| s.got_neutral as f64), "opponent": f(&|s| s.got_opponent as f64), "outpost": f(&|s| s.got_outpost as f64)},
+        "still_s": f(&|s| s.still), "longest_still_s": f(&|s| s.longest_still),
+        "still_in": by(&|s, k| s.still_in[k]),
+        "worst_still_s": round(list.iter().map(|s| s.longest_still).fold(0., f64::max)),
+        "contact_s": f(&|s| s.contact), "partner_contact_s": f(&|s| s.partner_contact), "pins": f(&|s| s.pins as f64),
+        "reserve_at_opening": [opening(0), opening(1)],
+        "seconds": by(&|s, k| s.time[k]), "seconds_hub_dark": by(&|s, k| s.time_dead[k]), "picks": by(&|s, k| s.picks[k] as f64),
+    })
+}
+/// Candidate against opponent on a panel, colours swapped.
+pub fn compare(name: &str, a: &Brain, b: &Brain, panel: u32, n: usize, physics: &Physics) -> Value {
+    let mut r = compare_on(name, a, b, &seeds(panel, n), physics);
+    r["panel"] = json!(panel);
+    r
+}
+/// The same on given match seeds.
+pub fn compare_on(name: &str, a: &Brain, b: &Brain, list: &[u32], physics: &Physics) -> Value {
+    let n = list.len();
+    let rows: Vec<_> = list
+        .par_iter()
+        .map(|&s| {
+            let [x, y] = pair(a, b, s, physics);
+            let m = [x.score[0] - x.score[1], y.score[1] - y.score[0]];
+            (m, [x.score[0], y.score[1]], [x.score[1], y.score[0]], [x.stats[0].clone(), y.stats[1].clone()], [x.stats[1].clone(), y.stats[0].clone()])
+        })
+        .collect();
+    let gain: Vec<f64> = rows.iter().map(|r| (r.0[0] + r.0[1]) as f64 / 2.).collect();
+    let (m, ci) = mean_ci(&gain);
+    let games: Vec<i32> = rows.iter().flat_map(|r| r.0).collect();
+    let mine: Vec<f64> = rows.iter().flat_map(|r| r.1).map(f64::from).collect();
+    let theirs: Vec<f64> = rows.iter().flat_map(|r| r.2).map(f64::from).collect();
+    let red: Vec<f64> = rows.iter().map(|r| (r.0[0] - r.0[1]) as f64 / 2.).collect();
+    let red = mean_ci(&red);
+    let out = json!({
+        "name": name, "pairs": n, "margin": round(m), "ci95": round(ci),
+        "pairs_won": gain.iter().filter(|&&g| g > 0.).count(),
+        "matches_won": games.iter().filter(|&&g| g > 0).count(), "matches": games.len(),
+        "score": round(mean_ci(&mine).0), "opponent_score": round(mean_ci(&theirs).0),
+        "red_advantage": [round(red.0), round(red.1)],
+        "candidate": totals(&rows.iter().flat_map(|r| r.3.clone()).collect::<Vec<_>>()),
+        "opponent": totals(&rows.iter().flat_map(|r| r.4.clone()).collect::<Vec<_>>()),
+        "pair_margins": gain,
+    });
+    println!("{name}: margin {:.1} +- {:.1}, {} - {}, won {}/{} matches", m, ci, out["score"], out["opponent_score"], out["matches_won"], out["matches"]);
+    out
+}

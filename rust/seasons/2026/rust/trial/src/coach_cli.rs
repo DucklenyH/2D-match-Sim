@@ -1,0 +1,415 @@
+//! Training, saved files and held-out evaluation of the coach. One call is one colour-swapped fixture: two matches.
+use crate::{coach, coach_joint, decide::Brain, study::*, world::*};
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sim_core::discovery::{EsConfig, EsReport, Policy, evolution_strategy};
+use std::{collections::BTreeSet, path::Path, sync::{Mutex, atomic::{AtomicUsize, Ordering::Relaxed}}, time::Instant};
+
+const FORMAT: &str = "rebuilt-coach";
+const LEGACY_VERSION: u32 = 1;
+const JOINT_VERSION: u32 = 2;
+const USAGE: &str = "coach learn OUTDIR SEED                                           60,000 calls, joint coach, habits 1 and 1
+coach es OUTDIR SEED CALLS [+hold=X] [+space=X] [+no-pairs] [+independent]
+coach eval A B SEED PAIRS [OUT.json]                              match seeds SEED..SEED+PAIRS, refused if A or B trained on them
+coach smoke OUTDIR
+coach parity SEED COUNT                                           fingerprints of recorded manual and zero matches
+sides: coach:FILE.json[:N][+nopairs] | zero-joint | habits-joint | zero-joint-nopairs | habits-joint-nopairs | zero-coach | habits | manual | zero | any older side";
+
+#[derive(Serialize, Deserialize)]
+pub struct Saved {
+    format: String,
+    version: u32,
+    actions: usize,
+    width: usize,
+    /// Present on version 2 joint coach files (`2 * ACTIONS` with pairs, `ACTIONS` for no-pairs control).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    policy_rows: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pairs: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pair_layout_version: Option<u32>,
+    seed: u32,
+    /// Starting weights, which training could change.
+    habits: coach::Habits,
+    budget_calls: usize,
+    callback_calls: usize,
+    training_calls: usize,
+    selection_calls: usize,
+    matches: usize,
+    /// Determinism and colour checks, outside the budget.
+    check_calls: usize,
+    threads: usize,
+    wall_seconds: f64,
+    /// Every match seed of training and selection, so that evaluation can stay held out.
+    fixture_seeds: BTreeSet<u32>,
+    /// Founder, snapshots, then the submitted policy.
+    champions: Vec<Policy>,
+    es: EsReport,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Legacy v1 independent per-robot coach (`ACTIONS` rows).
+    Independent,
+    /// v2 joint three-robot coach with evolvable pair interaction rows (`2 * ACTIONS` rows).
+    Joint,
+    /// v2 joint three-robot coach without pair rows (`ACTIONS` rows, `skipped_rows = ACTIONS`).
+    JointNoPairs,
+}
+
+impl Mode {
+    fn version(self) -> u32 {
+        match self {
+            Mode::Independent => LEGACY_VERSION,
+            Mode::Joint | Mode::JointNoPairs => JOINT_VERSION,
+        }
+    }
+    fn rows(self) -> usize {
+        match self {
+            Mode::Independent | Mode::JointNoPairs => ACTIONS,
+            Mode::Joint => coach_joint::POLICY_ROWS,
+        }
+    }
+    fn pairs(self) -> bool {
+        matches!(self, Mode::Joint)
+    }
+    fn to_brain(self, policy: Policy, force_no_pairs: bool) -> Brain {
+        match self {
+            Mode::Independent => {
+                assert!(!force_no_pairs, "+nopairs applies only to joint coaches");
+                Brain::Coach(policy)
+            }
+            Mode::Joint => Brain::JointCoach { policy, pairs: !force_no_pairs },
+            Mode::JointNoPairs => Brain::JointCoach { policy, pairs: false },
+        }
+    }
+}
+
+fn saved_mode(s: &Saved, path: &str) -> Mode {
+    assert!(s.format == FORMAT, "{path}: not a {FORMAT} file");
+    match s.version {
+        LEGACY_VERSION => {
+            assert!(!s.champions.is_empty() && s.champions.iter().all(|p| p.validate(ACTIONS, coach::WIDTH)), "{path}: layout differs");
+            Mode::Independent
+        }
+        JOINT_VERSION => {
+            let pairs = s.pairs.unwrap_or_else(|| panic!("{path}: missing pairs flag"));
+            let mode = if pairs { Mode::Joint } else { Mode::JointNoPairs };
+            let expected_rows = mode.rows();
+            assert_eq!(s.policy_rows.unwrap_or(expected_rows), expected_rows, "{path}: policy_rows mismatch");
+            assert_eq!(s.pair_layout_version.unwrap_or(coach_joint::PAIR_LAYOUT_VERSION), coach_joint::PAIR_LAYOUT_VERSION, "{path}: pair_layout_version mismatch");
+            assert!(!s.champions.is_empty() && s.champions.iter().all(|p| p.validate(expected_rows, coach::WIDTH)), "{path}: layout differs");
+            mode
+        }
+        v => panic!("{path}: unsupported {FORMAT} version {v}"),
+    }
+}
+
+fn load(path: &str) -> (Saved, Mode) {
+    let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let s: Saved = serde_json::from_slice(&bytes).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let mode = saved_mode(&s, path);
+    (s, mode)
+}
+
+/// File, champion number and optional `+nopairs` ablation suffix of `coach:FILE.json[:N][+nopairs]`.
+fn split(spec: &str) -> Option<(String, Option<usize>, bool)> {
+    let (path, rest) = spec.strip_prefix("coach:")?.split_once(".json").expect("coach:FILE.json");
+    let (rest, force_no_pairs) = match rest.strip_suffix("+nopairs") {
+        Some(trimmed) => (trimmed, true),
+        None => (rest, false),
+    };
+    let pick = rest.trim_start_matches(':');
+    Some((format!("{path}.json"), (!pick.is_empty()).then(|| pick.parse().expect("champion number")), force_no_pairs))
+}
+
+pub fn side(s: &str) -> Option<Brain> {
+    match s {
+        "zero-coach" => return Some(Brain::Coach(coach::founder(coach::Habits::default()))),
+        "habits" => return Some(Brain::Coach(coach::founder(coach::Habits { hold: 1., space: 1. }))),
+        "zero-joint" => return Some(Brain::JointCoach { policy: coach_joint::founder(coach::Habits::default()), pairs: true }),
+        "habits-joint" => return Some(Brain::JointCoach { policy: coach_joint::founder(coach::Habits { hold: 1., space: 1. }), pairs: true }),
+        "zero-joint-nopairs" => return Some(Brain::JointCoach { policy: coach_joint::founder_no_pairs(coach::Habits::default()), pairs: false }),
+        "habits-joint-nopairs" => return Some(Brain::JointCoach { policy: coach_joint::founder_no_pairs(coach::Habits { hold: 1., space: 1. }), pairs: false }),
+        _ => {}
+    }
+    let (path, pick, force_no_pairs) = split(s)?;
+    let (saved, mode) = load(&path);
+    let list = saved.champions;
+    Some(mode.to_brain(list[pick.unwrap_or(list.len() - 1)].clone(), force_no_pairs))
+}
+
+fn fixture(mode: Mode, p: &Policy, q: &Policy, seed: u32) -> f64 {
+    margin(&mode.to_brain(p.clone(), false), &mode.to_brain(q.clone(), false), seed, &Physics::default())
+}
+
+/// The callback repeats itself, turns its sign with the sides and gives a policy nothing against itself.
+fn check(mode: Mode, p: &Policy, q: &Policy, seed: u32) {
+    let m = fixture(mode, p, q, seed);
+    assert_eq!(m, fixture(mode, p, q, seed), "a match does not repeat");
+    assert_eq!(m, -fixture(mode, q, p, seed), "colours are not balanced");
+    assert_eq!(fixture(mode, p, p, seed), 0.);
+    assert_eq!(fixture(mode, q, q, seed), 0.);
+}
+
+fn founder_for(mode: Mode, habits: coach::Habits) -> Policy {
+    match mode {
+        Mode::Independent => coach::founder(habits),
+        Mode::Joint => coach_joint::founder(habits),
+        Mode::JointNoPairs => coach_joint::founder_no_pairs(habits),
+    }
+}
+
+pub fn train(path: &Path, seed: u32, config: &EsConfig, habits: coach::Habits) -> Saved {
+    train_mode(path, seed, config, habits, Mode::Joint)
+}
+
+pub fn train_mode(path: &Path, seed: u32, config: &EsConfig, habits: coach::Habits, mode: Mode) -> Saved {
+    let mut cfg = config.clone();
+    if mode == Mode::JointNoPairs {
+        cfg.skipped_rows = ACTIONS;
+    }
+    cfg.validate().unwrap();
+    assert!(!path.exists(), "{} exists", path.display());
+    let (calls, seeds, start) = (AtomicUsize::new(0), Mutex::new(BTreeSet::new()), Instant::now());
+    let founder = founder_for(mode, habits);
+    check(mode, &founder, &founder_for(mode, coach::Habits::default()), seed);
+    let out = evolution_strategy(founder, seed, &cfg, |p, q, s| {
+        seeds.lock().unwrap().insert(s);
+        let m = fixture(mode, p, q, s);
+        let n = calls.fetch_add(1, Relaxed) + 1;
+        if n % 2000 == 0 {
+            eprintln!("{n} of {} calls, {:.0} s", cfg.evaluations, start.elapsed().as_secs_f64())
+        }
+        m
+    });
+    let calls = calls.into_inner();
+    assert_eq!(calls, cfg.evaluations, "calls differ from the budget");
+    let is_joint = mode != Mode::Independent;
+    let saved = Saved {
+        format: FORMAT.into(),
+        version: mode.version(),
+        actions: ACTIONS,
+        width: coach::WIDTH,
+        policy_rows: is_joint.then_some(mode.rows()),
+        pairs: is_joint.then_some(mode.pairs()),
+        pair_layout_version: is_joint.then_some(coach_joint::PAIR_LAYOUT_VERSION),
+        seed,
+        habits,
+        budget_calls: cfg.evaluations,
+        callback_calls: calls,
+        training_calls: out.report.training_calls,
+        selection_calls: out.report.selection_calls,
+        matches: 2 * calls,
+        check_calls: 5,
+        threads: rayon::current_num_threads(),
+        wall_seconds: start.elapsed().as_secs_f64(),
+        fixture_seeds: seeds.into_inner().unwrap(),
+        champions: out.champions,
+        es: out.report,
+    };
+    let part = path.with_extension("part");
+    std::fs::write(&part, serde_json::to_vec(&saved).unwrap()).unwrap();
+    std::fs::rename(&part, path).unwrap();
+    let es = &saved.es;
+    println!(
+        "{mode:?}: {calls} calls ({} training, {} selection), {} matches, {} seeds, {:.0} s on {} threads -> {}",
+        es.training_calls, es.selection_calls, saved.matches, saved.fixture_seeds.len(), saved.wall_seconds, saved.threads, path.display()
+    );
+    for part in es.generations.chunks(es.generations.len().div_ceil(8)) {
+        let mean = |f: fn(&sim_core::discovery::Generation) -> f64| part.iter().map(f).sum::<f64>() / part.len() as f64;
+        println!(
+            "  to call {}: spread {:.0} by duel, {:.0} by pool, drive {:.2}, centre size {:.2}",
+            part.last().unwrap().at, mean(|g| g.spread[0]), mean(|g| g.spread[1]), mean(|g| g.drive), mean(|g| g.size)
+        );
+    }
+    for (n, (name, m)) in es.finalists.iter().enumerate() {
+        println!("  {name}: {m:+.1}{}", if n == es.chosen { " chosen" } else { "" })
+    }
+    saved
+}
+
+fn eval(args: &[String], brain: impl Fn(&str) -> Brain) {
+    assert!(args.len() >= 4, "{USAGE}");
+    let (base, n): (u32, u32) = (args[2].parse().expect("seed"), args[3].parse().expect("pairs"));
+    assert!(n > 1);
+    for (path, _, _) in args[..2].iter().filter_map(|s| split(s)) {
+        assert!(load(&path).0.fixture_seeds.range(base..base + n).next().is_none(), "{path}: trained on these seeds")
+    }
+    let list: Vec<u32> = (base..base + n).collect();
+    let start = Instant::now();
+    let mut r = compare_on(&format!("{} vs {}", args[0], args[1]), &brain(&args[0]), &brain(&args[1]), &list, &Physics::default());
+    r["seeds"] = json!([base, base + n - 1]);
+    println!("  {:.1} s for {} matches", start.elapsed().as_secs_f64(), 2 * n);
+    if let Some(out) = args.get(4) {
+        std::fs::write(out, serde_json::to_string_pretty(&r).unwrap()).unwrap()
+    }
+}
+
+/// Smallest real run. Checks exact spending, the saved file and that another number of threads changes nothing.
+fn smoke(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    let config = EsConfig { duels: 4, duel_seeds: 2, pools: 2, pool_seeds: 1, snapshots: 4, ..EsConfig::for_budget(80, 0.) };
+    let habits = coach::Habits { hold: 1., space: 1. };
+    let run = |threads: usize| {
+        let path = dir.join(format!("smoke-t{threads}.json"));
+        let _ = std::fs::remove_file(&path);
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+        let saved = pool.install(|| train_mode(&path, 7, &config, habits, Mode::Joint));
+        let (back, mode) = load(path.to_str().unwrap());
+        assert_eq!(mode, Mode::Joint);
+        assert!(back.champions == saved.champions && back.fixture_seeds == saved.fixture_seeds, "file does not round trip");
+        assert!(back.training_calls + back.selection_calls == 80 && back.fixture_seeds.iter().all(|s| !(900_000..1_000_000).contains(s)));
+        check(mode, back.champions.last().unwrap(), &back.champions[0], 11);
+        back.champions
+    };
+    assert_eq!(run(1), run(4), "threads change the result");
+    println!("smoke ok")
+}
+
+/// One line per match, to compare with the program before the coach was added.
+fn parity(base: u32, n: u32, brain: impl Fn(&str) -> Brain + Sync) {
+    let rows: Vec<String> = (base..base + n).into_par_iter().map(|s| {
+        let sides = [["manual", "zero"], ["zero", "manual"], ["manual", "manual"], ["zero", "zero"]][s as usize % 4];
+        let w = play(lineup(s), s, [&brain(sides[0]), &brain(sides[1])], &Physics::default(), true);
+        let text = serde_json::to_string(&json!([w.score, w.stats, w.log, w.frames])).unwrap();
+        let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3));
+        format!("{s} {sides:?} {:?} {hash:016x}", w.score)
+    }).collect();
+    println!("{}", rows.join("\n"))
+}
+
+pub fn run(args: &[String], brain: impl Fn(&str) -> Brain + Sync) {
+    let number = |k: usize| args[k].parse::<u32>().expect("number");
+    match args.first().map(String::as_str) {
+        Some("learn" | "es") => {
+            let learn = args[0] == "learn";
+            assert!(args.len() == 3 && learn || args.len() >= 4 && !learn, "{USAGE}");
+            let mut habits = coach::Habits::default();
+            let mut mode = Mode::Joint;
+            if learn {
+                habits = coach::Habits { hold: 1., space: 1. }
+            } else {
+                for a in &args[4..] {
+                    match a.as_str() {
+                        "+no-pairs" => mode = Mode::JointNoPairs,
+                        "+independent" => mode = Mode::Independent,
+                        _ => {
+                            let (k, v) = a.split_once('=').expect(USAGE);
+                            let v: f64 = v.parse().expect("number");
+                            assert!((0. ..=8.).contains(&v), "habits run from 0 to 8");
+                            match k {
+                                "+hold" => habits.hold = v,
+                                "+space" => habits.space = v,
+                                _ => panic!("unknown option {k}"),
+                            }
+                        }
+                    }
+                }
+            }
+            let calls = if learn { 60_000 } else { number(3) as usize };
+            let dir = Path::new(&args[1]);
+            std::fs::create_dir_all(dir).unwrap();
+            let prefix = match mode {
+                Mode::Joint => "coach",
+                Mode::JointNoPairs => "coach-nopairs",
+                Mode::Independent => "coach-ind",
+            };
+            train_mode(&dir.join(format!("{prefix}-s{}.json", number(2))), number(2), &EsConfig::for_budget(calls, 0.), habits, mode);
+        }
+        Some("eval") => eval(&args[1..], brain),
+        Some("smoke") if args.len() == 2 => smoke(Path::new(&args[1])),
+        Some("parity") if args.len() == 3 => parity(number(1), number(2), brain),
+        _ => {
+            eprintln!("{USAGE}");
+            std::process::exit(2)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn split_handles_legacy_and_nopairs_suffix() {
+        assert_eq!(split("coach:a/b.json"), Some(("a/b.json".into(), None, false)));
+        assert_eq!(split("coach:a/b.json:5"), Some(("a/b.json".into(), Some(5), false)));
+        assert_eq!(split("coach:a/b.json:5+nopairs"), Some(("a/b.json".into(), Some(5), true)));
+        assert_eq!(split("coach:a/b.json+nopairs"), Some(("a/b.json".into(), None, true)));
+        assert_eq!(split("manual"), None);
+    }
+
+    #[test]
+    fn side_recognizes_legacy_and_joint_founders() {
+        assert!(matches!(side("zero-coach"), Some(Brain::Coach(_))));
+        assert!(matches!(side("habits"), Some(Brain::Coach(_))));
+        assert!(matches!(side("zero-joint"), Some(Brain::JointCoach { pairs: true, .. })));
+        assert!(matches!(side("habits-joint"), Some(Brain::JointCoach { pairs: true, .. })));
+        assert!(matches!(side("zero-joint-nopairs"), Some(Brain::JointCoach { pairs: false, .. })));
+        assert!(matches!(side("habits-joint-nopairs"), Some(Brain::JointCoach { pairs: false, .. })));
+    }
+
+    #[test]
+    fn saved_roundtrip_accepts_v1_and_v2() {
+        let dir = std::env::temp_dir().join(format!("rebuilt-coach-cli-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let cfg = EsConfig::for_budget(80, 0.);
+        let es = EsReport {
+            config: cfg.clone(),
+            weights: [0, 0],
+            training_calls: 0,
+            selection_calls: 0,
+            generations: vec![],
+            finalists: vec![],
+            chosen: 0,
+            lead: (0., 0.),
+        };
+        let make = |mode: Mode, p: Policy| Saved {
+            format: FORMAT.into(),
+            version: mode.version(),
+            actions: ACTIONS,
+            width: coach::WIDTH,
+            policy_rows: (mode != Mode::Independent).then_some(mode.rows()),
+            pairs: (mode != Mode::Independent).then_some(mode.pairs()),
+            pair_layout_version: (mode != Mode::Independent).then_some(coach_joint::PAIR_LAYOUT_VERSION),
+            seed: 1,
+            habits: coach::Habits::default(),
+            budget_calls: 80,
+            callback_calls: 0,
+            training_calls: 0,
+            selection_calls: 0,
+            matches: 0,
+            check_calls: 0,
+            threads: 1,
+            wall_seconds: 0.,
+            fixture_seeds: BTreeSet::new(),
+            champions: vec![p],
+            es: es.clone(),
+        };
+        for (name, mode, p, expect_joint, expect_pairs) in [
+            ("v1.json", Mode::Independent, coach::founder(coach::Habits::default()), false, false),
+            ("v2.json", Mode::Joint, coach_joint::founder(coach::Habits::default()), true, true),
+            ("v2np.json", Mode::JointNoPairs, coach_joint::founder_no_pairs(coach::Habits::default()), true, false),
+        ] {
+            let path = dir.join(name);
+            std::fs::write(&path, serde_json::to_vec(&make(mode, p)).unwrap()).unwrap();
+            let spec = format!("coach:{}", path.display());
+            let b = side(&spec).unwrap();
+            match b {
+                Brain::Coach(_) => assert!(!expect_joint),
+                Brain::JointCoach { pairs, .. } => {
+                    assert!(expect_joint);
+                    assert_eq!(pairs, expect_pairs);
+                }
+                _ => panic!("unexpected brain"),
+            }
+            if mode == Mode::Joint {
+                let b_ablate = side(&format!("{spec}+nopairs")).unwrap();
+                assert!(matches!(b_ablate, Brain::JointCoach { pairs: false, .. }));
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
