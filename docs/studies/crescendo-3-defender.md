@@ -1,6 +1,13 @@
 # Crescendo Test 3: a real defender and traffic
 
-**Status: calibration targets fixed 2026-12-31, before the model exists and before any passing controller is played against it.**
+**Status: model built 2027-01-01, provisional.** Targets were fixed 2026-12-31, before the model existed. No passing controller has been
+played against it.
+
+**Decision on the model (2027-01-01).** At the centre setting four of the five deciding targets are met, two of them only just. The delay target
+is missed: 69.5 robot-seconds against 15 to 40. That target comes from "the delayed share of TELEOP" in one final, and the source does
+not say whether it is clock time or robot time. It is still counted as a miss. As planned below, the closest setting is kept and no
+range is stretched. So every result with this model is **conditional on a provisional defender**. The low setting is
+weaker than any accepted target, and the high one does not slow cyclers more than the centre, so low to high is not a full sensitivity range.
 
 ## Question
 Does passing beat cycling once cyclers face believable defense and traffic, and once defenders can also take or block passes?
