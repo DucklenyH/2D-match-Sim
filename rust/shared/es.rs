@@ -448,6 +448,19 @@ mod tests {
     }
 
     #[test]
+    fn seed_draw_skips_reserved_and_previously_used_values() {
+        // This stream starts inside the reserved interval. No match is played.
+        let mut raw = Draws(48821);
+        let reserved = (raw.bits() >> 33) as u32;
+        assert!((900_000..1_000_000).contains(&reserved));
+        let used = (raw.bits() >> 33) as u32;
+        let fresh = (raw.bits() >> 33) as u32;
+        let mut seeds = Seeds { rng: Draws(48821), used: HashSet::from([used]) };
+        assert_eq!(seeds.next(), fresh);
+        assert!(seeds.used.contains(&fresh));
+    }
+
+    #[test]
     fn spends_exactly_the_budget_on_fresh_seeds() {
         for (budget, share) in [(4_000, 0.), (4_006, 0.5), (30_000, 0.5)] {
             let calls = AtomicUsize::new(0);
@@ -462,7 +475,15 @@ mod tests {
             assert_eq!(out.report.training_calls + out.report.selection_calls, budget);
             assert_eq!(out.champions.len(), 1 + 12 + 1);
             let seen = seen.into_inner().unwrap();
-            assert!(seen.len() <= c.generations() * 12 + c.selection_seeds());
+            // The last generation may spend only part of its fixture budget.
+            let complete = c.training_calls() / c.generation_cost();
+            let tail = c.training_calls() % c.generation_cost();
+            let tail_pools = c.pools * tail / c.generation_cost();
+            let tail_duels = tail - 2 * tail_pools;
+            let expected = complete * (c.duel_seeds + c.pool_seeds)
+                + tail_pools.min(c.pool_seeds) + tail_duels.min(c.duel_seeds)
+                + c.selection_seeds();
+            assert_eq!(seen.len(), expected);
             assert!(!seen.iter().any(|s| HELD_OUT.contains(s)))
         }
         assert!(EsConfig::for_budget(400, 0.).validate().is_err())
