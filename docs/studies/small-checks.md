@@ -55,3 +55,18 @@ Margins with 95% intervals over 400 fixtures. Program commit `7d2d93f`, hashes i
 
 Every interval is between ±3.7 and ±4.4. The trigger distance matters most. No setting calls for retraining by the rule above. Whether a
 coach trained from scratch in the defense-friendly setting would defend more stays open.
+
+## C. Stuck robots with a slower midfield (Crescendo), 2027-01-01
+One old test failed at midfield 60%: an untrained controller stood stuck for 6.4 s against a limit of 6 s. Longest stuck time per match, each side against
+itself, 400 development matches (641000-641399), commit `ae76aa9`:
+
+| Side | Over 6 s, normal speed | Over 6 s, midfield 60% | Worst, normal / 60% |
+| --- | ---: | ---: | --- |
+| Untrained | 23 of 400 | 18 of 400 | 33.6 / 19.4 s |
+| `cycle` | 0 | 0 | 3.6 / 4.0 s |
+| `relay` | 1 | 0 | 12.2 / 4.0 s |
+| Trained s41 | 0 | 0 | 2.2 / 3.0 s |
+| Trained s51 | 0 | 0 | 4.0 / 2.1 s |
+
+The slower midfield is not the cause. An untrained controller gets stuck at either speed, because it parks robots round each other. The test's 15 matches
+just happened to hit one. Trained coaches are not affected, so no driving change is made. The test keeps its limit and is meant for normal physics.
