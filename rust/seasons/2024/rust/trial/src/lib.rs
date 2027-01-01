@@ -5,6 +5,7 @@ pub mod control;
 pub mod joint;
 pub mod play;
 pub mod report;
+pub mod rules;
 pub mod pressure;
 pub mod field;
 pub mod world;

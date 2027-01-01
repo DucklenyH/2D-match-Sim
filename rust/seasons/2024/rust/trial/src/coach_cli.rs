@@ -1,6 +1,6 @@
 //! Training by evolution strategy and held-out evaluation of the drive coach.
 //! One callback call is one colour-swapped fixture: two matches with the rosters of that seed.
-use crate::{climb, coach, coach::Habits, control::*, joint, joint::{Nudge, RelayStart}, play::*, report, world::*};
+use crate::{climb, coach, coach::Habits, control::*, joint, joint::{Nudge, RelayStart}, play::*, report, rules::Rules, world::*};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -25,7 +25,7 @@ const VERSIONS: [u32; 2] = [1, 2];
 const CONVERTED: &str = "joint-from=";
 /// The same with the crowding cost moved to the pair rows.
 const CONVERTED_PAIR: &str = "joint-from-pair=";
-const USAGE: &str = "coach learn joint|independent OUTDIR SEED [EVALUATIONS] [+hold=X] [+space=X] [+relay=X] [+catch=X] [+sigma=X] [+from=FILE.coach.json [+crowd=pair] [+physics=changed] [+pass=X] [+far=X] [+hand=E/L/S/G]] [+train=passing|climb]
+const USAGE: &str = "coach learn joint|independent OUTDIR SEED [EVALUATIONS] [+hold=X] [+space=X] [+relay=X] [+catch=X] [+sigma=X] [+from=FILE.coach.json [+crowd=pair] [+physics=changed] [+pass=X] [+far=X] [+hand=E/L/S/G]] [+train=passing|climb] [+rule=SPEC]
     (60000, 1 and 1 by default; run again to resume; relay and catch are starting weights of a joint coach only.
     With from they are added to what the file has learned, as are pass, for any pass, and far, for a pass thrown from the far
     half rather than from home (joint::nudged). From 0 to 8 each.
@@ -36,6 +36,8 @@ const USAGE: &str = "coach learn joint|independent OUTDIR SEED [EVALUATIONS] [+h
     train=climb does so with the single and the pair row of climbing (joint::climb_weights).
     hand replaces those two rows by hand-written ones before training (climb::hand_set): a taught start, not a discovery.
     crowd=pair moves the learned crowding cost of a joint coach's source to the pair rows (joint::from_independent_crowd).
+    rule lays a hand-made rule over a joint coach (rules.rs), for both sides of every training match. It is saved, and the file
+    always plays with it. A taught strategy, not a discovery.
     sigma is the size of a trial change, 0.35 by default; the step per generation shrinks with it)
 coach eval OUT.json FIRST_SEED PAIRS A:B [A:B ...]   (names must not contain ':')
 coach report OUT.json FIRST_SEED PAIRS A:B [A:B ...]   (same margins as eval, and what both sides did; see report.rs)
@@ -89,6 +91,9 @@ struct Saved {
     /// `joint::ONLY_PASSING` if all other weights were kept as they began.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     trained: Option<String>,
+    /// Hand-made rule the coach was trained inside and plays with. See `rules.rs`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rule: Option<String>,
     command: Vec<String>,
     budget_evaluations: usize,
     callback_calls: usize,
@@ -226,7 +231,7 @@ fn load(path: &str) -> Saved {
 }
 fn file(name: &str) -> Option<&str> {
     let name = name.strip_prefix(CONVERTED).or(name.strip_prefix(CONVERTED_PAIR)).unwrap_or(name);
-    let name = if name.starts_with("hand=") || name.starts_with("climber=") { name.rsplit('=').next().unwrap() } else { name };
+    let name = if name.starts_with("hand=") || ["climber=", "rule=", "added="].iter().any(|p| name.starts_with(p)) { name.rsplit('=').next().unwrap() } else { name };
     let path = name.split('@').next().unwrap();
     path.ends_with(".coach.json").then_some(path)
 }
@@ -253,16 +258,22 @@ pub fn side(name: &str) -> Option<Control> {
         assert_eq!(s.version, VERSIONS[0], "{name}: takes an independent coach (version 1)");
         return Some(control(true, &joint::from_independent(&s.champions[n])));
     }
-    Some(control(s.version == VERSIONS[1], &s.champions[n]))
+    Some(ruled(s.version == VERSIONS[1], &s.champions[n], s.rule.as_deref().map(Rules::parse).as_ref()))
 }
-fn fixture(joint: bool, p: &Policy, q: &Policy, s: u32) -> f64 {
-    pair(&control(joint, p), &control(joint, q), s)
+fn ruled(joint: bool, p: &Policy, rule: Option<&Rules>) -> Control {
+    match rule {
+        Some(r) => { assert!(joint, "+rule is for a joint coach only"); Control::Ruled(p.clone(), r.clone()) }
+        None => control(joint, p),
+    }
 }
-fn check(joint: bool, p: &Policy, q: &Policy, s: u32) {
-    let m = fixture(joint, p, q, s);
-    assert_eq!(m, fixture(joint, p, q, s), "not deterministic");
-    assert_eq!(m, -fixture(joint, q, p, s), "not colour balanced");
-    assert_eq!(fixture(joint, p, p, s), 0., "not colour balanced")
+fn fixture(joint: bool, p: &Policy, q: &Policy, s: u32, rule: Option<&Rules>) -> f64 {
+    pair(&ruled(joint, p, rule), &ruled(joint, q, rule), s)
+}
+fn check(joint: bool, p: &Policy, q: &Policy, s: u32, rule: Option<&Rules>) {
+    let m = fixture(joint, p, q, s, rule);
+    assert_eq!(m, fixture(joint, p, q, s, rule), "not deterministic");
+    assert_eq!(m, -fixture(joint, q, p, s, rule), "not colour balanced");
+    assert_eq!(fixture(joint, p, p, s, rule), 0., "not colour balanced")
 }
 /// Results already played, by policies and seed. The search is deterministic, so a restarted run asks the same
 /// questions and passes over the played part at once.
@@ -286,7 +297,7 @@ fn learn(args: &[String]) -> Saved {
     };
     let mut habits = Habits { hold: 1., space: 1. };
     let (mut relay, mut catch) = (0., 0.);
-    let (mut from, mut sigma, mut named) = (None::<&str>, None, false);
+    let (mut from, mut sigma, mut named, mut rule) = (None::<&str>, None, false, None::<&str>);
     let (mut crowd, mut only, mut changed, mut hand) = (false, None, false, None);
     let (mut pass, mut far) = (0., 0.);
     for a in first {
@@ -302,6 +313,11 @@ fn learn(args: &[String]) -> Saved {
         }
         if k == "train" {
             only = Some(match v { "passing" => joint::ONLY_PASSING, "climb" => joint::ONLY_CLIMB, _ => panic!("+train=passing or +train=climb") });
+            continue;
+        }
+        if k == "rule" {
+            Rules::parse(v);
+            rule = Some(v);
             continue;
         }
         if k == "hand" {
@@ -334,6 +350,10 @@ fn learn(args: &[String]) -> Saved {
         }
     }
     let seed: u32 = rest[2].parse().expect("seed");
+    if let Some(f) = from {
+        let old = load(f).rule;
+        assert!(old.is_none() || old.as_deref() == rule, "{f} was trained inside the rule {old:?}. Give the same +rule");
+    }
     let mut config = EsConfig::for_budget(rest.get(3).map_or(60_000, |n| n.parse().expect("evaluations")), 0.);
     let nudge = (from.is_some() && [relay, catch, pass, far].iter().any(|x| *x > 0.)).then_some(Nudge { version: joint::NUDGE, relay, catch, pass, far });
     assert!(from.is_some() || pass == 0. && far == 0. && !changed && hand.is_none(), "+pass, +far, +hand and +physics=changed need +from");
@@ -342,9 +362,9 @@ fn learn(args: &[String]) -> Saved {
     // The source has learned its own habits. Adding ours would count them twice.
     assert!(from.is_none() || !named, "+from cannot be combined with +hold or +space");
     assert!(!crowd || from.is_some() && joint, "+crowd=pair needs a joint coach and +from");
-    train(joint, Path::new(rest[1]), seed, from.map_or(Start::Fresh(habits, relay), |f| origin_with(f, crowd, changed, nudge, hand)), only, config)
+    train(joint, Path::new(rest[1]), seed, from.map_or(Start::Fresh(habits, relay), |f| origin_with(f, crowd, changed, nudge, hand)), only, rule, config)
 }
-fn train(joint: bool, dir: &Path, seed: u32, begin: Start, only: Option<&str>, config: EsConfig) -> Saved {
+fn train(joint: bool, dir: &Path, seed: u32, begin: Start, only: Option<&str>, rule: Option<&str>, config: EsConfig) -> Saved {
     config.validate().unwrap();
     fs::create_dir_all(dir).unwrap();
     let path = dir.join(format!("s{seed}.coach.json"));
@@ -356,7 +376,9 @@ fn train(joint: bool, dir: &Path, seed: u32, begin: Start, only: Option<&str>, c
         Start::Fresh(h, r) => (h, r, None),
         Start::From(_, _, o) => (Habits::default(), None, Some(o)),
     };
-    check(joint, &first, &founder(joint, Habits::default()), seed);
+    let rules = rule.map(Rules::parse);
+    let rules = rules.as_ref();
+    check(joint, &first, &founder(joint, Habits::default()), seed, rules);
 
     // The journal belongs to one configuration.
     let (rows, width) = shape(joint);
@@ -373,6 +395,7 @@ fn train(joint: bool, dir: &Path, seed: u32, begin: Start, only: Option<&str>, c
     assert!(joint || only.is_none(), "+train is for a joint coach only");
     let trained = only.map(str::to_string);
     if let Some(t) = &trained { about["train"] = json!(t) }
+    if let Some(r) = rule { about["rule"] = json!(r); println!("rule laid over both sides: {r}") }
     let base = first.clone();
     let free = only.map_or(vec![], joint::free_weights);
     let real = |p: &Policy| if only.is_some() { joint::hold_fixed(p, &base, &free) } else { p.clone() };
@@ -407,11 +430,11 @@ fn train(joint: bool, dir: &Path, seed: u32, begin: Start, only: Option<&str>, c
         if let Some(&m) = known.get(&k) {
             // A sample is played again, so a changed game cannot continue an old run.
             if resumed.fetch_add(1, Relaxed) < 24 {
-                assert_eq!(m, fixture(joint, p, q, s), "the journal does not match this build")
+                assert_eq!(m, fixture(joint, p, q, s, rules), "the journal does not match this build")
             }
             return m;
         }
-        let m = fixture(joint, p, q, s);
+        let m = fixture(joint, p, q, s, rules);
         journal.lock().unwrap().write_all(&[k.to_le_bytes(), m.to_le_bytes()].concat()).unwrap();
         m
     });
@@ -430,6 +453,7 @@ fn train(joint: bool, dir: &Path, seed: u32, begin: Start, only: Option<&str>, c
         from,
         physics: Some(*physics()),
         trained,
+        rule: rule.map(str::to_string),
         command: std::env::args().collect(),
         budget_evaluations: config.evaluations,
         callback_calls: calls,
@@ -646,16 +670,16 @@ fn smoke(dir: &str) {
 fn smoke_one(joint: bool, dir: &Path, begin: Start, only: Option<&str>) {
     let small = || EsConfig { duels: 8, duel_seeds: 2, pools: 4, pool_seeds: 1, snapshots: 4, ..EsConfig::for_budget(160, 0.) };
     let (a, b) = (dir.join("whole"), dir.join("resumed"));
-    let whole = train(joint, &a, 7, begin.clone(), only, small());
+    let whole = train(joint, &a, 7, begin.clone(), only, None, small());
     assert_eq!(load(a.join("s7.coach.json").to_str().unwrap()).champions, whole.champions);
     assert_eq!((whole.callback_calls, whole.resumed_calls), (160, 0));
     fs::create_dir_all(&b).unwrap();
     fs::copy(a.join("s7.journal.json"), b.join("s7.journal.json")).unwrap();
     // Cut in the middle of a record, as a killed process may.
     fs::write(b.join("s7.journal"), &fs::read(a.join("s7.journal")).unwrap()[..16 * 70 + 5]).unwrap();
-    let again = train(joint, &b, 7, begin, only, small());
+    let again = train(joint, &b, 7, begin, only, None, small());
     assert!(again.resumed_calls >= 70 && again.champions == whole.champions, "resumed run differs");
-    check(joint, whole.champions.last().unwrap(), &whole.champions[0], 9);
+    check(joint, whole.champions.last().unwrap(), &whole.champions[0], 9, None);
     if let Some(o) = only {
         let free = joint::free_weights(o);
         let (a, b) = (whole.champions[0].weights(), whole.champions.last().unwrap().weights());

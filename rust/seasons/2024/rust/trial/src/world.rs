@@ -436,7 +436,7 @@ impl<'a> World<'a> {
         if self.auto() { x - R < WING } else { x + R < L - WING }
     }
     #[allow(clippy::too_many_arguments)]
-    fn cand(&self, i: usize, act: usize, target: usize, p: V, aux: V, prob: f64, work: f64) -> Cand {
+    pub(crate) fn cand(&self, i: usize, act: usize, target: usize, p: V, aux: V, prob: f64, work: f64) -> Cand {
         let me = &self.bots[i];
         let side = me.side;
         let go = self.travel(i, p) + if me.stage.is_some() && act != CLIMB { DOWN } else { 0. };
@@ -822,6 +822,7 @@ impl<'a> World<'a> {
     fn solve(&mut self, side: usize, mut team: Vec<Actor>) -> Vec<(Who, Cand)> {
         let mut lots = self.lots[side].clone();
         if let Control::Climber(_, plan) = self.control[side] { plan.restrict(self, side, &mut team) }
+        if let Control::Ruled(_, rules) = self.control[side] { rules.restrict(self, side, &mut team) }
         for a in &mut team {
             // The selector always keeps the first option. Without a present job that is a random one.
             if !a.now {

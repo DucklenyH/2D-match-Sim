@@ -2,7 +2,7 @@ use rayon::prelude::*;
 use serde_json::{Value, json};
 use sim_core::discovery::{Policy, evolve};
 use std::{fs, time::Instant};
-use trial::{ROSTER, climb, coach_cli, control::*, draft, joint, play::*, pressure, world::*};
+use trial::{ROSTER, climb, coach_cli, control::*, draft, joint, play::*, pressure, rules, world::*};
 
 fn versus(a: &Control, b: &Control, seed: u32, n: u32) -> Value {
     let m: Vec<f64> = (0..n).into_par_iter().map(|k| pair(a, b, seed + k)).collect();
@@ -70,7 +70,7 @@ fn load(name: &str) -> Control {
     c
 }
 fn base(name: &str) -> Control {
-    if let Some(c) = climb::side(name).or_else(|| climb::hand_side(name)) {
+    if let Some(c) = rules::side(name).or_else(|| rules::added_side(name)).or_else(|| climb::side(name)).or_else(|| climb::hand_side(name)) {
         return c;
     }
     if let Some(c) = coach_cli::side(name) {
@@ -99,6 +99,9 @@ fn main() {
     match a.first().map(String::as_str) {
         Some("climb") => climb::run(&a[1..], &load),
         Some("coach") => coach_cli::run(&a[1..], &load),
+        Some("seconds") => rules::seconds(&a[1], num(2, 617000), num(3, 50), &a[4..], &load),
+        Some("tune") => rules::tune(&a[1], &a[2], num(3, 611000), num(4, 1) as usize, num(5, 24) as usize, num(6, 5)),
+        Some("rules") => rules::rules(&a[1], num(2, 617000), num(3, 50), &a[4..], &load),
         Some("trace") => {
             let (x, y) = (load(&a[1]), load(&a[2]));
             let w = game(&x, &y, num(3, 1), true);

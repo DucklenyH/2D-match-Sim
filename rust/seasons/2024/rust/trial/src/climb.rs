@@ -90,13 +90,13 @@ pub fn side(name: &str) -> Option<Control> {
     let (plan, file) = name.strip_prefix("climber=")?.split_once('=').expect("climber=PLAN=FILE");
     Some(Control::Climber(joint_policy(file), Plan::parse(plan)))
 }
-fn joint_policy(file: &str) -> Policy {
+pub(crate) fn joint_policy(file: &str) -> Policy {
     match hand_side(file).or_else(|| crate::coach_cli::side(file)) {
         Some(Control::Joint(p)) => p,
         _ => panic!("{file}: not a joint coach"),
     }
 }
-fn policy(weights: Vec<f64>) -> Policy {
+pub(crate) fn policy(weights: Vec<f64>) -> Policy {
     serde_json::from_value(json!({"actions": ROWS, "features": JOINT_WIDTH, "weights": weights})).unwrap()
 }
 /// Development seeds of this study. Everything else is refused.
@@ -268,8 +268,8 @@ fn finish(file: &str, first: u32, n: u32, times: &[f64], once: bool) {
 
 // ---- 3. What is it worth?
 
-struct Duel { margin: Vec<f64>, points: [[f64; CATS]; 2], ok: f64, up: f64 }
-fn duel(a: &Control, b: &Control, seeds: &std::ops::Range<u32>) -> Duel {
+pub(crate) struct Duel { margin: Vec<f64>, points: [[f64; CATS]; 2], ok: f64, up: f64 }
+pub(crate) fn duel(a: &Control, b: &Control, seeds: &std::ops::Range<u32>) -> Duel {
     let r: Vec<_> = seeds.clone().into_par_iter().map(|s| {
         let (x, y) = (game(a, b, s, false), game(b, a, s, false));
         let (u, v) = (x.score(), y.score());
@@ -284,7 +284,7 @@ fn duel(a: &Control, b: &Control, seeds: &std::ops::Range<u32>) -> Duel {
 }
 /// Stage points: park, onstage, spotlit, harmony, trap.
 fn stage(p: &[f64; CATS]) -> f64 { p[6..=10].iter().sum() }
-fn row(name: &str, d: &Duel) -> Value {
+pub(crate) fn row(name: &str, d: &Duel) -> Value {
     let (m, ci) = interval(&d.margin);
     let p = &d.points;
     println!("{name} | {m:+.2} +- {ci:.2} | {:.2} | {:.1} / {:.1} | {:+.1} | {:+.1} | {:+.1} | {:.1}", d.up, stage(&p[0]), stage(&p[1]),
