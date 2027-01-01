@@ -7,6 +7,7 @@ import {trainingGame} from './training-games.js'
 import {challengeHall,createEvolution,enableHall,evaluateChallenger,generationProgress,matchesPerGeneration,playTrial,rosterRobots,stepEvolution} from './evolution.js'
 import {planSummary} from './alliance-plans.js'
 import {availableParallelism} from 'node:os'
+import {setTimeout as delay} from 'node:timers/promises'
 
 // Keep each promise paired with its job even when workers finish out of order.
 export function trialDispatcher(pool,onFailure=()=>{}){
@@ -96,10 +97,27 @@ function roster(robots,game){
  return robots.map(robot=>game.prepareRobot(robot))
 }
 
+// Windows refuses to replace a file that backup or antivirus software has open, usually only briefly.
+async function replaceFile(from,to){
+ for(let wait=25;;wait*=2){
+  try{return renameSync(from,to)}catch(e){
+   if(wait>800||!['EPERM','EACCES','EBUSY'].includes(e.code))throw e
+  }
+  await delay(wait)
+ }
+}
+
 export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR||fileURLToPath(new URL('./simulation-results/',import.meta.url)),game=trainingGame()){
  // REBUILT keeps its original filename so earlier runs still open.
  const file=join(root,game.version===2026?'strategy-training.json':'strategy-training-'+game.version+'.json')
  let run=null,worker=null,error='',savedAt=0,draining=null,unreadable=false
+ // Commands and worker updates take turns, because a save can pause to retry.
+ let queue=Promise.resolve()
+ function inTurn(task){
+  const result=queue.then(task)
+  queue=result.catch(()=>{})
+  return result
+ }
  const folder=()=>join(root,'strategy-replays',run.id)
  function generations(){
   if(!run)return []
@@ -113,7 +131,7 @@ export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR
   if(run.latest)available.add(run.latest.generation)
   return [...available].filter(n=>n<=run.state.generation).sort((a,b)=>a-b)
  }
- function capture(state){
+ async function capture(state){
   const {generation}=state
   run.latest={generation,robots:rosterRobots(state,game)}
   // Keep recent progress in the checkpoint, thinning long runs to milestones.
@@ -121,7 +139,7 @@ export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR
   mkdirSync(folder(),{recursive:true})
   const path=join(folder(),generation+'.json')
   writeFileSync(path+'.tmp',JSON.stringify(run.latest))
-  renameSync(path+'.tmp',path)
+  await replaceFile(path+'.tmp',path)
  }
  try{
   run=JSON.parse(readFileSync(file,'utf8'))
@@ -142,11 +160,11 @@ export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR
   }
   unreadable=false
  }
- function save(next){
+ async function save(next){
   const now=Date.now()
   mkdirSync(root,{recursive:true})
   writeFileSync(file+'.tmp',JSON.stringify({...next,savedAt:now}))
-  renameSync(file+'.tmp',file)
+  await replaceFile(file+'.tmp',file)
   savedAt=now
  }
  function stopWorker(){
@@ -160,10 +178,12 @@ export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR
   }))
   active.postMessage('stop')
  }
- function pause(){
+ async function pause(){
   stopWorker()
-  save(run)
-  return draining
+  try{await save(run)}catch(e){
+   error||=e.message
+   throw e
+  }finally{await draining}
  }
  function start(until){
   if(until!==undefined&&(!Number.isSafeInteger(until)||until<=run.state.generation))throw Error('Choose a later generation.')
@@ -177,18 +197,22 @@ export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR
     stopWorker()
     return
    }
+   inTurn(()=>update(state))
+  })
+  async function update(state){
+   if(worker!==active)return
    const completed=state.generation!==run.state.generation
    run.state=state
    try{
-    if(completed)capture(state)
-    if(state.generation===until){pause();return}
-    if(completed||Date.now()-savedAt>=15000||state.matches===1)save(run)
-    active.postMessage('next')
+    if(completed)await capture(state)
+    if(state.generation===until&&worker===active)return await pause()
+    if(completed||Date.now()-savedAt>=15000||state.matches===1)await save(run)
+    if(worker===active)active.postMessage('next')
    }catch(e){
-    error=e.message
-    stopWorker()
+    error||=e.message
+    if(worker===active)stopWorker()
    }
-  })
+  }
   active.on('error',e=>{
    if(worker!==active){
     if(draining&&!error)error=e.stack||e.message
@@ -214,41 +238,46 @@ export function createTraining(root=process.env.DRIVEBASE_SIMULATION_RESULTS_DIR
     if(body.length>1024*1024)throw Error('Training roster too large')
    }
    const {action,id,robots,generation,until,hallOfFame,founderGeneration}=JSON.parse(body)
-   // A generation target can be reached while another request is arriving.
-   if(draining)await draining
-   if(id!==(run?.id??null))throw Error('Training changed in another tab. Refresh to see the current run.')
-   if(action==='replay'){
-    if(!generations().includes(generation))throw Error('Generation unavailable. Refresh the training list.')
-    if(generation===0)return run.state.hall.members[0]
-    return run.latest?.generation===generation?run.latest:
-     JSON.parse(readFileSync(join(folder(),generation+'.json'),'utf8'))
-   }
-   if(action==='start'&&!worker){
-    if(until!==undefined&&(!Number.isSafeInteger(until)||until<=0))throw Error('Choose a positive generation target.')
-    let state
-    if(hallOfFame&&founderGeneration!==undefined){
-     if(!generations().includes(founderGeneration)||founderGeneration<1)throw Error('Missing founder generation')
-     const source=run.latest?.generation===founderGeneration?run.latest:
-      JSON.parse(readFileSync(join(folder(),founderGeneration+'.json'),'utf8'))
-     state=createEvolution(run.state.entries.map(entry=>entry.robot),game)
-     enableHall(state,source.robots,{id:run.id,generation:founderGeneration})
-    }else{
-     state=createEvolution(roster(robots,game),game)
-     if(hallOfFame)enableHall(state)
+   const replay=await inTurn(async()=>{
+    // A generation target can be reached while another request is arriving.
+    if(draining)await draining
+    if(id!==(run?.id??null))throw Error('Training changed in another tab. Refresh to see the current run.')
+    if(action==='replay'){
+     if(!generations().includes(generation))throw Error('Generation unavailable. Refresh the training list.')
+     if(generation===0)return run.state.hall.members[0]
+     return run.latest?.generation===generation?run.latest:
+      JSON.parse(readFileSync(join(folder(),generation+'.json'),'utf8'))
     }
-    const next={id:randomUUID(),state}
-    if(run){
-     mkdirSync(folder(),{recursive:true})
-     writeFileSync(join(folder(),'checkpoint.json'),JSON.stringify(run))
-    }
-    keepUnreadable()
-    save(next)
-    run=next
-    start(until)
-   }else if(action==='pause'&&worker)await pause()
-   else if(action==='resume'&&run&&!worker)start(until)
-   else throw Error('Training status changed. Refresh and try again.')
+    if(action==='start'&&!worker){
+     if(until!==undefined&&(!Number.isSafeInteger(until)||until<=0))throw Error('Choose a positive generation target.')
+     let state
+     if(hallOfFame&&founderGeneration!==undefined){
+      if(!generations().includes(founderGeneration)||founderGeneration<1)throw Error('Missing founder generation')
+      const source=run.latest?.generation===founderGeneration?run.latest:
+       JSON.parse(readFileSync(join(folder(),founderGeneration+'.json'),'utf8'))
+      state=createEvolution(run.state.entries.map(entry=>entry.robot),game)
+      enableHall(state,source.robots,{id:run.id,generation:founderGeneration})
+     }else{
+      state=createEvolution(roster(robots,game),game)
+      if(hallOfFame)enableHall(state)
+     }
+     const next={id:randomUUID(),state}
+     if(run){
+      mkdirSync(folder(),{recursive:true})
+      writeFileSync(join(folder(),'checkpoint.json'),JSON.stringify(run))
+     }
+     keepUnreadable()
+     await save(next)
+     run=next
+     start(until)
+    }else if(action==='pause'&&worker)await pause()
+    else if(action==='resume'&&run&&!worker)start(until)
+    else throw Error('Training status changed. Refresh and try again.')
+   })
+   if(replay)return replay
   }else if(req.method!=='GET')throw Error('Unsupported training request')
+  // A stopped run may still be saving. A running one answers straight away.
+  if(!worker)await queue
   if(draining)await draining
   if(!run)return {id:null,error}
   const {matches,generation,last,entries,hall,groups,plans}=run.state,robots=rosterRobots(run.state,game)

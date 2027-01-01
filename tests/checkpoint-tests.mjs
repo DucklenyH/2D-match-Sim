@@ -5,6 +5,7 @@ import {syncBuiltinESMExports} from 'node:module'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {Readable} from 'node:stream'
+import {setTimeout as delay} from 'node:timers/promises'
 import {createTraining} from '../strategy-training.mjs'
 import {trainingGame} from '../training-games.js'
 
@@ -73,4 +74,124 @@ test('an ordinary first run sets nothing aside',async t=>{
  const {id}=await post({action:'start',id:null,robots})
  await post({action:'pause',id})
  assert.deepEqual(kept(),[])
+})
+
+// Fails renames onto paths ending in `suffix` while `count` lasts, as Windows does for an open file.
+function lock(t,suffix,count,code='EPERM'){
+ const held={left:count,calls:0}
+ patch(t,'renameSync',(rename,from,to)=>{
+  if(!to.endsWith(suffix))return rename(from,to)
+  held.calls++
+  if(held.left-->0)throw Object.assign(Error(code+': file is open'),{code})
+  return rename(from,to)
+ })
+ return held
+}
+
+async function until(check){
+ for(let i=0;i<600;i++){
+  if(await check())return
+  await delay(20)
+ }
+ assert.fail('Timed out')
+}
+
+for(const suffix of ['strategy-training.json','1.json']){
+ test('training outlasts a brief lock on '+suffix,async t=>{
+  const {read,post,saved}=setup(t)
+  const held=lock(t,suffix,0)
+  const {id}=await post({action:'start',id:null,robots})
+  held.left=3
+  await until(()=>held.left<3)
+  // The server still answers while the save waits to retry.
+  assert.equal((await read()).running,true)
+  assert.ok(held.left>=0,'status waited for the save')
+  await until(async()=>{
+   const {generation,running,error}=await read()
+   assert.equal(error,'')
+   assert.equal(running,true)
+   return generation>=2
+  })
+  const paused=await post({action:'pause',id})
+  assert.equal(saved().state.matches,paused.matches)
+ })
+}
+
+test('a lasting lock stops training with an error, keeps the last checkpoint and can be resumed',async t=>{
+ const {file,read,post,saved}=setup(t)
+ const held=lock(t,'strategy-training.json',0)
+ const {id}=await post({action:'start',id:null,robots})
+ const before=fs.readFileSync(file)
+ held.calls=0
+ held.left=Infinity
+ await until(async()=>!(await read()).running)
+ assert.match((await read()).error,/EPERM/)
+ assert.ok(held.calls>1&&held.calls<10,held.calls+' attempts')
+ assert.deepEqual(fs.readFileSync(file),before)
+ held.left=0
+ assert.equal((await post({action:'resume',id})).error,'')
+ const paused=await post({action:'pause',id})
+ assert.equal(saved().state.matches,paused.matches)
+})
+
+test('a pause that cannot save is refused and stays reported',async t=>{
+ const {read,post}=setup(t)
+ const held=lock(t,'strategy-training.json',0)
+ const {id}=await post({action:'start',id:null,robots})
+ await until(async()=>(await read()).matches>1)
+ held.left=Infinity
+ await assert.rejects(post({action:'pause',id}),/EPERM/)
+ const {running,error}=await read()
+ assert.equal(running,false)
+ assert.match(error,/EPERM/)
+})
+
+test('other rename errors are not retried',async t=>{
+ const {read,post}=setup(t)
+ const held=lock(t,'strategy-training.json',Infinity,'ENOSPC')
+ await assert.rejects(post({action:'start',id:null,robots}),/ENOSPC/)
+ assert.equal(held.calls,1)
+ assert.equal((await read()).id,null)
+})
+
+test('commands arriving during a retry take turns',async t=>{
+ const {read,post,saved}=setup(t)
+ const held=lock(t,'strategy-training.json',2)
+ const starts=await Promise.allSettled([1,2].map(()=>post({action:'start',id:null,robots})))
+ assert.deepEqual(starts.map(result=>result.status).sort(),['fulfilled','rejected'])
+ const {id}=await read()
+ assert.equal(saved().id,id)
+ held.left=3
+ await until(()=>held.left<3)
+ const [paused,resumed]=await Promise.all([post({action:'pause',id}),post({action:'resume',id})])
+ assert.equal(resumed.error,'')
+ assert.ok(resumed.running)
+ assert.ok(resumed.matches>=paused.matches)
+ const final=await post({action:'pause',id})
+ assert.equal(final.error,'')
+ assert.equal(saved().state.matches,final.matches)
+})
+
+test('reaching a generation target saves through a brief lock before reporting a stop',async t=>{
+ const {read,post,saved}=setup(t)
+ const held=lock(t,'strategy-training.json',0)
+ const {id}=await post({action:'start',id:null,robots,until:1})
+ held.left=2
+ await until(async()=>!(await read()).running)
+ const {generation,error}=await read()
+ assert.equal(error,'')
+ assert.equal(generation,1)
+ assert.equal(saved().id,id)
+ assert.equal(saved().state.generation,1)
+})
+
+test('Windows: a checkpoint held open by another reader is replaced once released',{skip:process.platform!=='win32'},async t=>{
+ const {file,post,saved}=setup(t)
+ const {id}=await post({action:'start',id:null,robots})
+ const handle=fs.openSync(file,'r')
+ const released=delay(200).then(()=>fs.closeSync(handle))
+ try{
+  const paused=await post({action:'pause',id})
+  assert.equal(saved().state.matches,paused.matches)
+ }finally{await released}
 })
