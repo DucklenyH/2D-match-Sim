@@ -1,6 +1,6 @@
 //! Training by evolution strategy and held-out evaluation of the drive coach.
 //! One callback call is one colour-swapped fixture: two matches with the rosters of that seed.
-use crate::{coach, coach::Habits, control::*, joint, joint::RelayStart, play::*, world::*};
+use crate::{coach, coach::Habits, control::*, joint, joint::RelayStart, play::*, report, world::*};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -14,6 +14,10 @@ use std::{
     time::Instant,
 };
 
+#[cfg(test)]
+#[path = "coach_cli_tests.rs"]
+mod tests;
+
 const FORMAT: &str = "crescendo-coach";
 /// Version 1 files hold a coach that decides robot by robot, version 2 files one that decides jointly.
 const VERSIONS: [u32; 2] = [1, 2];
@@ -21,17 +25,20 @@ const VERSIONS: [u32; 2] = [1, 2];
 const CONVERTED: &str = "joint-from=";
 /// The same with the crowding cost moved to the pair rows.
 const CONVERTED_PAIR: &str = "joint-from-pair=";
-const USAGE: &str = "coach learn joint|independent OUTDIR SEED [EVALUATIONS] [+hold=X] [+space=X] [+relay=X] [+catch=X] [+sigma=X] [+from=FILE.coach.json [+crowd=pair]]
+const USAGE: &str = "coach learn joint|independent OUTDIR SEED [EVALUATIONS] [+hold=X] [+space=X] [+relay=X] [+catch=X] [+sigma=X] [+from=FILE.coach.json [+crowd=pair]] [+train=passing]
     (60000, 1 and 1 by default; run again to resume; relay and catch are starting weights of a joint coach only.
-    from starts at the last champion of a version 1 file and takes no habits, as the file has learned its own.
+    from starts at the last champion of a file and takes no habits, as the file has learned its own. A joint coach can
+    start from either version, an independent one from version 1.
+    train=passing trains the weights about passing only (joint::passing_weights) and keeps all others exactly.
     crowd=pair moves the learned crowding cost of a joint coach's source to the pair rows (joint::from_independent_crowd).
     sigma is the size of a trial change, 0.35 by default; the step per generation shrinks with it)
 coach eval OUT.json FIRST_SEED PAIRS A:B [A:B ...]   (names must not contain ':')
+coach report OUT.json FIRST_SEED PAIRS A:B [A:B ...]   (same margins as eval, and what both sides did; see report.rs)
 coach smoke OUTDIR
 sides: FILE.coach.json[@N][!nopairs] | habits | joint-habits | joint-zero | joint-relay=RELAY,CATCH | joint-from=FILE.coach.json[@N] | joint-from-pair=FILE.coach.json[@N] (as +crowd=pair) | any other side
-physics: TRIAL_FEED, TRIAL_SCATTER, TRIAL_RANGE, TRIAL_AIM, TRIAL_SPEED, TRIAL_MID_SLOW in the environment, saved with every result";
+physics: TRIAL_FEED, TRIAL_SCATTER, TRIAL_RANGE, TRIAL_AIM, TRIAL_SPEED, TRIAL_MID_SLOW, TRIAL_ALL_AMP in the environment, saved with every result";
 
-/// The finished independent coach a run started from.
+/// The finished coach a run started from.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Origin {
     file: String,
@@ -62,6 +69,9 @@ struct Saved {
     /// The game it was trained in. Files without it are older and do not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     physics: Option<Physics>,
+    /// `joint::ONLY_PASSING` if all other weights were kept as they began.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    trained: Option<String>,
     command: Vec<String>,
     budget_evaluations: usize,
     callback_calls: usize,
@@ -89,19 +99,22 @@ impl Saved {
 #[derive(Clone)]
 enum Start {
     Fresh(Habits, Option<RelayStart>),
-    From(Policy, Origin),
+    /// True for a joint policy.
+    From(Policy, bool, Origin),
 }
 fn physics_name(p: &Physics) -> String {
     let (Value::Object(now), Value::Object(usual)) = (json!(p), json!(Physics::NORMAL)) else { unreachable!() };
-    let other: Vec<String> = now.iter().filter(|(k, v)| usual[*k] != **v).map(|(k, v)| format!("{k}={v}")).collect();
+    // Options that are off are left out of the normal ones.
+    let other: Vec<String> = now.iter().filter(|(k, v)| usual.get(*k) != Some(*v)).map(|(k, v)| format!("{k}={v}")).collect();
     if other.is_empty() { "normal".into() } else { other.join(" ") }
 }
 fn origin(path: &str, crowd: bool) -> Start {
     let s = load(path);
-    assert_eq!(s.version, VERSIONS[0], "{path}: +from takes an independent coach (version 1)");
+    let joint = s.version == VERSIONS[1];
+    assert!(!(joint && crowd), "{path}: +crowd=pair takes an independent coach (version 1)");
     let champion = s.champions.len() - 1;
     let o = Origin { file: path.into(), sha256: sha256(&fs::read(path).unwrap()), champion, crowd: crowd.then(|| joint::CROWD_PAIR.into()), fixture_seeds: s.seen() };
-    Start::From(s.champions[champion].clone(), o)
+    Start::From(s.champions[champion].clone(), joint, o)
 }
 /// FIPS 180-4, so that `Get-FileHash` can confirm a source file.
 pub(crate) fn sha256(data: &[u8]) -> String {
@@ -159,7 +172,11 @@ fn start(joint: bool, s: &Start) -> Policy {
             joint::relay_founder(*h, *s)
         }
         Start::Fresh(h, None) => founder(joint, *h),
-        Start::From(p, o) => match (joint, &o.crowd) {
+        Start::From(p, true, _) => {
+            assert!(joint, "an independent coach cannot start from a joint one");
+            p.clone()
+        }
+        Start::From(p, false, o) => match (joint, &o.crowd) {
             (true, None) => joint::from_independent(p),
             (true, Some(_)) => joint::from_independent_crowd(p),
             (false, None) => p.clone(),
@@ -236,7 +253,7 @@ fn learn(args: &[String]) -> Saved {
     let mut habits = Habits { hold: 1., space: 1. };
     let (mut relay, mut catch) = (0., 0.);
     let (mut from, mut sigma, mut named) = (None::<&str>, None, false);
-    let mut crowd = false;
+    let (mut crowd, mut passing) = (false, false);
     for a in first {
         let (k, v) = a[1..].split_once('=').expect("+hold=X, +space=X, +relay=X, +catch=X, +sigma=X or +from=FILE");
         if k == "from" {
@@ -246,6 +263,11 @@ fn learn(args: &[String]) -> Saved {
         if k == "crowd" {
             assert_eq!(v, "pair", "+crowd=pair is the only choice");
             crowd = true;
+            continue;
+        }
+        if k == "train" {
+            assert_eq!(v, "passing", "+train=passing is the only choice");
+            passing = true;
             continue;
         }
         let v: f64 = v.parse().expect("number");
@@ -270,9 +292,9 @@ fn learn(args: &[String]) -> Saved {
     // The source has learned its own habits. Adding ours would count them twice.
     assert!(from.is_none() || !named, "+from cannot be combined with +hold, +space, +relay or +catch");
     assert!(!crowd || from.is_some() && joint, "+crowd=pair needs a joint coach and +from");
-    train(joint, Path::new(rest[1]), seed, from.map_or(Start::Fresh(habits, relay), |f| origin(f, crowd)), config)
+    train(joint, Path::new(rest[1]), seed, from.map_or(Start::Fresh(habits, relay), |f| origin(f, crowd)), passing, config)
 }
-fn train(joint: bool, dir: &Path, seed: u32, begin: Start, config: EsConfig) -> Saved {
+fn train(joint: bool, dir: &Path, seed: u32, begin: Start, passing: bool, config: EsConfig) -> Saved {
     config.validate().unwrap();
     fs::create_dir_all(dir).unwrap();
     let path = dir.join(format!("s{seed}.coach.json"));
@@ -281,7 +303,7 @@ fn train(joint: bool, dir: &Path, seed: u32, begin: Start, config: EsConfig) -> 
     let first = start(joint, &begin);
     let (habits, relay, from) = match begin {
         Start::Fresh(h, r) => (h, r, None),
-        Start::From(_, o) => (Habits::default(), None, Some(o)),
+        Start::From(_, _, o) => (Habits::default(), None, Some(o)),
     };
     check(joint, &first, &founder(joint, Habits::default()), seed);
 
@@ -293,6 +315,13 @@ fn train(joint: bool, dir: &Path, seed: u32, begin: Start, config: EsConfig) -> 
     if let Some(o) = &from { about["from"] = json!({"file": o.file, "sha256": o.sha256, "champion": o.champion});
         if let Some(c) = &o.crowd { about["from"]["crowd"] = json!(c) }
     }
+    // Fixed weights are put back before every match, so their trial changes never act. The search itself is untouched.
+    assert!(joint || !passing, "+train=passing is for a joint coach only");
+    let trained = passing.then(|| joint::ONLY_PASSING.to_string());
+    if let Some(t) = &trained { about["train"] = json!(t) }
+    let base = first.clone();
+    let free = if passing { joint::passing_weights() } else { vec![] };
+    let real = |p: &Policy| if passing { joint::hold_fixed(p, &base, &free) } else { p.clone() };
     // Left out when normal, so that earlier journals can still be continued.
     if *physics() != Physics::NORMAL { about["physics"] = json!(physics()) }
     let about = serde_json::to_string_pretty(&about).unwrap();
@@ -313,12 +342,13 @@ fn train(joint: bool, dir: &Path, seed: u32, begin: Start, config: EsConfig) -> 
     let (calls, resumed) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let seeds = Mutex::new(BTreeSet::new());
     let words = |p: &Policy, f: &mut dyn FnMut(u64)| p.weights().iter().for_each(|w| f(w.to_bits()));
-    let result = evolution_strategy(first, seed, &config, |p, q, s| {
+    let mut result = evolution_strategy(first, seed, &config, |p, q, s| {
         let n = calls.fetch_add(1, Relaxed) + 1;
         seeds.lock().unwrap().insert(s);
         if n % 6000 == 0 {
             eprintln!("{n}/{} calls, {:.0} s", config.evaluations, clock.elapsed().as_secs_f64())
         }
+        let (p, q) = (&real(p), &real(q));
         let k = key(p, q, s, &words);
         if let Some(&m) = known.get(&k) {
             // A sample is played again, so a changed game cannot continue an old run.
@@ -331,6 +361,8 @@ fn train(joint: bool, dir: &Path, seed: u32, begin: Start, config: EsConfig) -> 
         journal.lock().unwrap().write_all(&[k.to_le_bytes(), m.to_le_bytes()].concat()).unwrap();
         m
     });
+    // The search does not know that some weights were kept, so it counts them all.
+    if passing { result.report.weights = [free.iter().filter(|f| **f).count(); 2] }
     let calls = calls.into_inner();
     assert_eq!(calls, config.evaluations, "callback calls differ from the budget");
     let saved = Saved {
@@ -343,6 +375,7 @@ fn train(joint: bool, dir: &Path, seed: u32, begin: Start, config: EsConfig) -> 
         relay_start: relay,
         from,
         physics: Some(*physics()),
+        trained,
         command: std::env::args().collect(),
         budget_evaluations: config.evaluations,
         callback_calls: calls,
@@ -352,7 +385,7 @@ fn train(joint: bool, dir: &Path, seed: u32, begin: Start, config: EsConfig) -> 
         threads: rayon::current_num_threads(),
         wall_seconds: clock.elapsed().as_secs_f64(),
         fixture_seeds: seeds.into_inner().unwrap(),
-        champions: result.champions,
+        champions: result.champions.iter().map(&real).collect(),
         es: result.report,
     };
     // A stopped run leaves no half-written result behind.
@@ -364,6 +397,7 @@ fn train(joint: bool, dir: &Path, seed: u32, begin: Start, config: EsConfig) -> 
     println!("{}: {calls} calls ({} resumed), {} matches, {:.1} s on {} threads, {} generations, {} selection calls, {} fixture seeds, chose {}",
         path.display(), saved.resumed_calls, saved.matches, saved.wall_seconds, saved.threads, es.generations.len(), es.selection_calls,
         saved.fixture_seeds.len(), es.finalists[es.chosen].0);
+    if passing { println!("   {} of {} weights trained; drive and size below also count the idle walk of the others", es.weights[1], base.weights().len()) }
     for (name, m) in &es.finalists {
         println!("   {name}: {m:+.2} against the other finalists")
     }
@@ -373,6 +407,29 @@ fn train(joint: bool, dir: &Path, seed: u32, begin: Start, config: EsConfig) -> 
             part.last().unwrap().at, mean(|g| g.spread[0]), mean(|g| g.spread[1]), mean(|g| g.drive), mean(|g| g.size));
     }
     saved
+}
+/// Refuses fixtures that a coach of this match-up was trained on. Returns what was checked.
+fn held_out(a: &str, b: &str, first: u32, pairs: u32, told: &mut BTreeSet<String>) -> Vec<Value> {
+    let mut checked = vec![];
+    for f in [a, b].into_iter().filter_map(|n| file(n.split('!').next().unwrap())) {
+        let s = load(f);
+        let trained = s.physics.as_ref().map_or("not recorded".into(), physics_name);
+        if s.physics.is_some_and(|p| p != *physics()) && told.insert(f.to_string()) {
+            println!("note: {f} was trained with other physics: {trained}")
+        }
+        let seen = s.seen();
+        let used = seen.range(first..first + pairs).count();
+        assert_eq!(used, 0, "{f}: held-out seeds were used in training");
+        checked.push(json!({"file": f, "training_seeds": seen.len(), "shared_with_panel": used, "trained_with_physics": trained}))
+    }
+    checked
+}
+/// Mean, half width of the 95% interval and fixtures won.
+fn summary(margins: &[f64]) -> (f64, f64, usize) {
+    let n = margins.len() as f64;
+    let mean = margins.iter().sum::<f64>() / n;
+    let ci = 1.96 * (margins.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.) / n).sqrt();
+    (mean, ci, margins.iter().filter(|m| **m > 0.).count())
 }
 /// Held-out panel. Every match-up uses the same seeds, so rows can be compared pair by pair.
 fn eval(args: &[String], load_side: &dyn Fn(&str) -> Control) {
@@ -386,18 +443,7 @@ fn eval(args: &[String], load_side: &dyn Fn(&str) -> Control) {
     let mut told = BTreeSet::new();
     for name in &args[3..] {
         let (a, b) = name.split_once(':').expect("A:B");
-        let mut checked = vec![];
-        for f in [a, b].into_iter().filter_map(|n| file(n.split('!').next().unwrap())) {
-            let s = load(f);
-            let trained = s.physics.as_ref().map_or("not recorded".into(), physics_name);
-            if s.physics.is_some_and(|p| p != *physics()) && told.insert(f.to_string()) {
-                println!("note: {f} was trained with other physics: {trained}")
-            }
-            let seen = s.seen();
-            let used = seen.range(first..first + pairs).count();
-            assert_eq!(used, 0, "{f}: held-out seeds were used in training");
-            checked.push(json!({"file": f, "training_seeds": seen.len(), "shared_with_panel": used, "trained_with_physics": trained}))
-        }
+        let checked = held_out(a, b, first, pairs, &mut told);
         let (x, y) = (load_side(a), load_side(b));
         let m: Vec<(f64, [f64; 2])> = (0..pairs).into_par_iter().map(|k| {
             let (g, h) = (game(&x, &y, first + k, false).score(), game(&y, &x, first + k, false).score());
@@ -405,9 +451,7 @@ fn eval(args: &[String], load_side: &dyn Fn(&str) -> Control) {
         }).collect();
         let n = pairs as f64;
         let margins: Vec<f64> = m.iter().map(|r| r.0).collect();
-        let mean = margins.iter().sum::<f64>() / n;
-        let ci = 1.96 * (margins.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.) / n).sqrt();
-        let won = margins.iter().filter(|m| **m > 0.).count();
+        let (mean, ci, won) = summary(&margins);
         let score = [0, 1].map(|s| m.iter().map(|r| r.1[s]).sum::<f64>() / n);
         println!("{a} v {b}: {mean:+.2} +- {ci:.2}, won {won}/{pairs}, scores {:.1} {:.1}", score[0], score[1]);
         rows.push(json!({"a": a, "b": b, "mean": mean, "ci95": ci, "won": won,
@@ -417,37 +461,92 @@ fn eval(args: &[String], load_side: &dyn Fn(&str) -> Control) {
         "physics": physics(), "threads": rayon::current_num_threads(), "seconds": clock.elapsed().as_secs_f64(), "rows": rows});
     fs::write(out, serde_json::to_string_pretty(&v).unwrap()).unwrap()
 }
+/// The file behind a side, with its hash. None for hand-written and made-up sides.
+fn source_file(name: &str) -> Value {
+    let plain = name.split('!').next().unwrap();
+    if let Some(f) = file(plain) {
+        let s = load(f);
+        let champion = plain.split_once('@').map_or(s.champions.len() - 1, |(_, n)| n.parse().expect("champion index"));
+        return json!({"file": f, "sha256": sha256(&fs::read(f).unwrap()), "version": s.version, "champion": champion, "training_seed": s.seed,
+            "trained": s.trained, "from": s.from.as_ref().map(|o| json!({"file": o.file, "sha256": o.sha256, "champion": o.champion}))})
+    }
+    let f = plain.split('@').next().unwrap();
+    fs::read(f).map_or(Value::Null, |data| json!({"file": f, "sha256": sha256(&data)}))
+}
+/// The panel of `eval` with what both sides did in it.
+fn report(args: &[String], load_side: &dyn Fn(&str) -> Control) {
+    assert!(args.len() >= 4, "{USAGE}");
+    let out = &args[0];
+    assert!(!Path::new(out).exists(), "refusing to overwrite {out}");
+    let (first, pairs): (u32, u32) = (args[1].parse().expect("seed"), args[2].parse().expect("pairs"));
+    let clock = Instant::now();
+    println!("physics: {}", physics_name(physics()));
+    let mut told = BTreeSet::new();
+    let rows: Vec<Value> = args[3..].iter().map(|name| {
+        let (a, b) = name.split_once(':').expect("A:B");
+        let checked = held_out(a, b, first, pairs, &mut told);
+        let panel = report::play_panel(&load_side(a), &load_side(b), first, pairs);
+        let margins: Vec<f64> = panel.iter().map(report::margin).collect();
+        let (mean, ci, won) = summary(&margins);
+        println!("{a} v {b}: {mean:+.2} +- {ci:.2}, won {won}/{pairs}");
+        let sides = [0, 1].map(|who| report::measures(&panel, who));
+        for (name, s) in [a, b].iter().zip(&sides) {
+            let x = |path: &str| s.pointer(path).and_then(Value::as_f64).expect("a measure");
+            println!("   {name}: score {:.1}, amp notes {:.2} (slots {}), amplified {:.2}, passes ordered {:.2} thrown {:.2}, relays {:.2}, stolen {:.2}, climbs {:.2} of {:.2}",
+                x("/score"), x("/amp/scored"), [0, 1, 2].map(|k| format!("{:.2}", x(&format!("/amp/scored_by_slot/{k}")))).join(" "),
+                x("/amplified_speaker_notes"), x("/passes/ordered"), x("/passes/thrown"), x("/passes/completed_relays"), x("/passes/stolen"),
+                x("/stage/climb_succeeded"), x("/stage/climb_tried"))
+        }
+        let [p, q] = sides;
+        json!({"a": a, "b": b, "mean": mean, "ci95": ci, "won": won, "lost": margins.iter().filter(|m| **m < 0.).count(),
+            "margins": margins, "files": [source_file(a), source_file(b)], "disjoint": checked, "side_a": p, "side_b": q})
+    }).collect();
+    let program = fs::read(std::env::current_exe().unwrap()).map(|d| sha256(&d)).ok();
+    let v = json!({"definitions": report::DEFINITIONS, "first_seed": first, "pairs": pairs, "matches_per_row": 2 * pairs,
+        "command": std::env::args().collect::<Vec<_>>(), "program_sha256": program, "physics": physics(),
+        "threads": rayon::current_num_threads(), "seconds": clock.elapsed().as_secs_f64(), "rows": rows});
+    fs::write(out, serde_json::to_string_pretty(&v).unwrap()).unwrap()
+}
 /// A tiny run, a round trip of its file and an interrupted copy that must end the same. Not a result.
 fn smoke(dir: &str) {
     let h = Habits { hold: 1., space: 1. };
     // Runs that do not need each other go side by side.
     std::thread::scope(|t| for (joint, name) in [(false, "independent"), (true, "joint")] {
-        t.spawn(move || smoke_one(joint, &Path::new(dir).join(name), Start::Fresh(h, None)));
+        t.spawn(move || smoke_one(joint, &Path::new(dir).join(name), Start::Fresh(h, None), false));
     });
     let source = Path::new(dir).join("independent/whole/s7.coach.json");
     let source = &source;
-    std::thread::scope(|t| for (joint, name) in [(false, "independent-from"), (true, "joint-from"), (true, "joint-from-pair")] { t.spawn(move || {
+    let other = &Path::new(dir).join("joint/whole/s7.coach.json");
+    std::thread::scope(|t| for (joint, name) in [(false, "independent-from"), (true, "joint-from"), (true, "joint-from-pair"), (true, "joint-passing")] { t.spawn(move || {
+        let passing = name == "joint-passing";
+        let source = if passing { other } else { source };
         let begin = origin(source.to_str().unwrap(), name.ends_with("pair"));
-        smoke_one(joint, &Path::new(dir).join(name), begin.clone());
+        smoke_one(joint, &Path::new(dir).join(name), begin.clone(), passing);
         let s = load(Path::new(dir).join(name).join("whole/s7.coach.json").to_str().unwrap());
         assert_eq!(s.physics, Some(*physics()));
-        let Start::From(_, o) = begin else { unreachable!() };
+        let Start::From(_, _, o) = begin else { unreachable!() };
         assert!(s.seen().is_superset(&o.fixture_seeds) && s.from == Some(o), "the source is not recorded")
     }); });
 }
-fn smoke_one(joint: bool, dir: &Path, begin: Start) {
+fn smoke_one(joint: bool, dir: &Path, begin: Start, passing: bool) {
     let small = || EsConfig { duels: 8, duel_seeds: 2, pools: 4, pool_seeds: 1, snapshots: 4, ..EsConfig::for_budget(160, 0.) };
     let (a, b) = (dir.join("whole"), dir.join("resumed"));
-    let whole = train(joint, &a, 7, begin.clone(), small());
+    let whole = train(joint, &a, 7, begin.clone(), passing, small());
     assert_eq!(load(a.join("s7.coach.json").to_str().unwrap()).champions, whole.champions);
     assert_eq!((whole.callback_calls, whole.resumed_calls), (160, 0));
     fs::create_dir_all(&b).unwrap();
     fs::copy(a.join("s7.journal.json"), b.join("s7.journal.json")).unwrap();
     // Cut in the middle of a record, as a killed process may.
     fs::write(b.join("s7.journal"), &fs::read(a.join("s7.journal")).unwrap()[..16 * 70 + 5]).unwrap();
-    let again = train(joint, &b, 7, begin, small());
+    let again = train(joint, &b, 7, begin, passing, small());
     assert!(again.resumed_calls >= 70 && again.champions == whole.champions, "resumed run differs");
     check(joint, whole.champions.last().unwrap(), &whole.champions[0], 9);
+    if passing {
+        let free = joint::passing_weights();
+        let (a, b) = (whole.champions[0].weights(), whole.champions.last().unwrap().weights());
+        for (k, f) in free.iter().enumerate() { assert!(*f || a[k] == b[k], "fixed weight {k} moved") }
+        assert!(free.iter().enumerate().any(|(k, f)| *f && a[k] != b[k]))
+    }
     if joint {
         // The pair rows take part in the search like any other.
         let half = whole.champions[0].weights().len() / 2;
@@ -459,6 +558,7 @@ pub fn run(args: &[String], load_side: &dyn Fn(&str) -> Control) {
     match args.first().map(String::as_str) {
         Some("learn") => { learn(&args[1..]); }
         Some("eval") => eval(&args[1..], load_side),
+        Some("report") => report(&args[1..], load_side),
         Some("smoke") => smoke(&args[1]),
         _ => eprintln!("{USAGE}"),
     }

@@ -92,6 +92,31 @@ pub fn from_independent(p: &Policy) -> Policy {
     }
     policy(weights)
 }
+/// Version of the list below, as saved in files.
+pub const ONLY_PASSING: &str = "passing-1";
+/// Weights that deal with passing: the PASS and MEET rows, single and pair; PICK's inputs about an own pass in the air;
+/// and in the pair rows of other jobs, that the partner passes and that its note lands at my place. Inputs count inside
+/// hinges too. The inputs kept in other rows are zero unless a pass is on, so without one those jobs keep their values.
+pub fn passing_weights() -> Vec<bool> {
+    let width = 3 * JOINT_WIDTH + 5;
+    (0..ROWS * width).map(|k| {
+        let (row, j) = (k / width, k % width);
+        // The input this weight multiplies, in any of the three parts of a row.
+        let input = match j {
+            0 => None,
+            j if j <= JOINT_WIDTH => Some(j - 1),
+            j => ((j - 1 - JOINT_WIDTH) % (JOINT_WIDTH + 2)).checked_sub(2),
+        };
+        let pair = row >= KINDS;
+        matches!(row % KINDS, PASS | MEET) || input.is_some_and(|i| if pair { [PASS, FED, FED + 2].contains(&i) }
+            else { row == PICK && [FLYING, FLYING + 1].contains(&i) })
+    }).collect()
+}
+/// `p` with every weight outside `free` as in `base`.
+pub fn hold_fixed(p: &Policy, base: &Policy, free: &[bool]) -> Policy {
+    assert!(p.weights().len() == free.len() && base.weights().len() == free.len());
+    policy(p.weights().iter().zip(base.weights()).zip(free).map(|((p, b), f)| if *f { *p } else { *b }).collect())
+}
 /// Version of the crowding move below, as saved in files.
 pub const CROWD_PAIR: &str = "pair-1";
 /// `from_independent`, with the learned linear cost of crowding moved from the single rows to the clash input of the

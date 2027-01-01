@@ -23,6 +23,8 @@ pub const FAR: [V; 5] = [
 ];
 pub const STARTS: [V; 4] = [v(1.46, 5.555), v(1.38, 6.95), v(1.38, 4.1), v(1.38, 2.5)];
 pub const LANDINGS: [V; 5] = [v(2.7, 6.3), v(2.6, 3.2), v(7.0, 1.3), v(9.6, 1.5), v(7.2, 6.4)];
+/// For reports. The first two lie in the own wing, the fourth beyond the centre line.
+pub const LANDING_NAMES: [&str; 5] = ["wing, amp side", "wing, source side", "midfield, source side, near half", "midfield, source side, far half", "midfield, amp side, near half"];
 pub const BLOCKS: [V; 3] = [v(2.8, 1.9), v(8.27, 2.2), v(L - 3.4, 6.3)];
 pub const WAITS: [V; 2] = [v(3.6, 6.9), v(7.2, 1.9)];
 const SRC_A: V = v(14.70, 0.);
