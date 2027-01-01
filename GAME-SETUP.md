@@ -14,7 +14,7 @@ after section 8. Sections 9–12 describe separate experiments. Keep their resul
   measurements. Record the cutoff date. Use later revisions only to clarify rules and flag any season clues.
   Avoid season results, discussion, reveals, videos, solutions in other branches and previous run folders.
   Give a blind builder a copy without `docs/informed/`, `docs/archive/`, `research/`, `simulation-results/`,
-  any `*-BLIND-RUN.md`, `ARCHITECTURE.md`, `CLEANUP-PROMPT.md`, `SIM-IDEAS.md` or the season's own notes,
+  any `*-BLIND-RUN.md`, `ARCHITECTURE.md`, `CLEANUP-PROMPT.md`, `SIM-IDEAS.md`, anything in `docs/studies` or the season's own notes,
   trainers and trained policies. Even the project index describes study outcomes.
   Read unrelated example code only for interface conventions. Record prior knowledge and justify assumptions independently.
 - **Informed.** Label any use of season data or previously discovered tactics. See section 12.
