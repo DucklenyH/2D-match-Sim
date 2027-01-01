@@ -231,6 +231,12 @@ pub struct World<'a> {
 fn c1(x: f64) -> f64 {
     x.clamp(-1., 1.)
 }
+impl Bot {
+    /// Ticks without movement while it should drive.
+    pub fn still(&self) -> u32 {
+        self.still
+    }
+}
 impl<'a> World<'a> {
     pub fn new(specs: [&Spec; 6], control: [&'a Control; 2], seed: u32, trace: bool) -> Self {
         let rng = |k: u32| Random(seed.wrapping_mul(0x9e37_79b1).wrapping_add(k * 0x1000_193));
@@ -722,7 +728,7 @@ impl<'a> World<'a> {
         self.throw[side] = Some((self.t() + 2., chain));
     }
     fn joint(&self, side: usize) -> bool {
-        matches!(self.control[side], Control::Joint(_))
+        self.control[side].joint().is_some()
     }
     /// May this robot be given another job now?
     fn open(&self, i: usize) -> bool {
@@ -756,6 +762,7 @@ impl<'a> World<'a> {
     }
     fn solve(&mut self, side: usize, mut team: Vec<Actor>) -> Vec<(Who, Cand)> {
         let mut lots = self.lots[side].clone();
+        if let Control::Climber(_, plan) = self.control[side] { plan.restrict(self, side, &mut team) }
         for a in &mut team {
             // The selector always keeps the first option. Without a present job that is a random one.
             if !a.now {
@@ -763,7 +770,7 @@ impl<'a> World<'a> {
                 a.options.swap(0, n)
             }
         }
-        let Control::Joint(policy) = self.control[side] else { unreachable!() };
+        let policy = self.control[side].joint().unwrap();
         let n = joint::choose(self, side, &team, policy, &mut lots);
         self.lots[side] = lots;
         team.iter().zip(n).map(|(a, n)| (a.who, a.options[n])).collect()

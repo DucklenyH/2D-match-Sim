@@ -368,6 +368,41 @@ pub fn assign_joint(
     assign_with_precomputed(lists, &own, &meta, ctx.as_ref(), p, limit, rng)
 }
 
+/// Original indices that the bounded search keeps for one robot, given each option's own value.
+pub(crate) fn shortlist(list: &[Cand], own: &[f64], limit: usize, rng: &mut Random) -> Vec<usize> {
+    if list.len() <= limit {
+        return (0..list.len()).collect();
+    }
+    // Reserve continuation if present; otherwise pick a seeded random candidate first
+    // so neutral founders do not bias toward the first target in the map.
+    let first = list.iter().position(|c| c.same).unwrap_or_else(|| rng.index(list.len()));
+    let mut order: Vec<(usize, f64)> = (0..list.len()).map(|a| (a, rng.draw())).collect();
+    order.sort_unstable_by(|&(a, u), &(b, v)| {
+        own[b].total_cmp(&own[a]).then_with(|| u.total_cmp(&v))
+    });
+    let mut selected = vec![false; list.len()];
+    let mut represented = [false; ACTIONS];
+    selected[first] = true;
+    for &(a, _) in &order {
+        let kind = list[a].action as usize;
+        if !represented[kind] {
+            selected[a] = true;
+            represented[kind] = true;
+        }
+    }
+    let mut count = selected.iter().filter(|&&v| v).count();
+    for (a, _) in order {
+        if count >= limit {
+            break;
+        }
+        if !selected[a] {
+            selected[a] = true;
+            count += 1;
+        }
+    }
+    (0..list.len()).filter(|&a| selected[a]).collect()
+}
+
 fn assign_with_precomputed(
     lists: &[Vec<Cand>; 3],
     own: &[Vec<f64>; 3],
@@ -378,40 +413,7 @@ fn assign_with_precomputed(
     rng: &mut Random,
 ) -> Option<Assignment> {
     // Select retained original indices per robot.
-    let kept: [Vec<usize>; 3] = std::array::from_fn(|k| {
-        let list = &lists[k];
-        if list.len() <= limit {
-            return (0..list.len()).collect();
-        }
-        // Reserve continuation if present; otherwise pick a seeded random candidate first
-        // so neutral founders do not bias toward the first target in the map.
-        let first = list.iter().position(|c| c.same).unwrap_or_else(|| rng.index(list.len()));
-        let mut order: Vec<(usize, f64)> = (0..list.len()).map(|a| (a, rng.draw())).collect();
-        order.sort_unstable_by(|&(a, u), &(b, v)| {
-            own[k][b].total_cmp(&own[k][a]).then_with(|| u.total_cmp(&v))
-        });
-        let mut selected = vec![false; list.len()];
-        let mut represented = [false; ACTIONS];
-        selected[first] = true;
-        for &(a, _) in &order {
-            let kind = list[a].action as usize;
-            if !represented[kind] {
-                selected[a] = true;
-                represented[kind] = true;
-            }
-        }
-        let mut count = selected.iter().filter(|&&v| v).count();
-        for (a, _) in order {
-            if count >= limit {
-                break;
-            }
-            if !selected[a] {
-                selected[a] = true;
-                count += 1;
-            }
-        }
-        (0..list.len()).filter(|&a| selected[a]).collect()
-    });
+    let kept: [Vec<usize>; 3] = std::array::from_fn(|k| shortlist(&lists[k], &own[k], limit, rng));
 
     let choice_of = |k: usize, idx: usize| Choice { action: lists[k][idx].action, target: lists[k][idx].target };
 

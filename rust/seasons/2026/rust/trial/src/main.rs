@@ -14,6 +14,9 @@ fn brain(name: &str) -> Brain {
         "zero" => return Brain::Learned(Policy::new(ACTIONS, FEATURES), 0),
         _ => {}
     }
+    if let Some(b) = trial::climb::side(name) {
+        return b;
+    }
     if let Some(b) = trial::coach_cli::side(name) {
         return b;
     }
@@ -42,6 +45,9 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "coach") {
         return trial::coach_cli::run(&args[1..], brain);
+    }
+    if args.first().is_some_and(|a| a == "climb") {
+        return trial::climb::run(&args[1..], &brain);
     }
     let opt = |k: &str, d: &str| args.iter().position(|a| a == k).map_or(d.to_string(), |i| args[i + 1].clone());
     let num = |k: &str, d: usize| opt(k, &d.to_string()).parse::<usize>().unwrap();

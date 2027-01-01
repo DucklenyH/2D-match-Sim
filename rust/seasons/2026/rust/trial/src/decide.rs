@@ -35,6 +35,8 @@ pub enum Brain {
     /// When `pairs` is true the policy has `2 * ACTIONS` rows; when false (ablation
     /// or retrained no-pairs control) only rows `0..ACTIONS` are scored.
     JointCoach { policy: Policy, pairs: bool },
+    /// Diagnostic, not learned: a joint coach whose robots are sent to the tower by a plan. See `climb`.
+    Climber { policy: Policy, pairs: bool, plan: crate::climb::Plan },
     /// Diagnostic, not learned: the policy with the hand-written finish on the tower.
     Finisher(Policy),
     /// Hand-written margin per second. The flag allows passing.
@@ -263,7 +265,7 @@ pub fn human_candidates(w: &World, side: usize) -> Vec<Cand> {
 
 /// True when this controller chooses all three robots simultaneously via `joint_decision`.
 pub fn is_joint(brain: &Brain) -> bool {
-    matches!(brain, Brain::JointCoach { .. })
+    matches!(brain, Brain::JointCoach { .. } | Brain::Climber { .. })
 }
 
 /// Alliance-wide joint selection across all three robots for `Brain::JointCoach`.
@@ -271,13 +273,14 @@ pub fn is_joint(brain: &Brain) -> bool {
 pub fn joint_decision(w: &World, side: usize, brain: &Brain, rng: &mut Random) -> Option<[Choice; 3]> {
     match brain {
         Brain::JointCoach { policy, pairs } => crate::coach_joint::joint_decision(w, side, policy, *pairs, rng),
+        Brain::Climber { policy, pairs, plan } => crate::climb::decision(w, side, policy, *pairs, plan, rng),
         _ => None,
     }
 }
 
 pub fn choose(w: &World, i: usize, list: &[Cand], brain: &Brain, rng: &mut Random) -> Choice {
     match brain {
-        Brain::Coach(p) | Brain::JointCoach { policy: p, .. } => {
+        Brain::Coach(p) | Brain::JointCoach { policy: p, .. } | Brain::Climber { policy: p, .. } => {
             return crate::coach::choose(w, i, list, p, rng);
         }
         _ => {}
@@ -303,7 +306,7 @@ pub fn choose(w: &World, i: usize, list: &[Cand], brain: &Brain, rng: &mut Rando
             Brain::Manual { passes } => manual(w, i, c, *passes),
             Brain::Forced(a) if *a == c.action => 1e3 - c.travel - 5. * c.partner,
             Brain::Forced(_) => manual(w, i, c, true),
-            Brain::Coach(_) | Brain::JointCoach { .. } => unreachable!(),
+            Brain::Coach(_) | Brain::JointCoach { .. } | Brain::Climber { .. } => unreachable!(),
         };
         if s + tie > best.0 {
             best = (s + tie, n)

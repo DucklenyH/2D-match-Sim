@@ -1,3 +1,4 @@
+pub mod climb;
 pub mod coach;
 pub mod coach_cli;
 pub mod control;
