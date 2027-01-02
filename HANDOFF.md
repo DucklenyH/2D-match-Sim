@@ -1,3 +1,21 @@
+# Handoff, 1 January 2027, 21:50: main run under way
+
+Protocol frozen in commit 1ffd6bb. All go-ahead conditions held (last pilot against `cycle`: H +29.0 +- 4.0, F +38.2 +- 4.5). Started 21:36:
+
+| PC | Runs | Start or resume (same command; finished epochs are kept) |
+|---|---|---|
+| Linux, `~/.t3/projects/sim-compute/runs/command-search/main` | H1 F1 H2 F2 H3 | in the command-search folder: `bash rust/seasons/2024/study/main.sh ./t8 main 1200000 3 H1 F1 H2 F2 H3`. Only name runs that are not running |
+| Windows, `C:/Users/consp/.t3/worktrees/command-search/runs/main` | F3 H4 F4 H5 F5 | `powershell -ExecutionPolicy Bypass -File rust/seasons/2024/study/main-windows.ps1 C:/Users/consp/.t3/worktrees/command-search/runs/main 1200000 4 "F3 H4 F4 H5 F5"`. Skips running ones |
+
+All threads are used, as the user asked; Windows runs at below-normal priority. Waiting: `keep/watch.sh` (two hours at a time). Curves: `python keep/cv.py FILES`.
+Linux sleeps when idle; wake it with `keep/wake-linux-once.ps1`.
+
+Afterwards: copy Linux `main/*` to Windows `runs/main` and Windows runs to Linux `main`; `python3 study/post.py ./t8 main choose main removal worlds`; commit the
+entries; `bash study/refit.sh ./t8 main 6 2 a1 b1 c1 ...` (can be split over both PCs); `post.py ... refits`; matches, ancestry, traces, RESULTS.md. The scripts were
+tried from end to end on pilot plans. **The text below is older.**
+
+---
+
 # Handoff, 1 January 2027, about 17:30 (Windows restart)
 
 Branch `command-search`. Everything is committed; nothing was pushed. No sub-agent is running.
