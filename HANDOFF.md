@@ -1,3 +1,19 @@
+# Handoff, 2 January 2027, 00:30: Windows PC switched off, Linux finishes alone
+
+The five Windows runs (F3 H4 F4 H5 F5) were stopped after 30 or 31 of 40 epochs and moved to the Linux `main` folder (checksums equal).
+`study/queue.sh`, copied to the Linux command-search folder, now does everything without a person: it waits for H1 F1 H2 F2 H3, resumes the other five,
+then plays choose, main, removal, worlds, the 15 refits and the refit league, as fixed in PROTOCOL.md. Protocol and programs are unchanged.
+
+- Progress: `tail queue.log` in `~/.t3/projects/sim-compute/runs/command-search`. It ends with `ALL DONE`, or with `FAILED` or `GAVE UP`.
+- After a stop or reboot: `setsid nohup bash queue.sh >> queue.log 2>&1 < /dev/null &` in that folder. Finished epochs and steps are kept.
+- The choice of entries is frozen by `entries.sha256`, written before any result is played. Commit it with the entries.
+- Left for a person or agent: commit entries and results, read matches, ancestry, traces, RESULTS.md.
+- A copy of the Windows `command-search` folder (`keep`, `runs/dev`) is in `~/laptop-handoff/command-search` on Linux. Paths starting with `C:/` below no longer apply.
+
+**The text below is older.**
+
+---
+
 # Handoff, 1 January 2027, 21:50: main run under way
 
 Protocol frozen in commit 1ffd6bb. All go-ahead conditions held (last pilot against `cycle`: H +29.0 +- 4.0, F +38.2 +- 4.5). Started 21:36:
