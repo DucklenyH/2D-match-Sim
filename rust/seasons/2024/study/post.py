@@ -14,6 +14,8 @@ WORLDS = Path(__file__).resolve().parent.parent / 'worlds'
 NAMES = [f'{a}{s}' for a in 'HF' for s in range(1, 6)]
 REFS = ['loops', 'cycle', 'guard', 'dedicated']
 T4, Z997 = 2.776, 2.968
+# Only for trying the script: divides all numbers of pairs.
+TEST = int(os.environ.get('POST_TEST', 1))
 
 
 def world(name):
@@ -26,6 +28,7 @@ def world(name):
 
 def league(name, a, b, seed, pairs, env='likely.env', more={}):
     """{(a, b): margins} for lists of (name, side)."""
+    pairs = max(2, pairs // TEST)
     out = OUT / f'{name}.json'
     if not out.exists():
         for k, x in (('a', a), ('b', b)):

@@ -1,6 +1,6 @@
 # Protocol
 
-**NOT FROZEN YET.** Work in progress: budget and checksums are still missing, and the last pilot has not finished. The Stage 1 draft is in the history.
+Frozen by the commit "Freeze the protocol", before any main run was started. The Stage 1 draft is in the history.
 
 **Question.** If robots get basic commands, does a search on match margin find strong jobs and teamwork that nobody named for it?
 
@@ -63,7 +63,13 @@ the run's entry. All ten entries are then frozen with their SHA-256 before the r
 
 ## Budget
 
-TO BE FILLED IN after the pilot. Proposal: 2 arms x 5 search seeds x 850,000 matches, 40 epochs, 60 cells, 5 runs at a time on each PC with 2 threads each.
+**2 arms x 5 search seeds x 1,200,000 matches = 12 million,** 40 epochs of 30,000. Linux plays H1 F1 H2 F2 H3, Windows F3 H4 F4 H5 F5. In the last
+pilot (105,000 matches, seed 42) Linux played 290 matches/s with 10 threads, so this takes about 6 hours with both PCs. The refits (15 x 200,000)
+need about 2 hours more and the remaining measures about 1. The number of threads does not change results.
+
+Pilot, leader against `cycle` / `loops` after each epoch of 20,000 matches: H +13/-56, -11/-26, +29/-5, +11/+2, +29/+12; F -4/-25, +27/-2, +30/+1, +38/+7,
++38/+7. H was still moving, hence more than ten times that budget here. A run counts as **levelled off** if its leaders gain less than 3 points against
+`loops` from the mean of epochs 21 to 30 to the mean of epochs 31 to 40.
 
 ## Reported measures
 
@@ -107,7 +113,14 @@ numbers differed.
 
 Programs of the main run:
 
-TO BE FILLED IN.
+| File | SHA-256 |
+|---|---|
+| `trial8.exe`, Windows | `d372f2b02342ce2d263cd2b95ca05e36a34bfc33d8274d9513961da188d1c134` |
+| `t8`, Linux | `415ec210383626abf080b208936445a132bd86c29a12767d1d4e21e7a725b3cd` |
+| `worlds/likely.env` | `7db98e48dcc7c23832c2ce9e100a914cb91073407d5702c2a16c8235356be37d` |
+
+Both programs are built from commit 976e338. Starting and resuming: `study/main.sh` (Linux), `study/main-windows.ps1`; refits `study/refit.sh`; all measures
+`study/post.py`, written before any main run.
 
 ## Blindness log
 
@@ -124,3 +137,7 @@ TO BE FILLED IN.
 - Seen in pilot runs, before the freeze: a plan that took the notes thrown in for the opponents, through faults in the new supply. The faults were fixed.
   Leaders' matches were read for faults only; nothing from them entered the start or the trainer.
 - `cycle` and `loops` are references by people. `loops` beats `cycle` by about 23 in the LIKELY world.
+- Planted task: 5 of 6 seeds solved (seed 4 not, after 100,000 matches); changing one robot at a time solved 0 of 6.
+- `post.py` was tried on copies of the pilot plans with 2 to 6 pairs per cell. That touched the first few fixtures of the ranges 690000 to 698000, with pilot
+  plans only.
+- Two short matches of the pilot's best plans were read for faults before the freeze. None was found.
